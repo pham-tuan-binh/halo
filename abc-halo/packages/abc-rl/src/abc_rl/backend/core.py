@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import math
 import time
 from collections.abc import Callable, Sequence
@@ -22,7 +23,8 @@ from abc_harness.contract import (
     Waypoint,
 )
 
-from .. import upstream
+from .. import fast, upstream
+from ..fast.pool import model_fingerprint
 from .cameras import CAMERAS, CameraRig
 from .geometry import MIN_JERK_PEAK, mat_to_quat, min_jerk, quat_to_mat, rot_angle
 from .kinematics import POS_TOL_M, ROT_TOL_RAD, ArmKinematics
@@ -97,16 +99,11 @@ class AbcBackend:
         self._randomization_request = randomization
         self._closed = False
         self._over = False
+        self._idle_canvas = None
 
-        # make_env accepts a seed only for the model-swapping inhand_transfer task.
-        extra = {"seed": self.seed} if spec.env_task == "inhand_transfer" else {}
-        env = abc_sim.make_env(
-            task=spec.env_task, prompt=spec.prompt, render_cameras=False, **extra
-        )
-        # Upstream carries the previous arm pose into a reset; start from init_q instead.
-        env.forget_arm_state()
+        self.profile = fast.active_profile()
         options = {"randomization": randomization} if randomization is not None else None
-        env.reset(seed=self.seed, options=options)
+        env, self.env_reused = self._acquire_env(abc_sim, spec, options)
         self._env = env
         self.instruction: str = str(env.prompt)
         self._bind_model()
@@ -127,15 +124,50 @@ class AbcBackend:
 
         self.physics_steps = 0
         self.unbudgeted_physics_steps = 0
+        self._settle_reset()
+        self._model_fingerprint = model_fingerprint(m) if self.profile.reuse_env else None
+        self.reset_wall_time_s = time.perf_counter() - t_start
+        self.motion_wall_time_s = 0.0
+        self.motion_sim_time_s = 0.0
+
+    def _settle_reset(self) -> None:
+        """Uncharged settle after reset; the episode clock and initial state start after it."""
+        d = self._env.data
         self._advance_uncharged(int(round(_RESET_SETTLE_S / self.physics_dt_s)), callback=False)
         self._t0_s = float(d.time)
         self._lost_objects = self._objects_off_table()
         self._moving_objects = self._objects_moving()
         qpos_bytes = np.asarray(d.qpos, dtype=np.float64).tobytes()
         self._initial_state_hash = hashlib.sha256(qpos_bytes).hexdigest()[:16]
-        self.reset_wall_time_s = time.perf_counter() - t_start
-        self.motion_wall_time_s = 0.0
-        self.motion_sim_time_s = 0.0
+
+    def _acquire_env(self, abc_sim, spec, options: dict[str, Any] | None):
+        """A simulator reset to this episode's seed: an idle one from the pool, else a new one.
+
+        A reused simulator gives the same scene as a new one (tests/test_fast_equivalence.py).
+        One whose model was edited during its last episode is discarded unless the reset
+        installed a fresh model, so no edit carries over.
+        """
+        idle = fast.pool.take(spec.name) if self.profile.reuse_env else None
+        if idle is not None:
+            env, model_before = idle.env, idle.env.model
+            # Upstream carries the previous arm pose into a reset; start from init_q instead.
+            env.forget_arm_state()
+            env.reset(seed=self.seed, options=options)
+            if not (idle.dirty and env.model is model_before):
+                self._idle_canvas = idle.canvas
+                return env, True
+            idle.close()
+        # make_env accepts a seed only for the model-swapping inhand_transfer task.
+        extra = {"seed": self.seed} if spec.env_task == "inhand_transfer" else {}
+        cache_size = self.profile.scene_model_cache_size
+        if cache_size is not None and _accepts(abc_sim.make_env, "scene_model_cache_size"):
+            extra["scene_model_cache_size"] = cache_size
+        env = abc_sim.make_env(
+            task=spec.env_task, prompt=spec.prompt, render_cameras=False, **extra
+        )
+        env.forget_arm_state()
+        env.reset(seed=self.seed, options=options)
+        return env, False
 
     def _bind_model(self) -> None:
         env, m = self._env, self._env.model
@@ -161,13 +193,18 @@ class AbcBackend:
             a: env.data.xpos[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, f"{a}_arm")].copy()
             for a in ARMS
         }
-        table = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "table_plane")
-        if table < 0:
-            raise ValueError("Geom 'table_plane' not found in model")
         mid = (base["left"] + base["right"]) / 2.0
-        self.w_origin_world = np.array([mid[0], mid[1], float(m.geom_pos[table][2])])
+        self.w_origin_world = np.array([mid[0], mid[1], _table_top_z(m)])
         self.arm_base_W = {a: self.world_to_W(base[a]) for a in ARMS}
-        self.cameras = CameraRig(m, self.image_size, self.world_from_W())
+        self.cameras = CameraRig(
+            m,
+            self.image_size,
+            self.world_from_W(),
+            shadow_size=self.profile.shadow_size,
+            msaa_samples=self.profile.msaa_samples,
+            canvas=self._idle_canvas,
+        )
+        self._idle_canvas = None
 
     # Frames ----------------------------------------------------------------
     def world_to_W(self, p) -> np.ndarray:
@@ -216,11 +253,18 @@ class AbcBackend:
         self._over = True
 
     def close(self) -> None:
+        """Free the renderer; the simulator goes back to the process pool when reuse is on."""
         if self._closed:
             return
         self._closed = True
-        self.cameras.close()
-        self._env.close()
+        if self.profile.reuse_env and fast.pool.capacity > 0:
+            dirty = model_fingerprint(self._env.model) != self._model_fingerprint
+            canvas = None if dirty else self.cameras.detach_canvas()
+            self.cameras.close()
+            fast.pool.give(self.abc_task, fast.IdleEnv(self._env, dirty, canvas))
+        else:
+            self.cameras.close()
+            self._env.close()
 
     def scene_config(self) -> dict[str, Any]:
         """JSON record of everything needed to rebuild this initial scene."""
@@ -252,6 +296,7 @@ class AbcBackend:
             "physics_budget": self.physics_budget,
             "image_size": list(self.image_size),
             "versions": upstream.versions(),
+            "backend": {"profile": self.profile.name, "env_reused": self.env_reused},
         }
         if rnd is not None:
             record["randomization"] = _jsonable(
@@ -685,6 +730,22 @@ class AbcBackend:
                     "fingers): something is between the fingers."
                 )
         return errors, warnings
+
+
+def _table_top_z(m: mujoco.MjModel) -> float:
+    """World z of the table surface: the ``table_plane`` geom, else the top of ``table_collision``."""
+    plane = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "table_plane")
+    if plane >= 0:
+        return float(m.geom_pos[plane][2])
+    # conveyor_pick has only the 5 mm collision box; its top face is the same plane (z 0.75).
+    box = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "table_collision")
+    if box >= 0:
+        return float(m.geom_pos[box][2] + m.geom_size[box][2])
+    raise ValueError("Expected geom 'table_plane' or 'table_collision' in the model, got neither")
+
+
+def _accepts(fn: Callable, name: str) -> bool:
+    return name in inspect.signature(fn).parameters
 
 
 def _jsonable(x):
