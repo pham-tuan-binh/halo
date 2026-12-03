@@ -132,6 +132,63 @@
   },
   "probe_320x240_obj_within20": 0.128,
   "rollouts": {
+   "image:heldout-image-qwen3.5-9b": {
+    "episodes": 56,
+    "valid": 56,
+    "valid_cell_rate": 0.559,
+    "objective": 0.0,
+    "success": 0.0,
+    "nonzero": 0.036,
+    "signal": null,
+    "groups": 0,
+    "tokens_out_per_turn": 1093.752,
+    "tokens_per_episode": 19740.161,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "bottle_placement": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": null
+     },
+     "bottle_throw": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": null
+     },
+     "dish_rack": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": null
+     },
+     "grab_from_clutter": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": null
+     },
+     "handover": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": null
+     },
+     "put_relative": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": null
+     },
+     "sort_lego": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": null
+     }
+    }
+   },
    "image:or-image-qwen3.5-9b": {
     "episodes": 192,
     "valid": 192,

@@ -365,7 +365,37 @@ change is code quality under `strong`: the valid-cell rate drops from
 model's sake; whether `strong` slows learning can only be measured once a
 policy earns reward.
 
-Q6_PLACEHOLDER
+## Q6 eval noise
+
+The held-out suite comes from `scripts/make_dataset.py --splits heldout
+--heldout-rows 120 --generator-seed 0 --screen`: the held-out families
+(`sort_lego`, `dish_rack`), held-out spell words, and the core tasks under the
+`heldout` perturbation band, seeds 20,000-29,999. The 64 spell rows are
+dropped because the full spell tasks score 0 at reset through our backend. That
+leaves 56 rows, 8 per task (`rollouts/rows/heldout56.jsonl`). The generator
+already has the held-out split, so no change was needed.
+
+Qwen3.5-9B (Hub, bf16), image, one episode per row: **0/56 passes, mean
+objective 0.00001** (two `handover` episodes at 1e-5, `never_grasped`), valid-cell
+rate 0.56. The base model sits at the floor, so its bootstrap standard error is
+0 at every size (`results/heldout-image-qwen3.5-9b/bootstrap.json`); the
+in-distribution core run gives 0.0053 at 192 episodes, 0.0074 at 96. The noise
+in a tuned-minus-base comparison is therefore the tuned model's own binomial
+spread. Episodes per arm to detect a gain at 90 % power, two-sided alpha 0.05
+(`rollouts/bootstrap.py`):
+
+| Gain in success rate | Base 0 (measured) | Base 0.02 |
+|---|---|---|
+| +0.05 | 200 | 357 |
+| +0.10 | 95 | 132 |
+
+The same counts hold for the mean objective when rewards are mostly 0 or 1;
+partial credit lowers the spread and the count. **Use 200 held-out episodes**
+(25 per task family, fixed seeds). Cost: 56 episodes took 1,074 s on one A100
+at 32 concurrent episodes, so 200 take ~65 A100-minutes, ~30 H100-minutes
+by the bandwidth ratio. While the base model stays at 0/56, its arm needs no
+re-run.
+
 
 ## Trainability
 
