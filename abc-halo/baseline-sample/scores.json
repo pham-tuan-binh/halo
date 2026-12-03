@@ -116,7 +116,8 @@
    "probe: parasail bf16",
    "probe: vLLM on A100 (Hub weights) bf16",
    "rollouts: DeepInfra, Parasail, PrimeIntellect",
-   "rollouts: Parasail, PrimeIntellect"
+   "rollouts: Parasail, PrimeIntellect",
+   "rollouts: local vLLM 0.34 bf16 on L4"
   ],
   "probe": {
    "format": "qwen",
@@ -206,6 +207,141 @@
       "objective": 0.01,
       "success": 0.0,
       "signal": 0.25
+     }
+    }
+   },
+   "image:rungs-image-qwen3.5-9b": {
+    "episodes": 320,
+    "valid": 318,
+    "valid_cell_rate": 0.686,
+    "objective": 0.005,
+    "success": 0.003,
+    "nonzero": 0.025,
+    "signal": 0.2,
+    "groups": 40,
+    "tokens_out_per_turn": 959.689,
+    "tokens_per_episode": 18364.972,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "bottle_placement.grasp_lift": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach_above": {
+      "n": 16,
+      "objective": 0.009,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "bottle_placement.touch": {
+      "n": 16,
+      "objective": 0.062,
+      "success": 0.062,
+      "signal": 0.5
+     },
+     "grab_from_clutter.grasp_lift": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach": {
+      "n": 16,
+      "objective": 0.003,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "grab_from_clutter.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "grab_from_clutter.touch": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.grasp_lift": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach": {
+      "n": 15,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.touch": {
+      "n": 15,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.grasp_lift": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach": {
+      "n": 16,
+      "objective": 0.013,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "put_relative.reach_above": {
+      "n": 16,
+      "objective": 0.004,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "put_relative.touch": {
+      "n": 16,
+      "objective": 0.002,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "spell.grasp_lift": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.touch": {
+      "n": 16,
+      "objective": 0.014,
+      "success": 0.0,
+      "signal": 0.5
      }
     }
    }
