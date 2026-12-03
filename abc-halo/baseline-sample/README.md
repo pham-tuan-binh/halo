@@ -156,7 +156,137 @@ full `handover`, 2 seeds each, the first two seeds of `core`). The spell tasks
 are excluded: through our backend the full spell tasks still score 0 at reset
 (`spell_cat` seed 0: `{'reward': 0.0, 'success': False}`).
 
-RUNG_PLACEHOLDER
+## Q1 signal and Q15 pass band
+
+**Qwen3.5-9B (Hub checkpoint, bf16), image observations, `minimal`, `mild`:**
+four rungs on five families (`handover`, `bottle_placement`,
+`grab_from_clutter`, `put_relative`, `spell`), two screened seeds each, groups
+of 8 (`rollouts/results/rungs-image-qwen3.5-9b`, 320 episodes, 2 invalid).
+
+| Rung | Valid | Passes | Mean objective | Non-zero episodes | Groups with variance | Valid-cell rate | Turns cut at 2048 tokens |
+|---|---|---|---|---|---|---|---|
+| reach_above | 80 | 0 | 0.003 | 3 | 3/10 | 0.694 | 0.075 |
+| reach | 79 | 0 | 0.003 | 2 | 2/10 | 0.675 | 0.121 |
+| touch | 79 | 1 | 0.016 | 3 | 3/10 | 0.707 | 0.067 |
+| grasp_lift | 80 | 0 | 0.000 | 0 | 0/10 | 0.667 | 0.103 |
+
+Full tasks (`core` run through OpenRouter, same model): 0 passes in 64
+episodes of `handover` and `bottle_placement`; `handover` paid 0.40 once for
+an object pushed toward the centre line.
+
+**No rung is in the 20-80 % pass band; every rung is at or near 0 %.** Every
+group with reward variance holds exactly one non-zero episode, so with groups
+of 8 GRPO gets a gradient on 0-30 % of groups and each comes from one lucky
+sample. `grasp_lift` gives nothing. A warm start (Q7) or an easier first rung
+is needed before GRPO on these rungs; see "What the trajectories show" for
+what that rung should teach.
+
+**Model comparison on `reach_above` and `reach`** (20 groups x 8, image,
+`minimal`; rows `reach2`, the reach rows of the 9B run above):
+
+| Model | Valid | Passes | Non-zero | Groups with variance | Mean objective | Valid-cell rate | Unreachable cells | Tokens per turn | Probe objects within 20 px |
+|---|---|---|---|---|---|---|---|---|---|
+| Qwen3.5-9B | 159 | 0 | 5 | 5/20 | 0.003 | 0.685 | 0.022 | 995 | 0.663 |
+| Qwen3-VL-8B-Instruct | 160 | 0 | 1 | 1/20 | 0.001 | 0.469 | 0.268 | 816 | 0.628 |
+| Qwen3.5-4B | 158 | 1 | 4 | 2/20 | 0.007 | 0.676 | 0.017 | 972 | 0.201 |
+
+The 4B's pass and the extra non-zero episodes in one `bottle_placement` group
+came from a guessed far-left target (below), not from localisation.
+
+## Q3 pixels, and depth
+
+Qwen3.5-9B on the same 20 groups (one seed per family and rung) x 8:
+
+| Observation | Valid | Passes | Non-zero | Groups with variance | Mean objective | Valid-cell rate | Cells with an error | Turns cut at 2048 tokens | Tokens per turn |
+|---|---|---|---|---|---|---|---|---|---|
+| text, `minimal` | 160 | 0 | 2 | 2/20 | 0.005 | 0.549 | 0.385 | 0.319 | 1,456 |
+| image, `minimal` | 159 | 0 | 2 | 2/20 | 0.002 | 0.676 | 0.278 | 0.088 | 938 |
+| image, `minimal_depth`, depth `sim` (exact) | 160 | 2 | 5 | 5/20 | 0.018 | 0.653 | 0.310 | 0.110 | 1,003 |
+NOISY_ROW
+
+- **Images make the code better, not the reward.** With the top view in the
+  observation the model writes shorter cells (938 vs 1,456 tokens per turn),
+  is cut at the token cap a third as often (9 % vs 32 % of turns) and more of
+  its cells run (0.68 vs 0.55). Passes and signal are the same, near zero.
+- **Its cells show it uses what it saw**: "Looking at the image, the red box
+  is at the far right ... the closest object appears to be the small blue/red
+  box"; "the left arm's gripper is directly above it" (it was not). It names
+  the right objects and their image positions; it does not turn them into
+  workspace coordinates.
+- **Exact depth adds a little signal (5/20 groups, 5 non-zero episodes, 2 passes)**, both passes on
+  `touch`, both from moving to a guessed point and descending until contact;
+  the depth image itself was thresholded at the median and the "object"
+  centroid included the arms. Simulator depth is the optimistic case (the
+  depth study: a scripted reach scores 31/88 with `sim`, 9/88 with
+  `sim_noisy`, 7/88 with the estimator).
+
+
+## What the trajectories show
+
+At least five full trajectories per condition were read (`results/*/trajectories.jsonl`
+keeps two groups per task and every rewarded episode). What the models do:
+
+- **They find objects in the image and stop there.** Qwen3.5-9B (image)
+  segments by colour with numpy, prints centroids in pixels, then guesses a
+  workspace point: "From the image, the whisk is located near the left arm's
+  base, slightly to the left ... Left arm base is at x~0.2"; "I'll assume the
+  image center corresponds to the workspace origin (0,0)". Qwen3.5-4B (text)
+  maps the whisk to `(0.09, -1.27, 0.08)`, out of reach. The `minimal` SDK
+  suggests measuring the pixel-to-workspace mapping by moving a gripper; only
+  Gemma-4-26B tries it regularly (3 of 4 read trajectories: "I will move the
+  right arm to a few known positions to establish a pixel-to-meter mapping"),
+  gets usable pairs ("(0.3, 0.0) -> pixel [203.4, 311.2]") and then breaks on
+  the fit (swapped axes, `y = 2.5 m`) or on reachability.
+- **Rewards so far are luck, not perception.** Qwen3.5-4B earned 0.48 on
+  `grab_from_clutter.reach`: "since camera calibration is unknown ... let's
+  assume the object is roughly in the center of the workspace", and the lemon
+  happened to be near `(0.15, -0.05, 0.07)`. Its `bottle_placement.reach_above`
+  pass followed a segmentation that returned the image centre and a
+  hand-picked far-left target. On reach rungs the scorer pays for proximity,
+  so GRPO's first easy gradient is "go to the middle of the table" or "go to
+  the far left"; Q17 should watch for it.
+- **One behaviour worth amplifying exists.** Qwen3.5-9B (text) servoed on
+  numbers it computed from the image: "The error decreased from 77 to 41
+  pixels after moving Y by -0.05m, suggesting progress ... I need to continue
+  adjusting the Y position" (objective 0.64 on `handover.reach_above`). The
+  only image-mode pass used the wrist camera the same way: "from the left
+  wrist camera ... I'm very close to the leftmost bottle".
+- **They claim success they did not check.** "The gripper does appear to be
+  directly above the cutter ... Let me call done()" (Qwen3.5-9B; the gripper
+  was 8 cm above the table, not over the cutter). Qwen3-VL-8B "verifies" with
+  the distance to its own commanded target: "Distance from hover target:
+  0.001 m. Gripper is within 3 cm of hover target!". 50-98 % of episodes end
+  in `done()`.
+- **Most turns are lost to the API, not to the task.** The commonest errors in
+  every model: `.offset()` on a position tuple instead of a `Pose`
+  (`'tuple' object has no attribute 'offset'`, repeated four times in one
+  Gemma episode), blocked imports (`scipy.ndimage`, `cv2`, `skimage`,
+  `from robot import ...`, `traceback`), poses unreachable "with the requested
+  orientation" (`joint4 at their limit`), pure-Python pixel loops hitting the
+  20 s cell compute limit, and with the small models 2,048-token cut-offs
+  inside long comment blocks (Qwen3.5-2B had one episode end after three
+  cut-offs and no executed cell).
+- **Two harness issues seen:** after the cut-off recoveries run out the
+  episode is recorded as `terminal_reason=agent_done` without a `done()` call;
+  and 2 of 160 Qwen3.5-4B episodes ended with
+  `SandboxCrashed: sandbox interpreter crashed (connection lost: EOFError; exit code 120)`.
+
+## Q2 model choice
+
+**Recommendation: Qwen/Qwen3.5-9B, image observations at 640x480, LoRA**
+(ft-hf track). It is the smallest model that can see (probe: objects 11 px
+median, 0.66 within 20 px, grippers 0.51; Qwen3.5-2B/4B 0.18-0.21 and the
+grippers barely), it has the best valid-cell rate among the trainable models
+that see (0.68), it fits 2x H100 with LoRA, and it is a dense Qwen3.5 composite
+that Halo's sync gate admits (environmental GRPO on it is unvalidated: one
+smoke test). Qwen3-VL-8B sees as well but runs a quarter of its cells into
+unreachable poses (0.27 vs 0.02) and earned less (1/20 groups). Gemma-4-26B-A4B
+sees best (0.77) and writes the cleanest code (valid-cell rate 0.84) and is
+the one environmental-GRPO-validated VLM that may fit; it costs a LoRA run of a
+26B MoE on one 80 GB trainer card (~48 GiB of bf16 weights) and is the
+fallback if 9B proves too weak after a warm start. Qwen3.5-4B, the draft
+config's model, earned about as much as 9B on the reach rungs, but only by
+luck: it cannot localise, so it has nothing for GRPO to sharpen.
 
 ## Q4 economics
 

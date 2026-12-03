@@ -143,6 +143,8 @@ def build() -> list[dict[str, Any]]:
         hub_id = hub.get(model, model)
         e = entry(hub_id)
         obs = episodes[0]["observation"]
+        if episodes[0].get("sdk_profile") == "minimal_depth":
+            obs = f"{obs}+depth({episodes[0].get('depth_source') or 'estimated'})"
         providers = sorted(
             {
                 str(u.get("provider"))

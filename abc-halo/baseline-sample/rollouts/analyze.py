@@ -29,7 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-_DEFAULT_BY = ("model", "observation", "sdk_profile", "perturbation", "task")
+_DEFAULT_BY = ("model", "observation", "sdk_profile", "depth_source", "perturbation", "task")
 
 
 def load(paths: list[Path]) -> list[dict[str, Any]]:

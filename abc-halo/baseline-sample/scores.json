@@ -344,6 +344,276 @@
       "signal": 0.5
      }
     }
+   },
+   "image+depth(sim):rungs20-depth-qwen3.5-9b": {
+    "episodes": 160,
+    "valid": 160,
+    "valid_cell_rate": 0.653,
+    "objective": 0.018,
+    "success": 0.013,
+    "nonzero": 0.031,
+    "signal": 0.25,
+    "groups": 20,
+    "tokens_out_per_turn": 1003.469,
+    "tokens_per_episode": 18533.925,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "bottle_placement.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach_above": {
+      "n": 8,
+      "objective": 0.028,
+      "success": 0.0,
+      "signal": 1.0
+     },
+     "bottle_placement.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach_above": {
+      "n": 8,
+      "objective": 0.074,
+      "success": 0.0,
+      "signal": 1.0
+     },
+     "grab_from_clutter.touch": {
+      "n": 8,
+      "objective": 0.002,
+      "success": 0.0,
+      "signal": 1.0
+     },
+     "handover.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.touch": {
+      "n": 8,
+      "objective": 0.125,
+      "success": 0.125,
+      "signal": 1.0
+     },
+     "put_relative.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.touch": {
+      "n": 8,
+      "objective": 0.125,
+      "success": 0.125,
+      "signal": 1.0
+     },
+     "spell.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
+   },
+   "text:rungs20-text-qwen3.5-9b": {
+    "episodes": 160,
+    "valid": 160,
+    "valid_cell_rate": 0.549,
+    "objective": 0.005,
+    "success": 0.0,
+    "nonzero": 0.013,
+    "signal": 0.1,
+    "groups": 20,
+    "tokens_out_per_turn": 1455.53,
+    "tokens_per_episode": 17058.6,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "bottle_placement.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach_above": {
+      "n": 8,
+      "objective": 0.08,
+      "success": 0.0,
+      "signal": 1.0
+     },
+     "handover.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.touch": {
+      "n": 8,
+      "objective": 0.011,
+      "success": 0.0,
+      "signal": 1.0
+     },
+     "spell.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
    }
   },
   "rank_key": [
@@ -556,17 +826,18 @@
   "env_grpo_in_halo": "admitted by code, no recipe",
   "served_by": [
    "probe: local vLLM bf16",
+   "probe: vLLM on A100 (Hub weights) bf16",
    "rollouts: local vLLM 0.34 bf16 on L4"
   ],
   "probe": {
    "format": "qwen",
-   "obj_median_px": 45.2,
-   "obj_within20": 0.184,
-   "obj_hit": 0.201,
-   "grip_median_px": 28.6,
-   "grip_within20": 0.317,
-   "lr_correct": 0.802,
-   "far_correct": 0.282,
+   "obj_median_px": 41.9,
+   "obj_within20": 0.201,
+   "obj_hit": 0.212,
+   "grip_median_px": 29.8,
+   "grip_within20": 0.294,
+   "lr_correct": 0.798,
+   "far_correct": 0.293,
    "image_tokens": 302
   },
   "probe_320x240_obj_within20": 0.042,
@@ -603,12 +874,87 @@
       "signal": 0.0
      }
     }
+   },
+   "image:reach-image-qwen3.5-4b": {
+    "episodes": 160,
+    "valid": 158,
+    "valid_cell_rate": 0.676,
+    "objective": 0.007,
+    "success": 0.006,
+    "nonzero": 0.025,
+    "signal": 0.1,
+    "groups": 20,
+    "tokens_out_per_turn": 972.038,
+    "tokens_per_episode": 17840.487,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "bottle_placement.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach_above": {
+      "n": 16,
+      "objective": 0.066,
+      "success": 0.062,
+      "signal": 0.5
+     },
+     "grab_from_clutter.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach": {
+      "n": 15,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach": {
+      "n": 16,
+      "objective": 0.002,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "put_relative.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach": {
+      "n": 15,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
    }
   },
   "rank_key": [
    0,
-   -0.184,
-   -0.0
+   -0.201,
+   -0.007
   ],
   "rank": 7
  },
