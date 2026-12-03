@@ -135,7 +135,9 @@ class Context:
 
 def _sim_env(ctx: Context) -> dict[str, str]:
     """ABC_ROOT plus a GL backend chosen the way ``abc_halo.runtime`` chooses it."""
-    env = {"ABC_ROOT": str(abc_root())}
+    # One llvmpipe thread per simulator: stages run many simulators side by side, and Mesa's default
+    # of one render thread per core oversubscribes the host (the training containers set the same).
+    env = {"ABC_ROOT": str(abc_root()), "LP_NUM_THREADS": os.environ.get("LP_NUM_THREADS", "1")}
     if not os.environ.get("MUJOCO_GL"):
         probe = subprocess.run(
             [sim_python(), "-c", "from abc_halo.runtime import select_gl_backend as s; print(s())"],
