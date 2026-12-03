@@ -228,35 +228,34 @@ def kept_episodes(
 
 
 def report(args: argparse.Namespace) -> None:
-    out = Path(args.out)
-    recs = _records(out)
-    rows = []
+    """Success per profile, rung, family and perturbation, as a markdown table."""
+    recs = _records(Path(args.out))
+    table: dict[tuple, list[int]] = {}
     for r in recs:
         s = r.get("summary") or {}
+        key = (r.get("interface", "minimal"), r["rung"], r["family"], r["perturbation"])
+        cell = table.setdefault(key, [0, 0, 0])
         if r.get("error") or s.get("infrastructure_failure"):
-            key = (r["rung"], r["family"], r["perturbation"], "invalid")
-        else:
-            key = (r["rung"], r["family"], r["perturbation"], "ok")
-        rows.append((key, bool(s.get("success"))))
-    table: dict[tuple, list[int]] = {}
-    for (rung, fam, pert, status), ok in rows:
-        cell = table.setdefault((rung, fam, pert), [0, 0, 0])
-        if status == "invalid":
             cell[2] += 1
         else:
-            cell[0] += ok
+            cell[0] += bool(s.get("success"))
             cell[1] += 1
-    print("| rung | family | perturbation | success | valid episodes | invalid (reset/crash) |")
+    print("| profile | rung | family | perturbation | success / valid | invalid (reset/crash) |")
     print("| --- | --- | --- | --- | --- | --- |")
-    for (rung, fam, pert), (ok, n, bad) in sorted(table.items()):
-        print(f"| {rung} | {fam} | {pert} | {ok}/{n} | {n} | {bad} |")
-    by_rung = Counter()
-    by_rung_n = Counter()
-    for (rung, *_), (ok, n, _) in table.items():
-        by_rung[rung] += ok
-        by_rung_n[rung] += n
-    for rung in sorted(by_rung_n):
-        print(f"rung={rung} success={by_rung[rung]}/{by_rung_n[rung]}")
+    for (iface, rung, fam, pert), (ok, n, bad) in sorted(table.items()):
+        print(f"| {iface} | {rung} | {fam} | {pert} | {ok}/{n} | {bad} |")
+    for level in (
+        lambda k: (k[0], k[1]),
+        lambda k: (k[0], "family", k[2]),
+        lambda k: (k[0], "perturbation", k[3]),
+    ):
+        agg: dict[tuple, list[int]] = {}
+        for key, (ok, n, _) in table.items():
+            a = agg.setdefault(level(key), [0, 0])
+            a[0] += ok
+            a[1] += n
+        for key, (ok, n) in sorted(agg.items()):
+            print(" ".join(key) + f" success={ok}/{n}")
     events = Counter(e for r in recs for e in (r.get("events") or []))
     print("events", dict(events))
 
