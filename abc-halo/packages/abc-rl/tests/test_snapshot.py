@@ -98,3 +98,12 @@ def test_restore_onto_another_scene_raises(backend):
             restore_state(backend, snap)
     finally:
         backend.sim.model.body_mass[-1] /= 1.5
+
+
+def test_settled_reset_is_compared_with_a_tolerance(backend):
+    snap = capture_state(backend)
+    backend._initial_qpos = backend._initial_qpos + 1e-9  # another CPU's last ulps
+    restore_state(backend, snap)
+    backend._initial_qpos = backend._initial_qpos + 0.05  # a different scene
+    with pytest.raises(SnapshotMismatch, match="settled reset"):
+        restore_state(backend, snap)
