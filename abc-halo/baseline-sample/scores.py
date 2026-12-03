@@ -186,9 +186,9 @@ def markdown(rows: list[dict[str, Any]]) -> str:
         runs = []
         tok, cost = [], []
         for key, s in (e.get("rollouts") or {}).items():
-            obs = key.split(":")[0]
+            obs, run = key.split(":", 1)
             runs.append(
-                f"{obs}: {s['valid']}, {s['valid_cell_rate']}, {s['objective']}, {s['success']}, {s['signal']}"
+                f"{run} ({obs}): {s['valid']}, {s['valid_cell_rate']}, {s['objective']}, {s['success']}, {s['signal']}"
             )
             if s["tokens_out_per_turn"] is not None:
                 tok.append(str(round(s["tokens_out_per_turn"])))

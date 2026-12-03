@@ -537,6 +537,141 @@
      }
     }
    },
+   "image+depth(sim_noisy):rungs20-depthnoisy-qwen3.5-9b": {
+    "episodes": 160,
+    "valid": 160,
+    "valid_cell_rate": 0.658,
+    "objective": 0.006,
+    "success": 0.006,
+    "nonzero": 0.013,
+    "signal": 0.1,
+    "groups": 20,
+    "tokens_out_per_turn": 999.352,
+    "tokens_per_episode": 18335.15,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "bottle_placement.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach": {
+      "n": 8,
+      "objective": 0.004,
+      "success": 0.0,
+      "signal": 1.0
+     },
+     "handover.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.touch": {
+      "n": 8,
+      "objective": 0.125,
+      "success": 0.125,
+      "signal": 1.0
+     },
+     "spell.grasp_lift": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach_above": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.touch": {
+      "n": 8,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
+   },
    "text:rungs20-text-qwen3.5-9b": {
     "episodes": 160,
     "valid": 160,

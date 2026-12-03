@@ -32,12 +32,16 @@ Expect `probe/results/<model>/{answers.jsonl,summary.json}`,
 
 ## Setup
 
-- **Hardware.** One GCP `g2-standard-32` VM (1x NVIDIA L4 24 GB, 32 vCPU,
-  128 GB RAM, northamerica-northeast2), SkyPilot cluster `abc-pilot`,
-  `infra/sky_pilot.yaml`, $1.73 per hour on demand. vLLM 0.34.0 serves the
-  local models in bf16 (`infra/serve.sh`); vLLM 0.32.0, the Halo serving
-  image's version, does not install from PyPI (its numpy pin conflicts with
-  mistral-common).
+- **Hardware.** SkyPilot cluster `abc-pilot`, `infra/sky_pilot.yaml`. First
+  a GCP `g2-standard-32` (1x L4 24 GB, 32 vCPU, 128 GB, $1.73/h): Qwen3.5-2B/4B
+  probe and core rollouts. Then an `a2-highgpu-2g` (2x A100 40 GB, 24 vCPU,
+  170 GB, $8.03/h): Hub-checkpoint probes and all rung runs, one model per
+  GPU, simulators rendering with EGL on the other GPU under
+  `ABC_RL_PROFILE=render_lite`. vLLM 0.34.0 serves bf16 Hub checkpoints
+  (`infra/serve.sh`). It installs only with `--override numpy==2.4.6`: it
+  needs mistral-common >= 1.13, which caps numpy below 2.4 while vLLM pins
+  2.4.6. vLLM 0.32.0, the Halo serving image's version, has the same
+  conflict.
 - **OpenRouter** (`openrouter/`) serves the models too large for the L4. Every
   request carries reasoning off, usage accounting, and a provider restriction
   from `openrouter/models.json`: one pinned provider for the probe, and for
@@ -202,7 +206,7 @@ Qwen3.5-9B on the same 20 groups (one seed per family and rung) x 8:
 | text, `minimal` | 160 | 0 | 2 | 2/20 | 0.005 | 0.549 | 0.385 | 0.319 | 1,456 |
 | image, `minimal` | 159 | 0 | 2 | 2/20 | 0.002 | 0.676 | 0.278 | 0.088 | 938 |
 | image, `minimal_depth`, depth `sim` (exact) | 160 | 2 | 5 | 5/20 | 0.018 | 0.653 | 0.310 | 0.110 | 1,003 |
-NOISY_ROW
+| image, `minimal_depth`, depth `sim_noisy` | 160 | 1 | 2 | 2/20 | 0.007 | 0.658 | 0.309 | 0.104 | 999 |
 
 - **Images make the code better, not the reward.** With the top view in the
   observation the model writes shorter cells (938 vs 1,456 tokens per turn),
@@ -218,7 +222,10 @@ NOISY_ROW
   the depth image itself was thresholded at the median and the "object"
   centroid included the arms. Simulator depth is the optimistic case (the
   depth study: a scripted reach scores 31/88 with `sim`, 9/88 with
-  `sim_noisy`, 7/88 with the estimator).
+  `sim_noisy`, 7/88 with the estimator). **With `sim_noisy` depth the gain
+  disappears**: 1 pass, 2 non-zero, 2/20 groups, the same as image without
+  depth. The base model does not use depth well enough for it to matter
+  unless the depth is exact.
 
 
 ## What the trajectories show
@@ -432,7 +439,10 @@ of this study is what that patch would train on.
   rest. The overshoot came from projecting image episodes at $0.003-0.005
   from short test episodes; full 12-turn episodes cost $0.013. Text-mode
   episodes of Qwen3.5-9B cost $0.017 (longer completions).
-- **GCP:** COST_PLACEHOLDER
+- **GCP: about $29.** `g2-standard-32` (1x L4) for ~1.9 h at $1.73 ($3.3),
+  then `a2-highgpu-2g` (2x A100 40 GB, asia-southeast1) for 3 h 11 min at
+  $8.03 ($25.62 by `sky cost-report`). Both clusters are down. A100 capacity
+  took ~50 minutes of region hopping to find.
 
 ## Limitations
 
