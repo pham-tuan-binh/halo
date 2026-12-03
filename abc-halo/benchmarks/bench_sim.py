@@ -239,35 +239,43 @@ def worker_episode(a: argparse.Namespace) -> dict[str, Any]:
     from abc_rl.runner import make_policy, run_episode
 
     config = EnvConfig(**json.loads(a.env_config))
+    walls, summaries = [], []
     with tempfile.TemporaryDirectory() as tmp, AbcCodeEnv(config) as env:
-        t = time.perf_counter()
-        s = run_episode(
-            env,
-            make_policy(a.policy),
-            a.episode_task,
-            a.seed,
-            out_dir=Path(tmp) / "run",
-            policy_spec=a.policy,
-        )
-        wall = time.perf_counter() - t
-    d = s.to_dict()
+        for i in range(a.episodes):  # one persistent worker serving several episodes
+            t = time.perf_counter()
+            s = run_episode(
+                env,
+                make_policy(a.policy),
+                a.episode_task,
+                a.seed,
+                out_dir=Path(tmp) / f"run{i}",
+                policy_spec=a.policy,
+            )
+            walls.append(round(time.perf_counter() - t, 2))
+            summaries.append(s.to_dict())
+    d = summaries[-1]
     return {
         "policy": a.policy,
         "seed": a.seed,
         "env_config": json.loads(a.env_config),
-        "wall_s": round(wall, 2),
+        "episodes": a.episodes,
+        "wall_s": walls[-1],
+        "walls_s": walls,
         "success": d.get("success"),
         "turns": d.get("turns"),
         "physics_steps": d.get("physics_steps"),
-        "verdict": (d.get("metrics") or {}).get("handover/completed"),
+        "same_outcome": len(
+            {(x.get("success"), x.get("turns"), x.get("physics_steps")) for x in summaries}
+        )
+        == 1,
         "terminal_reason": d.get("terminal_reason"),
         "peak_mb": _rss_mb()[1],
     }
 
 
-def _spawn(args: list[str], *, timeout_s: float) -> subprocess.Popen:
+def _spawn(args: list[str], *, env: dict[str, str] | None = None) -> subprocess.Popen:
     cmd = [sys.executable, str(Path(__file__).resolve()), *args]
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
 
 
 def _collect(p: subprocess.Popen, timeout_s: float) -> dict[str, Any]:
@@ -294,7 +302,7 @@ def cmd_tasks(a: argparse.Namespace) -> None:
     for task in a.tasks.split(",") if a.tasks else TASKS:
         args = ["_task", "--task", task, "--seed", str(a.seed), "--profile", a.profile]
         args += ["--cycles", str(a.cycles), "--renders", str(a.renders)]
-        row = _collect(_spawn(args, timeout_s=a.timeout_s), a.timeout_s)
+        row = _collect(_spawn(args), a.timeout_s)
         _append(a.out, {"task": task, "profile": a.profile, "label": a.label, **row})
 
 
@@ -302,7 +310,7 @@ def cmd_scaling(a: argparse.Namespace) -> None:
     for n in [int(x) for x in a.procs.split(",")]:
         args = ["_spin", "--task", a.task, "--seconds", str(a.seconds), "--profile", a.profile]
         args += ["--eval"] if a.eval else []
-        procs = [_spawn([*args, "--seed", str(i)], timeout_s=600) for i in range(n)]
+        procs = [_spawn([*args, "--seed", str(i)]) for i in range(n)]
         rows = [_collect(p, 600) for p in procs]
         ok = [r for r in rows if "error" not in r]
         total = sum(r["steps"] / r["wall_s"] for r in ok)
@@ -332,8 +340,25 @@ def cmd_episode(a: argparse.Namespace) -> None:
         for _ in range(a.repeats):
             args = ["_episode", "--policy", a.policy, "--episode-task", a.episode_task]
             args += ["--seed", str(a.seed), "--profile", a.profile]
-            args += ["--env-config", json.dumps(configs[name])]
-            row = _collect(_spawn(args, timeout_s=a.timeout_s), a.timeout_s)
+            args += ["--env-config", json.dumps(configs[name]), "--episodes", str(a.episodes)]
+            env = dict(os.environ)
+            if a.lp_threads == "auto":  # share the cores between the concurrent software renderers
+                env["LP_NUM_THREADS"] = str(max(1, (os.cpu_count() or 1) // a.parallel))
+            elif a.lp_threads:
+                env["LP_NUM_THREADS"] = a.lp_threads
+            t = time.perf_counter()
+            procs = [_spawn(args, env=env) for _ in range(a.parallel)]
+            rows = [_collect(p, a.timeout_s) for p in procs]
+            wall = time.perf_counter() - t
+            ok = [r for r in rows if "error" not in r]
+            row = dict(ok[0] if ok else rows[0])
+            row.update(
+                parallel=a.parallel,
+                lp_num_threads=env.get("LP_NUM_THREADS"),
+                batch_wall_s=round(wall, 1),
+                episodes_per_hour=round(len(ok) * a.episodes * 3600 / wall),
+                ok=len(ok),
+            )
             _append(a.out, {"config": name, "profile": a.profile, "label": a.label, **row})
 
 
@@ -382,6 +407,9 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("--episode-task", default="handover")
     sp.add_argument("--configs", default="default,training,training_lean")
     sp.add_argument("--repeats", type=int, default=1)
+    sp.add_argument("--parallel", type=int, default=1, help="concurrent worker processes")
+    sp.add_argument("--episodes", type=int, default=1, help="episodes per worker process")
+    sp.add_argument("--lp-threads", default="", help="LP_NUM_THREADS for llvmpipe, or 'auto'")
     sp.add_argument("--timeout-s", type=float, default=1800)
     sp.add_argument("--out")
     sp.set_defaults(fn=cmd_episode)
@@ -404,6 +432,7 @@ def main(argv: list[str] | None = None) -> None:
         sp.add_argument("--policy", default="scripted:handover")
         sp.add_argument("--episode-task", default="handover")
         sp.add_argument("--env-config", default="{}")
+        sp.add_argument("--episodes", type=int, default=1)
         sp.set_defaults(fn=lambda a, fn=fn: print(json.dumps(fn(a)), flush=True))
 
     a = p.parse_args(argv)

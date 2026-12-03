@@ -103,6 +103,18 @@ def episodes(path: str) -> None:
         )
 
 
+def concurrency(path: str) -> None:
+    print(
+        "| Code | Profile | Workers | LP_NUM_THREADS | Episodes/hour (node) | Wall s per episode (worker median) | Peak RSS per worker MB |"
+    )
+    print("|---|---|---|---|---|---|---|")
+    for r in _rows(path):
+        print(
+            f"| {r['label']} | {r['profile']} | {r['parallel']} | {r['lp_num_threads'] or 'all'} | "
+            f"{r['episodes_per_hour']:,} | {_median(r['walls_s']):.1f} | {r['peak_mb']:.0f} |"
+        )
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -111,11 +123,14 @@ def main() -> None:
     t.add_argument("after")
     sub.add_parser("scaling").add_argument("path")
     sub.add_parser("episodes").add_argument("path")
+    sub.add_parser("concurrency").add_argument("path")
     a = p.parse_args()
     if a.cmd == "tasks":
         tasks(a.before, a.after)
     elif a.cmd == "scaling":
         scaling(a.path)
+    elif a.cmd == "concurrency":
+        concurrency(a.path)
     else:
         episodes(a.path)
 
