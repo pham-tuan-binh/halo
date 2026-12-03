@@ -245,3 +245,14 @@ def test_thresholds_match_the_documented_values():
     assert THRESHOLDS.reach_tol_m == 0.03 and THRESHOLDS.lift_m == 0.05
     assert THRESHOLDS.reach_falloff_m == 0.10
     assert (THRESHOLDS.above_min_m, THRESHOLDS.above_max_m) == (0.05, 0.10)
+
+
+def test_a_scene_still_moving_after_reset_has_no_rung():
+    from abc_rl.rung_scene import RungUnavailable, plan_rung
+
+    class _Moving:
+        def scene_config(self):
+            return {"objects_moving_at_reset": {"bottle_3_joint": 6.6}}
+
+    with pytest.raises(RungUnavailable, match="still moving"):
+        plan_rung(get_task("bottle_throw.reach"), _Moving(), seed=19)

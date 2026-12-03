@@ -307,6 +307,11 @@ def plan_rung(spec: TaskSpec, backend: Any, seed: int) -> tuple[RungPlan, SceneR
     if spec.rung is None or spec.base_task not in _SCENES:
         raise ValueError(f"Expected a rung task on one of {sorted(_SCENES)}, got {spec.name!r}")
     base, kind, rung = spec.base_task, _SCENES[spec.base_task], spec.rung
+    moving = backend.scene_config().get("objects_moving_at_reset") or {}
+    if moving:
+        # Rungs charge for displaced objects, so the scene must be at rest when the
+        # episode starts; otherwise objects rolling on their own cost the policy.
+        raise RungUnavailable(f"Objects still moving after the reset settle: {moving}")
     reader = SceneReader(backend, spec.object_joint_pattern)
     full = reader.read()
     on_table = [n for n, b in full.objects.items() if _on_table(b)]

@@ -3,7 +3,8 @@
 # camera model and fingertip detection of part 1 (minimal_camera).
 
 # Probe tool positions (W, m) for the left arm, mirrored for the right: spread over the
-# near half of the table, 13 cm up so the fingertips pass over objects up to about
+# near third of the table (bins and boxes stand from x = 0.3 on; an arm that pushes one
+# pushes the objects next to it), 13 cm up so the fingertips pass over objects up to about
 # 9 cm tall (a pinhole camera is determined by points on one plane), and with the two
 # grippers at least 30 cm apart (closer, they hit each other).
 PROBES_LEFT = (
@@ -11,7 +12,7 @@ PROBES_LEFT = (
     (0.12, 0.40, 0.13),
     (0.22, 0.20, 0.13),
     (0.25, 0.42, 0.13),
-    (0.32, 0.16, 0.13),
+    (0.18, 0.30, 0.13),
 )
 TABLE_SEARCH_M = ((0.12, 0.56), (-0.56, 0.56))  # x < 0.12: arm bases and their shadows
 MIN_BLOB_PX = 60
