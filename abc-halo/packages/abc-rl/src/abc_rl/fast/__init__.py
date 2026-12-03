@@ -2,9 +2,9 @@
 
 ``default`` changes no result: a reused simulator gives the same scene, physics and
 scores as a fresh one, and the shared render context gives the same pixels.
-``isolated`` builds a fresh simulator for every episode. ``render_lite`` trades image
-fidelity (smaller shadow map, 4x MSAA) for render time and memory; physics and scores
-are unchanged. Measurements: ``docs/abc_perf.md``.
+``isolated`` builds a fresh simulator for every episode. ``render_lite`` (2048 px
+shadow map, 4x MSAA) and ``render_no_shadows`` trade RGB fidelity for render time
+and memory; physics, scores and depth are unchanged. Measurements: ``docs/abc_perf.md``.
 """
 
 from __future__ import annotations
@@ -30,12 +30,17 @@ class Profile:
     shadow_size: int | None = None
     #: offscreen multisampling; None keeps the scene's value (16)
     msaa_samples: int | None = None
+    #: draw shadows in RGB images (depth never has them)
+    shadows: bool = True
 
 
 PROFILES = {
     "default": Profile("default"),
     "isolated": Profile("isolated", reuse_env=False, scene_model_cache_size=None),
     "render_lite": Profile("render_lite", shadow_size=2048, msaa_samples=4),
+    "render_no_shadows": Profile(
+        "render_no_shadows", shadow_size=1024, msaa_samples=4, shadows=False
+    ),
 }
 _profile = PROFILES[os.environ.get("ABC_RL_PROFILE", "default")]
 pool = EnvPool(_profile.pool_size if _profile.reuse_env else 0)

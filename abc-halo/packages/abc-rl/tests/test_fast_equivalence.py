@@ -35,6 +35,19 @@ def _profile():
     fast.configure("default")
 
 
+def _assert_same_image(got: np.ndarray, want: np.ndarray) -> None:
+    """Equal pixels, up to the noise of hardware GL.
+
+    Software GL (llvmpipe) renders bit-identically; a GPU driver may not: two
+    mujoco.Renderer instances on one AMD iGPU differed in 269 of 307,200 pixels.
+    """
+    if np.array_equal(got, want):
+        return
+    diff = np.abs(got.astype(np.int16) - want.astype(np.int16))
+    differing = float(diff.reshape(diff.shape[0], diff.shape[1], -1).any(axis=-1).mean())
+    assert differing < 0.005 and float(diff.mean()) < 0.05, (differing, float(diff.mean()))
+
+
 def _rss_mb() -> float:
     with open("/proc/self/status") as f:
         for line in f:
@@ -67,8 +80,8 @@ def _record(task: str, seed: int) -> dict:
             "qpos": hashlib.sha256(np.asarray(d.qpos).tobytes()).hexdigest(),
             "qvel": hashlib.sha256(np.asarray(d.qvel).tobytes()).hexdigest(),
             "evaluate": b.evaluate(),
-            "top_rgb": hashlib.sha256(top.tobytes()).hexdigest(),
-            "top_rgb_after": hashlib.sha256(b.render("top").rgb.tobytes()).hexdigest(),
+            "top_rgb": top,
+            "top_rgb_after": b.render("top").rgb,
         }
     finally:
         b.close()
@@ -94,32 +107,37 @@ def test_shared_render_context_gives_the_pixels_of_mujoco_renderer(camera):
         frame = b.render(camera, depth=True)
         m, d = b.sim.model, b.sim.data
         rgb, depth = _reference_rgb(m, d, {"top": "top", "left_wrist": "left"}[camera], (480, 640))
-        assert np.array_equal(frame.rgb, rgb)
-        assert np.array_equal(frame.depth, depth)
+        _assert_same_image(frame.rgb, rgb)
+        np.testing.assert_allclose(frame.depth, depth, rtol=0, atol=1e-6)
         small = CameraRig(m, (240, 320), b.world_from_W())
         try:
             f_small = small.render(d, "top", depth=True, time_s=0.0)
         finally:
             small.close()
         rgb_s, depth_s = _reference_rgb(m, d, "top", (240, 320))
-        assert np.array_equal(f_small.rgb, rgb_s)
-        assert np.array_equal(f_small.depth, depth_s)
+        _assert_same_image(f_small.rgb, rgb_s)
+        np.testing.assert_allclose(f_small.depth, depth_s, rtol=0, atol=1e-6)
         # The scene's offscreen settings are restored after the context is built.
         assert (m.vis.global_.offwidth, m.vis.global_.offheight) == (1920, 1080)
     finally:
         b.close()
 
 
-def test_render_lite_changes_pixels_little_and_never_the_model():
-    fast.configure("render_lite")
-    b = AbcBackend(INHAND, 0)
+@pytest.mark.parametrize(
+    ("profile", "max_mean_abs"),
+    [("render_lite", 2.0), ("render_no_shadows", 12.0)],  # measured 0.29 and 5.8 / 255 on seed 0
+)
+def test_render_profiles_change_rgb_little_and_never_depth_or_model(profile, max_mean_abs):
+    fast.configure(profile)
+    b = AbcBackend(INHAND, 0, enable_depth=True)
     try:
-        lite = b.render("top").rgb
+        frame = b.render("top", depth=True)
         m, d = b.sim.model, b.sim.data
         assert (m.vis.quality.shadowsize, m.vis.quality.offsamples) == (8192, 16)
-        rgb, _ = _reference_rgb(m, d, "top", (480, 640))
-        mean_abs = float(np.abs(lite.astype(int) - rgb.astype(int)).mean())
-        assert 0.0 < mean_abs < 2.0  # measured 0.29 / 255 on seed 0
+        rgb, depth = _reference_rgb(m, d, "top", (480, 640))
+        mean_abs = float(np.abs(frame.rgb.astype(int) - rgb.astype(int)).mean())
+        assert 0.0 < mean_abs < max_mean_abs
+        np.testing.assert_allclose(frame.depth, depth, rtol=0, atol=1e-6)
     finally:
         b.close()
 
@@ -132,10 +150,14 @@ def test_reused_simulator_gives_the_episode_of_a_fresh_one(task):
     fast.configure("default")
     reused = [(seed, _record(task, seed)) for seed in (5, 2, 2, 5)]
     assert [r["reused"] for _, r in reused] == [False, True, True, True]
+    images = ("top_rgb", "top_rgb_after")
     for seed, rec in reused:
-        assert {k: v for k, v in rec.items() if k != "reused"} == {
-            k: v for k, v in fresh[seed].items() if k != "reused"
+        skip = ("reused", *images)
+        assert {k: v for k, v in rec.items() if k not in skip} == {
+            k: v for k, v in fresh[seed].items() if k not in skip
         }
+        for key in images:
+            _assert_same_image(rec[key], fresh[seed][key])
 
 
 def test_model_edited_during_an_episode_is_not_carried_into_the_next():

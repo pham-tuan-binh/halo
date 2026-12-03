@@ -44,10 +44,15 @@ class _Canvas:
         *,
         shadow_size: int | None = None,
         msaa_samples: int | None = None,
+        shadows: bool = True,
     ):
         self.model = model
         self.size_hw = size_hw
-        self.quality = {"shadow_size": shadow_size, "msaa_samples": msaa_samples}
+        self.quality = {
+            "shadow_size": shadow_size,
+            "msaa_samples": msaa_samples,
+            "shadows": shadows,
+        }
         # A GL context is current on one thread; it is reused only on the thread that made it.
         self.thread_id = threading.get_ident()
         vis = model.vis
@@ -71,6 +76,8 @@ class _Canvas:
         mujoco.mjr_setBuffer(mujoco.mjtFramebuffer.mjFB_OFFSCREEN.value, self._ctx)
         self._ctx.readDepthMap = mujoco.mjtDepthMap.mjDEPTH_ZEROFAR
         self.scene = mujoco.MjvScene(model=model, maxgeom=_MAX_GEOM)
+        # Scene flags persist across mjv_updateScene, so this holds for every frame.
+        self.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = bool(shadows)
         self._option = mujoco.MjvOption()
 
     def fits(self, size_hw: tuple[int, int]) -> bool:
@@ -153,12 +160,17 @@ class CameraRig:
         *,
         shadow_size: int | None = None,
         msaa_samples: int | None = None,
+        shadows: bool = True,
         canvas: _Canvas | None = None,
     ):
         self.model = model
         self.image_size = image_size
         self._w_from_world = np.linalg.inv(world_from_w)
-        self._quality = {"shadow_size": shadow_size, "msaa_samples": msaa_samples}
+        self._quality = {
+            "shadow_size": shadow_size,
+            "msaa_samples": msaa_samples,
+            "shadows": shadows,
+        }
         self._canvas: _Canvas | None = None
         if (
             canvas is not None

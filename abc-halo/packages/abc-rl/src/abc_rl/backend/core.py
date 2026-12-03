@@ -100,6 +100,7 @@ class AbcBackend:
         self._closed = False
         self._over = False
         self._idle_canvas = None
+        self._reset_kept_model = False
 
         self.profile = fast.active_profile()
         options = {"randomization": randomization} if randomization is not None else None
@@ -205,6 +206,7 @@ class AbcBackend:
             env.forget_arm_state()
             env.reset(seed=self.seed, options=options)
             if not (idle.dirty and env.model is model_before):
+                self._reset_kept_model = env.model is model_before
                 self._idle_canvas = idle.canvas
                 return env, True
             idle.close()
@@ -253,6 +255,7 @@ class AbcBackend:
             self.world_from_W(),
             shadow_size=self.profile.shadow_size,
             msaa_samples=self.profile.msaa_samples,
+            shadows=self.profile.shadows,
             canvas=self._idle_canvas,
         )
         self._idle_canvas = None
@@ -310,7 +313,9 @@ class AbcBackend:
         self._closed = True
         if self.profile.reuse_env and fast.pool.capacity > 0:
             dirty = model_fingerprint(self._env.model) != self._model_fingerprint
-            canvas = None if dirty else self.cameras.detach_canvas()
+            # Keep the render context (0.1-0.5 GB) only for tasks whose reset keeps the model.
+            keep = self._reset_kept_model and not dirty
+            canvas = self.cameras.detach_canvas() if keep else None
             self.cameras.close()
             fast.pool.give(self.abc_task, fast.IdleEnv(self._env, dirty, canvas))
         else:
