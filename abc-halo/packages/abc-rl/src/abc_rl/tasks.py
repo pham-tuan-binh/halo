@@ -61,9 +61,22 @@ class TaskSpec:
     #: seeds known to be broken at reset, left out of every dataset
     excluded_seeds: tuple[int, ...] = ()
     description: str = ""
+    #: rung tasks only (``abc_rl.rungs``): the rung and the catalogue task whose scene it uses
+    rung: str | None = None
+    base_task: str | None = None
 
     def render_instruction(self, abc_prompt: str | None) -> str:
-        """The instruction with the episode's upstream prompt filled in."""
+        """The instruction with the episode's upstream prompt filled in.
+
+        A rung task's instruction is written at reset by its installed scorer
+        (``abc_rl.rung_scene.install_rung``); without one the backend would report the
+        native task's prompt and score, so that raises.
+        """
+        if self.rung is not None and getattr(abc_prompt, "rung", None) != self.rung:
+            raise ValueError(
+                f"Rung task {self.name!r} has no rung scorer installed on its backend; build it "
+                "with abc_rl.rung_scene.rung_backend_factory"
+            )
         if "{abc_prompt}" not in self.instruction:
             return self.instruction
         if not abc_prompt:
@@ -85,6 +98,8 @@ class TaskSpec:
             "peak_memory_gb": self.peak_memory_gb,
             "screen_lost_objects": self.screen_lost_objects,
             "excluded_seeds": list(self.excluded_seeds),
+            "rung": self.rung,
+            "base_task": self.base_task,
         }
 
 
@@ -352,8 +367,84 @@ EXCLUDED: tuple[ExcludedTask, ...] = (
 )
 
 
+# rungs -----------------------------------------------------------------------------------
+#: Rungs per scene, easiest first; the catalogue task itself is the rung above the last.
+#: ``reach_both`` needs an object on each half (multi-object scenes); spell has no
+#: carry_to because its row has no fixed place.
+RUNG_LADDERS: dict[str, tuple[str, ...]] = {
+    "handover": ("reach_above", "reach", "touch", "grasp_lift", "carry_to"),
+    "bottle_placement": ("reach_above", "reach", "reach_both", "touch", "grasp_lift", "carry_to"),
+    "bottle_throw": ("reach_above", "reach", "reach_both", "touch", "grasp_lift", "carry_to"),
+    "grab_from_clutter": ("reach_above", "reach", "reach_both", "touch", "grasp_lift", "carry_to"),
+    "put_relative": ("reach_above", "reach", "reach_both", "touch", "grasp_lift", "carry_to"),
+    "spell_cat": ("reach_above", "reach", "reach_both", "touch", "grasp_lift"),
+    "sort_lego": ("reach_above", "reach", "touch", "grasp_lift", "carry_to"),
+}
+#: Rung task prefix per scene; every spell word shares one scene.
+_RUNG_PREFIX = {"spell_cat": "spell"}
+#: Short episodes: a few turns and 20-60 s of simulated time.
+_RUNG_LIMITS = {
+    "reach_above": EpisodeLimits(max_turns=8, max_physics_steps=12_000),
+    "reach": EpisodeLimits(max_turns=8, max_physics_steps=12_000),
+    "reach_both": EpisodeLimits(max_turns=8, max_physics_steps=15_000),
+    "touch": EpisodeLimits(max_turns=8, max_physics_steps=15_000),
+    "grasp_lift": EpisodeLimits(max_turns=10, max_physics_steps=20_000),
+    "carry_to": EpisodeLimits(max_turns=12, max_physics_steps=30_000),
+}
+_RUNG_SUMMARY = {
+    "reach_above": "hover one gripper 5-10 cm above a named object",
+    "reach": "bring one gripper to a named object, as if about to grasp it",
+    "reach_both": "hover each gripper above a different named object",
+    "touch": "touch a named object with a finger without moving it",
+    "grasp_lift": "pick up a named object and hold it at least 5 cm up",
+    "carry_to": "pick up a named object and hold it over a named place",
+}
+
+
+def _rung_spec(base: TaskSpec, rung: str) -> TaskSpec:
+    return TaskSpec(
+        name=f"{_RUNG_PREFIX.get(base.name, base.name)}.{rung}",
+        abc_task=base.abc_task,
+        instruction="{abc_prompt}",
+        tier=base.tier,
+        family=base.family,
+        default_limits=_RUNG_LIMITS[rung],
+        randomization=dict(base.randomization),
+        object_joint_pattern=base.object_joint_pattern,
+        diagnostics=("grasp",),
+        colour_directive=base.colour_directive,
+        peak_memory_gb=base.peak_memory_gb,
+        screen_lost_objects=base.screen_lost_objects,
+        excluded_seeds=base.excluded_seeds,
+        description=f"Rung {rung} on the {base.name} scene: {_RUNG_SUMMARY[rung]}.",
+        rung=rung,
+        base_task=base.name,
+    )
+
+
+_RUNG_LIST: tuple[TaskSpec, ...] = tuple(
+    _rung_spec(TASKS[base], rung) for base, ladder in RUNG_LADDERS.items() for rung in ladder
+)
+RUNG_TASKS: dict[str, TaskSpec] = {t.name: t for t in _RUNG_LIST}
+
+
+def rung_tasks(*tiers: Tier, rungs: tuple[str, ...] | None = None) -> tuple[TaskSpec, ...]:
+    """Rung tasks on scenes of the given tiers (all tiers if none), optionally only ``rungs``."""
+    unknown = sorted(set(tiers) - set(TIERS))
+    if unknown:
+        raise ValueError(f"Expected tiers in {list(TIERS)}, got {unknown}")
+    return tuple(
+        t
+        for t in _RUNG_LIST
+        if (not tiers or t.tier in tiers) and (rungs is None or t.rung in rungs)
+    )
+
+
 def get_task(name: str) -> TaskSpec:
-    """Task spec by our name or its ABC task name; an unknown name lists the valid ones."""
+    """Task spec by our name, its ABC task name or a rung task name (``<scene>.<rung>``);
+    an unknown name lists the valid ones."""
+    if name in RUNG_TASKS:
+        return RUNG_TASKS[name]
     key = _ALIASES.get(name, name)
     try:
         return TASKS[key]
