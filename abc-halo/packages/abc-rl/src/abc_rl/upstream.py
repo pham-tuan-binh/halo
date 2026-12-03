@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 PINNED_URL = "https://github.com/pham-tuan-binh/abc"
-PINNED_REVISION = "64a6350"
+PINNED_REVISION = "2ed89fe"
 #: The amazon-far/abc commit the fork branches from.
 UPSTREAM_URL = "https://github.com/amazon-far/abc"
 UPSTREAM_REVISION = "d0832d1"
