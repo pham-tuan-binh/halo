@@ -86,12 +86,12 @@ def _targets(env: Any, task: str, instruction: str, scene: dict[str, Any]) -> li
 
     if task == "handover":
         category = (scene.get("inhand_category") or "object").replace("_", " ")
-        for name, body in by_joint(r"task_object_joint"):
+        for _name, body in by_joint(r"task_object_joint"):
             out.append(
                 {"target": "object", "phrase": f"the {category} lying on the table", "body": body}
             )
     elif task == "bottle_placement":
-        for i, (name, body) in enumerate(by_joint(r"bottle_\d+_joint")[:2]):
+        for i, (_name, body) in enumerate(by_joint(r"bottle_\d+_joint")[:2]):
             out.append(
                 {
                     "target": f"bottle{i}",
@@ -111,7 +111,7 @@ def _targets(env: Any, task: str, instruction: str, scene: dict[str, Any]) -> li
             re.I,
         )
         phrase = f"the {match.group(1).strip()}" if match else "the target object"
-        for name, body in by_joint(r"target_object_joint"):
+        for _name, body in by_joint(r"target_object_joint"):
             out.append({"target": "object", "phrase": phrase, "body": body})
     elif task.startswith("spell_"):
         letters = by_joint(r"block_([A-Z])_jnt")
