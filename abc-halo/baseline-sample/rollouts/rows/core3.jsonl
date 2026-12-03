@@ -1,0 +1,6 @@
+{"id": "handover.reach_above_s50000_mild", "prompt": "handover.reach_above", "task": "handover.reach_above", "seed": 50000, "perturbation": "mild", "sdk_profile": "minimal"}
+{"id": "handover.reach_above_s50001_mild", "prompt": "handover.reach_above", "task": "handover.reach_above", "seed": 50001, "perturbation": "mild", "sdk_profile": "minimal"}
+{"id": "grab_from_clutter.reach_s50000_mild", "prompt": "grab_from_clutter.reach", "task": "grab_from_clutter.reach", "seed": 50000, "perturbation": "mild", "sdk_profile": "minimal"}
+{"id": "grab_from_clutter.reach_s50001_mild", "prompt": "grab_from_clutter.reach", "task": "grab_from_clutter.reach", "seed": 50001, "perturbation": "mild", "sdk_profile": "minimal"}
+{"id": "handover_s50000_mild", "prompt": "handover", "task": "handover", "seed": 50000, "perturbation": "mild", "sdk_profile": "minimal"}
+{"id": "handover_s50001_mild", "prompt": "handover", "task": "handover", "seed": 50001, "perturbation": "mild", "sdk_profile": "minimal"}

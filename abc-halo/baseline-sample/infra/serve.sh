@@ -13,25 +13,27 @@ set -euo pipefail
 MODEL="$1"
 QUANT="${2:-none}"
 PORT="${PORT:-8000}"
+GPU="${GPU:-0}"                # CUDA device for this server; a second model goes on GPU=1 PORT=8001
+MEM="${MEM:-0.92}"             # gpu-memory-utilization; leave room when simulators render by EGL on this GPU
 MAX_LEN="${MAX_LEN:-32768}"
-LOG="$HOME/vllm-$(echo "$MODEL" | tr '/' '_').log"
+LOG="$HOME/vllm-$(echo "$MODEL" | tr '/' '_')-$PORT.log"
 
-pkill -f "vllm serve" || true
+pkill -f -- "--port $PORT" || true
 while curl -s "localhost:$PORT/v1/models" >/dev/null 2>&1; do sleep 2; done
 
 ARGS=(--host 127.0.0.1 --port "$PORT" --served-model-name "$MODEL" --max-model-len "$MAX_LEN"
-      --gpu-memory-utilization 0.92 --enable-prefix-caching
+      --gpu-memory-utilization "$MEM" --enable-prefix-caching
       --limit-mm-per-prompt '{"image": 8, "video": 0}')
 case "$MODEL" in Qwen/Qwen3.5*) ARGS+=(--reasoning-parser qwen3) ;; esac
 if [ "$QUANT" = "fp8" ]; then ARGS+=(--quantization fp8); fi
 
-nohup ~/vllm-env/bin/vllm serve "$MODEL" "${ARGS[@]}" > "$LOG" 2>&1 &
+CUDA_VISIBLE_DEVICES="$GPU" nohup ~/vllm-env/bin/vllm serve "$MODEL" "${ARGS[@]}" > "$LOG" 2>&1 &
 for _ in $(seq 1 180); do
     if curl -s "localhost:$PORT/v1/models" | grep -q "$MODEL"; then
         echo "served model=$MODEL quant=$QUANT log=$LOG"
         exit 0
     fi
-    if ! pgrep -f "vllm serve" >/dev/null; then tail -40 "$LOG"; exit 1; fi
+    if ! pgrep -f -- "--port $PORT" >/dev/null; then tail -40 "$LOG"; exit 1; fi
     sleep 5
 done
 echo "timeout waiting for $MODEL"; tail -40 "$LOG"; exit 1

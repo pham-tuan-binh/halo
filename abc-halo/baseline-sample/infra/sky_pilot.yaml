@@ -1,5 +1,5 @@
-# One GPU VM for rollout-only experiments (baseline-sample/README.md): vLLM serves a candidate model on the L4,
-# ABC-Sim episodes run on the CPUs through Halo's eval loop (CPU torch, no Halo GPU stack).
+# One VM for rollout-only experiments (baseline-sample/README.md): vLLM serves candidate models on the A100s,
+# ABC-Sim episodes run through Halo's eval loop (CPU torch, no Halo GPU stack) and render by EGL on a GPU or on the CPU.
 #
 #   cd halo-private && sky launch -c abc-pilot abc-halo/baseline-sample/infra/sky_pilot.yaml -i 30 --down -y
 #   ssh abc-pilot 'cd ~/sky_workdir/abc-halo && bash baseline-sample/infra/serve.sh Qwen/Qwen3.5-4B'
@@ -11,8 +11,8 @@ name: abc-pilot
 
 resources:
   infra: gcp
-  instance_type: g2-standard-32   # 1x L4 24 GB, 32 vCPU, 128 GB RAM
-  accelerators: L4:1
+  instance_type: a2-highgpu-2g    # 2x A100 40 GB, 24 vCPU, 170 GB RAM (the first runs used g2-standard-32, 1x L4)
+  accelerators: A100:2
   disk_size: 200
   use_spot: false
 

@@ -223,7 +223,14 @@ async def _run_items(
         row = item["row"]
         context = {
             k: row.get(k)
-            for k in ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
+            for k in (
+                "task",
+                "seed",
+                "perturbation",
+                "sdk_profile",
+                "depth_source",
+                "max_physics_steps",
+            )
         }
         async with semaphore:
             usage: list[dict[str, Any]] = []
@@ -256,6 +263,7 @@ async def _run_items(
             "seed": row["seed"],
             "perturbation": row.get("perturbation"),
             "sdk_profile": row.get("sdk_profile"),
+            "depth_source": row.get("depth_source"),
             "observation": args.observation,
             "model": args.model,
             "objective": sample.get("reward"),
@@ -378,6 +386,9 @@ def main() -> None:
     p.add_argument("--observation", choices=["text", "image"], default="text")
     p.add_argument("--sdk-profile", default=None, help="Override every row's sdk_profile.")
     p.add_argument("--perturbation", default=None, help="Override every row's perturbation.")
+    p.add_argument(
+        "--depth-source", default=None, help="Set every row's depth_source (minimal_depth)."
+    )
     p.add_argument("--tasks", nargs="*", default=None, help="Keep only these tasks.")
     p.add_argument("--groups-per-task", type=int, default=None)
     p.add_argument("--training-config", type=Path, default=_DEFAULT_CONFIG)
@@ -421,6 +432,8 @@ def main() -> None:
         per_task[row["task"]] = n + 1
         if args.sdk_profile:
             row["sdk_profile"] = args.sdk_profile
+        if args.depth_source:
+            row["depth_source"] = args.depth_source
         if args.perturbation:
             row["perturbation"] = args.perturbation
         row["_rank"] = n
