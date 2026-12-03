@@ -16,9 +16,10 @@ Scoring is measured on the settled final state (the env evaluates after its
 
 reach_above  min over arms of the distance from the tool point to the vertical
              segment 5-10 cm above the target's top, at its centre. Success:
-             within ``reach_tol_m``. Objective: 1 inside the tolerance, falling
-             linearly to 0 at ``min(reach_falloff_m, reset distance)``, times
-             the displacement factor.
+             within ``reach_tol_m``. Objective: 1 inside the tolerance, then the
+             square of a linear ramp that reaches 0 at ``min(reach_falloff_m,
+             reset distance)``, times the displacement factor. The square keeps
+             fixed blind poses near typical spawn spots under 0.15 mean.
 reach        as reach_above, segment from the target's mid height to 2 cm above
              its top (a pre-grasp pose).
 reach_both   left tool to the left-half target, right tool to the right-half
@@ -61,7 +62,7 @@ class RungThresholds:
     """Every rung threshold, metres; the README "Rungs" table mirrors these values."""
 
     reach_tol_m: float = 0.03
-    reach_falloff_m: float = 0.15
+    reach_falloff_m: float = 0.10
     above_min_m: float = 0.05
     above_max_m: float = 0.10
     reach_over_top_m: float = 0.02
@@ -238,7 +239,7 @@ class RungScorer:
                     np.clip(d, 2 * self.th.reach_tol_m, self.th.reach_falloff_m)
                 )
             dist[key] = d
-            terms[key] = falloff(d, self.th.reach_tol_m, self._radius_m[key])
+            terms[key] = falloff(d, self.th.reach_tol_m, self._radius_m[key]) ** 2
         return dist, terms
 
     def score(self, state: RungState) -> RungScore:

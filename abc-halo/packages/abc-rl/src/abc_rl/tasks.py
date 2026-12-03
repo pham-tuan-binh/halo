@@ -401,9 +401,14 @@ _RUNG_SUMMARY = {
 }
 
 
+def rung_task_name(scene: str, rung: str) -> str:
+    """Name of the rung task for a scene in ``RUNG_LADDERS``: ``handover.reach``, ``spell.touch``."""
+    return f"{_RUNG_PREFIX.get(scene, scene)}.{rung}"
+
+
 def _rung_spec(base: TaskSpec, rung: str) -> TaskSpec:
     return TaskSpec(
-        name=f"{_RUNG_PREFIX.get(base.name, base.name)}.{rung}",
+        name=rung_task_name(base.name, rung),
         abc_task=base.abc_task,
         instruction="{abc_prompt}",
         tier=base.tier,

@@ -89,7 +89,7 @@ def test_reach_succeeds_between_mid_height_and_top():
 
 def test_reach_partial_credit_decreases_with_distance():
     near = _scorer("reach").score(_state(tools={**HOME, "left": (0.31, 0.17, 0.09)}))
-    far = _scorer("reach").score(_state(tools={**HOME, "left": (0.31, 0.22, 0.09)}))
+    far = _scorer("reach").score(_state(tools={**HOME, "left": (0.31, 0.19, 0.09)}))
     assert 1.0 > near.objective > far.objective > 0.0 and not near.success
 
 
@@ -243,4 +243,5 @@ def test_rung_instruction_without_an_installed_scorer_raises():
 
 def test_thresholds_match_the_documented_values():
     assert THRESHOLDS.reach_tol_m == 0.03 and THRESHOLDS.lift_m == 0.05
+    assert THRESHOLDS.reach_falloff_m == 0.10
     assert (THRESHOLDS.above_min_m, THRESHOLDS.above_max_m) == (0.05, 0.10)
