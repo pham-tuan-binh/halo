@@ -24,6 +24,7 @@ _MAX_STEP_RAD = 0.25
 _ROT_WEIGHT_M_PER_RAD = 0.3  # 1 rad of orientation error weighs like 0.3 m
 _MAX_ITERATIONS = 150
 _RESTARTS = 24
+_DAMPING_EYE = {n: _DAMPING**2 * np.eye(n) for n in (3, 6)}
 # Negating joints 1, 5 and 6 maps a left-arm solution to the right-arm solution
 # of the target mirrored in y (the bases sit at y = +-0.31 with the same mounting).
 _MIRROR_JOINTS = np.array([-1.0, 1.0, 1.0, 1.0, -1.0, -1.0])
@@ -89,26 +90,44 @@ class ArmKinematics:
         return np.vstack([self._jacp[:, dofs], self._jacr[:, dofs]])
 
     def _descend(self, arm: str, p_target, R_target, q0) -> IKResult:
+        # Same arithmetic as fk() + _jacobian() + np.linalg.norm with less call overhead:
+        # this loop runs ~20,000 times per episode.
         lo, hi = self.lo[arm], self.hi[arm]
+        m, d = self.model, self.data
+        qadr, dofs, sid = self.qadr[arm], self.dofadr[arm], self.site[arm]
+        body = int(m.site_bodyid[sid])
+        site_xpos, site_xmat = d.site_xpos[sid], d.site_xmat[sid]
+        jacp, jacr = self._jacp, self._jacr
+        has_rot = R_target is not None
+        damping = _DAMPING_EYE[6 if has_rot else 3]
+        e_r = np.zeros(3)
         q = np.clip(np.asarray(q0, dtype=float), lo, hi)
         best = None
         for _ in range(_MAX_ITERATIONS):
-            p, R = self.fk(arm, q)
+            d.qpos[qadr] = q
+            mujoco.mj_kinematics(m, d)
+            mujoco.mj_comPos(m, d)
+            R = site_xmat.reshape(3, 3).copy()
+            p = site_xpos + R @ _TOOL_OFFSET_IN_SITE_M
             e_p = p_target - p
-            e_r = rotvec_from_mat(R_target @ R.T) if R_target is not None else np.zeros(3)
-            pos_err_m, rot_err_rad = float(np.linalg.norm(e_p)), float(np.linalg.norm(e_r))
+            if has_rot:
+                e_r = rotvec_from_mat(R_target @ R.T)
+            pos_err_m, rot_err_rad = math.sqrt(e_p.dot(e_p)), math.sqrt(e_r.dot(e_r))
             score = pos_err_m + 0.1 * rot_err_rad
             if best is None or score < best[0]:
                 best = (score, q.copy(), pos_err_m, rot_err_rad, p, R)
             if pos_err_m < 0.1 * POS_TOL_M and rot_err_rad < 0.1 * ROT_TOL_RAD:
                 break
-            J = self._jacobian(arm, p)
-            if R_target is None:
-                J, e = J[:3], e_p
-            else:
+            mujoco.mj_jac(m, d, jacp, jacr, p, body)
+            # Built with the same allocations as before: BLAS picks kernels by alignment,
+            # and a reused buffer changes the last bit of the step.
+            J = np.vstack([jacp[:, dofs], jacr[:, dofs]])
+            if has_rot:
                 J = np.vstack([J[:3], _ROT_WEIGHT_M_PER_RAD * J[3:]])
                 e = np.concatenate([e_p, _ROT_WEIGHT_M_PER_RAD * e_r])
-            dq = J.T @ np.linalg.solve(J @ J.T + _DAMPING**2 * np.eye(J.shape[0]), e)
+            else:
+                J, e = J[:3], e_p
+            dq = J.T @ np.linalg.solve(J @ J.T + damping, e)
             step = float(np.max(np.abs(dq)))
             if step > _MAX_STEP_RAD:
                 dq *= _MAX_STEP_RAD / step
