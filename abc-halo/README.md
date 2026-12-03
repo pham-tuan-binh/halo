@@ -12,7 +12,7 @@ This folder is a uv workspace. The copies of `abc-harness` and `abc-rl` under
 Upstream ABC stays outside the repository and is fetched by a script.
 
 Contents: Layout · Quickstart on CPU · Halo mapping · SDK profiles ·
-Estimated depth · Perturbations · Task catalogue · Rungs · Diverse resets · Dataset · Training · Evaluation ·
+Estimated depth · Perturbations · Task catalogue · Rungs · Diverse resets · Dataset · Training · Warm start · Evaluation ·
 What is validated · Runtime on the Halo image · Limitations
 
 ## Layout
@@ -519,6 +519,111 @@ abc-halo/.venv-halo/bin/python abc-halo/scripts/check_config.py abc-halo/configs
 Actor concurrency is the memory budget: one simulator per concurrent episode,
 1-2 GB each and 6 GB for `bottle_placement`. `max_concurrent_rollouts: 32`
 and `rollout_actor_budget: 16` are guesses for a large node.
+
+## Warm start
+
+The base model earns about nothing on any rung (`baseline-sample/README.md`), so
+GRPO starts from a supervised warm start: demonstrations by a privileged teacher
+(`abc_rl/teacher/`), turned into SFT rows in the exact prompts the `abc_code`
+environment sends at rollout time.
+
+**Teacher.** It reads simulator state to decide (which object the instruction
+names, its height, the true camera, whether a probe pose is reachable) and writes
+each turn as a student could: a short plan stating what it reads off the image,
+then one cell. Per episode: one or two probe cells move the gripper by known
+steps and log the exact tool pose at every image; the cell fits a 2x3
+image-to-workspace map (height included) from four gripper sightings; it goes
+above the target, corrects high, lowers to 2.5-4 cm above the object's top and
+corrects there (parallax is small that low), then does the rung's action (rise
+and `done()`, descend, descend and close, lift after reading the finger gap).
+Recoveries arise from the noise: a misread target corrected on the next look, an
+unreachable goal approached by a half step, a missed grasp re-opened and
+re-checked. When corrections or turns run out it calls
+`done("Not completed: ...")`. The teacher reads each check cell's printed branch
+("close enough" / "correcting") back from the feedback, as a student would.
+Plans, names, helper style (functions or inline, `**{ARM: ...}` or literal
+keywords), map estimator (differences or affine least squares), refits, probe
+order and sizes, heights, tolerances and gains vary per episode.
+
+| Profile | Gripper position | Target and height |
+| --- | --- | --- |
+| `minimal` | read by eye, measured gripper noise | read by eye |
+| `minimal_v2` (aided, training only) | `marker_position(robot.look("top"), ARM)` in the cell | read by eye |
+| `minimal_v2_unaided` (deployment) | read by eye, measured gripper noise | read by eye |
+
+**Readings.** True projection plus noise drawn from Qwen3.5-9B's pointing probe
+(`teacher/measured/`, 288 object and 394 gripper answers at 640x480: median
+10.9 and 19.7 px). Assumed, not measured: error direction uniform, 85 % of the
+variance a per-object bias, misreads of another object 8 % per episode, heights
+off by 20 % (log-normal), and, unaided, a by-eye reading of the target's offset
+from the gripper when both are within 80 px (2 px + 12 %; `--no-offset-readings`
+turns it off).
+
+```bash
+# local smoke (one simulator): 12 episodes, checks, rows
+uv run python scripts/make_teacher_dataset.py generate --out data/teacher-try --episodes 12 --interface minimal_v2 --max-turns 7 --unaided-share 0  # 0.5 once the unaided profile exists
+uv run python scripts/make_teacher_dataset.py check --out data/teacher-try --causal-sample 4
+.venv-halo/bin/python scripts/make_teacher_dataset.py rows --out data/teacher-try \
+    --grpo-config baseline-sample/signal/configs/signal-v2-frozen.yaml
+# at scale: one H100 spot VM (26 vCPU), from the Halo checkout root
+sky launch -c abc-teacher abc-halo/infra/sft/abc-teacher.sky.yaml --use-spot -i 30 --down -y
+bash abc-halo/infra/sft/container.sh                           # on the VM: container + install_runtime
+sudo docker exec -e N=1200 -e INTERFACE=minimal_v2 -e UNAIDED=0.5 -e MAX_TURNS=7 \
+    -e GRPO_CONFIG=abc-halo/baseline-sample/signal/configs/signal-v2-frozen.yaml \
+    -e OUT=abc-halo/data/teacher-v2 abc-teacher bash abc-halo/infra/sft/pipeline.sh
+```
+
+Expect `episodes.jsonl` (one line per episode), `episodes/<id>/` traces,
+`report.md` (success per rung, family and perturbation), `checks.json`, and
+`sft/{train.jsonl, images/, manifest.json, README.md}`. `generate` resumes: rerun
+skips finished episodes. Only training material is used: core families, seeds
+0-9,999, presets none/mild/strong (`tests/test_teacher_dataset.py` checks that no
+(task, seed) pair meets the eval or held-out suites).
+
+**Checks.** `leak_scan`: no non-reading number in a cell or plan within 1 mm of
+a privileged value (target, object tops, camera pose and focal length).
+`causal_check`: each reading-bearing turn is replayed with its readings swapped for
+other plausible ones; every such turn must change the motion.
+
+**Rows.** `adapters/sft_abc_code.py` replays each kept episode through
+`AbcCodeEnvironment` itself, with the GRPO config's `environment_kwargs` and
+`max_turns`, so system prompt, feedback, budgets and the image-history view equal
+the rollout requests. One row per assistant turn, image parts as file paths
+(`infra/sft/relocate_rows.py` moves them). Halo's VLM SFT trains every assistant
+turn of a row (`train_on_last_assistant_only` is refused there), so earlier turns
+repeat across rows.
+
+**Measured** (`minimal`, `max_turns` 8, 1,500 episodes, 1x H100 spot VM, 21
+workers, ~70 min of generation, OSMesa rendering): successes reach_above 260/439,
+reach 221/471, touch 69/189, grasp_lift 15/182. Kept 592 episodes (533 successes,
+59 honest failures), 3,358 rows, 4,542 images, ~5.5k tokens per row (max 9.0k).
+Leak scan: 3 flags, all heights computed from the noisy height reading (since
+recorded and exempt). Causal replay: 40/40 episodes, 218/218 turns. Distinct
+number-normalised cell skeletons: probe 581/592, go 582/592, check 844/1,540; mean
+5-gram Jaccard between episodes 0.41 (the earlier scripted handover data: 0.976).
+
+**SFT** (`configs/sft-teacher-qwen3.5-9b.yaml`, stock Halo SFT-VLM path, LoRA
+r 32 on the language model's q/k/v/o/gate/up/down, matching
+`docs/halo_gpu/abc-9b-image.yaml`; nothing from the abc-halo GRPO patch):
+
+```bash
+abc-halo/.venv-halo/bin/python abc-halo/infra/sft/check_sft_config.py abc-halo/configs/sft-teacher-qwen3.5-9b.yaml  # config_ok
+abc-halo/.venv-halo/bin/python abc-halo/infra/sft/inspect_labels.py abc-halo/data/teacher-v2/sft/train.jsonl 0     # labels_ok
+sudo docker exec abc-teacher bash abc-halo/infra/sft/smoke.sh                  # a few steps on the VM
+python scripts/training/sft.py abc-halo/configs/sft-teacher-qwen3.5-9b.yaml    # the warm start (not run)
+modal run abc-halo/infra/modal/sft_teacher_modal.py --max-steps 6              # Modal, one H100 (not run)
+```
+
+Smoke on one H100: 12 steps of 2 rows, loss 1.248 to 0.57, 2.5 s per step after
+warm-up, peak 37.9 GB (nvidia-smi). Trained tokens are the assistant replies and
+their `<|im_end|>` (and the `<|im_start|>assistant\n` marker, Halo's padded span
+policy); no image or user token (`inspect_labels.py`).
+
+What the data cannot teach: recognising which object the instruction names (the
+teacher knows it); reading positions better than the assumed noise; anything about
+grasps beyond top-down closing on the object's narrow side; recovering from a
+gripper hidden by the arm (occlusion is not modelled). Keeping only successes
+selects episodes whose reading errors were small.
 
 ## Evaluation
 
