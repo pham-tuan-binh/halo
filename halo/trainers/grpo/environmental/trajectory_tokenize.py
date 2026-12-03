@@ -158,7 +158,7 @@ class TrajectoryTokenizeMixin:
             return
         try:
             compact_trajectory_images(trajectory)
-        except ValueError as e:
+        except Exception as e:
             self._batch_errors.record(f"train_on_image_observations: {e}")
 
     def _tokenize_trajectory_turns(self, result: RolloutResult) -> list[TurnRow]:
@@ -246,10 +246,11 @@ class TrajectoryTokenizeMixin:
             ):
                 row = self._sampled_turn_row(m, prompt_ids)
                 if self._image_rows is not None:
+                    # Any decode failure too (PIL raises OSError on corrupt bytes): one rank must not raise alone.
                     try:
                         row = self._with_turn_images(result, m, row, encoded)
-                    except ValueError as e:
-                        self._batch_errors.record(f"train_on_image_observations: {e}")
+                    except Exception as e:
+                        self._batch_errors.record(f"train_on_image_observations: {type(e).__name__}: {e}")
                         return single_trajectory_row(self._masked_trajectory_tensors())
                     if row is None:
                         return single_trajectory_row(self._masked_trajectory_tensors())

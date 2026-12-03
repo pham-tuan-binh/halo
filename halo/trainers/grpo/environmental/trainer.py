@@ -46,7 +46,11 @@ from halo.trainers.grpo.environmental.row_order import LengthOrderedRowsMixin
 from halo.trainers.grpo.environmental.step_batch import BatchBuildFence, StepBatchMixin
 from halo.trainers.grpo.environmental.tool_call_watch import ToolCallParserWatch, build_tool_call_watch
 from halo.trainers.grpo.environmental.trajectory_tokenize import TrajectoryTokenizeMixin
-from halo.trainers.grpo.environmental.turn_images import TurnImageScoringMixin, resolve_image_row_family
+from halo.trainers.grpo.environmental.turn_images import (
+    TurnImageScoringMixin,
+    reject_image_rows_under_tensor_parallel,
+    resolve_image_row_family,
+)
 from halo.trainers.grpo.grpo_rules import (
     reject_conflicting_maxrl,
     reject_inert_std_floor,
@@ -146,6 +150,7 @@ class DistributedAsyncEnvironmentalGRPOTrainer(
         # TRL's __init__ has already set a missing pad token to eos on it.
         self._tokenizer = resolve_tokenizer(self.processing_class)
         if self.async_config.train_on_image_observations:
+            reject_image_rows_under_tensor_parallel(self.parallelism_config)
             self._image_rows = resolve_image_row_family(self.model, image_processor)
             self._SCORED_BATCHES_CARRY_IMAGES = True
         self.pad_token_id = self._tokenizer.pad_token_id

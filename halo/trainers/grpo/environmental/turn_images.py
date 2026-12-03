@@ -87,6 +87,17 @@ def resolve_image_row_family(model, image_processor) -> ImageRowFamily:
     return builder(config, image_processor)
 
 
+def reject_image_rows_under_tensor_parallel(parallelism_config) -> None:
+    """A TP or ETP group re-broadcasts each micro-batch's tensors in place from its leader after TRL's per-rank shuffle,
+    and a micro-batch's patch tensors differ in size between siblings holding different rows."""
+    if parallelism_config.is_tp_mode or parallelism_config.is_expert_tp_mode:
+        raise ValueError(
+            "train_on_image_observations: true is refused under tensor or expert-tensor parallelism: the group's "
+            "micro-batch re-broadcast from its leader sends tensors in place, and pixel_values and image_grid_thw "
+            "change size with the rows each sibling's shuffle drew. Train on FSDP2 data parallelism."
+        )
+
+
 def build_turn_images(
     family: ImageRowFamily,
     trajectory: Trajectory,

@@ -29,6 +29,7 @@ from halo.trainers.grpo.environmental.turn_images import (
     PIXEL_VALUES_KEY,
     TOKEN_TYPES_KEY,
     TurnImages,
+    reject_image_rows_under_tensor_parallel,
     resolve_image_row_family,
     select_image_rows,
     stack_turn_images,
@@ -154,6 +155,28 @@ def test_a_turn_without_sampled_ids_drops_the_episode_instead_of_re_rendering_it
     host._batch_errors.reject()
     assert len(rows) == 1 and not rows[0].loss_mask.any() and rows[0].images is None
     assert "shows images" in result.trajectory.info[EPISODE_INVALID_REASON_KEY]
+
+
+def test_an_unreadable_image_fails_the_step_on_every_rank(tiny):
+    """A decode error is recorded on the fence like a count mismatch, never raised on the one rank that hit it."""
+    processor, model = tiny
+    result = image_episode(processor)
+    result.trajectory.images[image_id(png_data_uri(1))] = b"not a png"
+    host = image_rows_host(model, processor)
+
+    _rows(host, [result])
+
+    with pytest.raises(ValueError, match="UnidentifiedImageError"):
+        host._batch_errors.reject()
+
+
+def test_tensor_parallel_image_rows_are_refused():
+    """Each TP sibling shuffles its own rows, and the leader's in-place re-broadcast cannot resize patch tensors."""
+    reject_image_rows_under_tensor_parallel(types.SimpleNamespace(is_tp_mode=False, is_expert_tp_mode=False))
+    for mode in ("is_tp_mode", "is_expert_tp_mode"):
+        flags = {"is_tp_mode": False, "is_expert_tp_mode": False, mode: True}
+        with pytest.raises(ValueError, match="tensor or expert-tensor parallelism"):
+            reject_image_rows_under_tensor_parallel(types.SimpleNamespace(**flags))
 
 
 def test_a_turn_without_engine_prompt_ids_fails_the_step(tiny):
