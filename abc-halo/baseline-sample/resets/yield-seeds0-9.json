@@ -1,0 +1,190 @@
+{
+  "args": {
+    "out": "runs/resets/local-yield",
+    "tasks": [
+      "bottle_placement",
+      "bottle_throw",
+      "grab_from_clutter",
+      "handover",
+      "put_relative"
+    ],
+    "seeds": "0-9",
+    "types": [
+      "reaching",
+      "near_object",
+      "stable_grasp",
+      "near_goal"
+    ],
+    "per_type": 3,
+    "perturbation": "mild",
+    "sdk_profile": "minimal",
+    "processes": 1
+  },
+  "yield": {
+    "bottle_placement/near_goal": {
+      "rejected": 25,
+      "kept": 5,
+      "kept:2-8cm": 2,
+      "kept:8-15cm": 2,
+      "kept:0-2cm": 1
+    },
+    "bottle_placement/near_object": {
+      "kept": 30,
+      "kept:1-5cm": 10,
+      "kept:5-10cm": 10,
+      "kept:10-25cm": 10
+    },
+    "bottle_placement/reaching": {
+      "kept": 29,
+      "kept:reach": 29,
+      "rejected": 1
+    },
+    "bottle_placement/stable_grasp": {
+      "kept": 30,
+      "kept:carry": 30
+    },
+    "bottle_throw/near_goal": {
+      "kept": 22,
+      "kept:0-2cm": 3,
+      "release_success": 3,
+      "kept:2-8cm": 9,
+      "kept:8-15cm": 10,
+      "rejected": 8
+    },
+    "bottle_throw/near_object": {
+      "kept": 30,
+      "kept:1-5cm": 10,
+      "kept:5-10cm": 10,
+      "kept:10-25cm": 10
+    },
+    "bottle_throw/reaching": {
+      "kept": 29,
+      "kept:reach": 29,
+      "rejected": 1
+    },
+    "bottle_throw/stable_grasp": {
+      "kept": 30,
+      "kept:carry": 30
+    },
+    "grab_from_clutter/near_goal": {
+      "kept": 16,
+      "kept:2-8cm": 8,
+      "kept:8-15cm": 8,
+      "rejected": 14,
+      "release_success": 1
+    },
+    "grab_from_clutter/near_object": {
+      "kept": 28,
+      "kept:1-5cm": 9,
+      "kept:5-10cm": 9,
+      "kept:10-25cm": 10,
+      "rejected": 2
+    },
+    "grab_from_clutter/reaching": {
+      "kept": 30,
+      "kept:reach": 30
+    },
+    "grab_from_clutter/stable_grasp": {
+      "kept": 24,
+      "kept:carry": 24,
+      "rejected": 6
+    },
+    "handover/near_goal": {
+      "kept": 18,
+      "kept:0-2cm": 6,
+      "release_success": 5,
+      "kept:2-8cm": 6,
+      "kept:8-15cm": 6,
+      "rejected": 3
+    },
+    "handover/near_object": {
+      "kept": 18,
+      "kept:1-5cm": 6,
+      "kept:5-10cm": 6,
+      "kept:10-25cm": 6,
+      "rejected": 3
+    },
+    "handover/reaching": {
+      "kept": 18,
+      "kept:reach": 18,
+      "rejected": 3
+    },
+    "handover/stable_grasp": {
+      "kept": 18,
+      "kept:carry": 18,
+      "rejected": 3
+    },
+    "put_relative/near_goal": {
+      "rejected": 15,
+      "kept": 15,
+      "kept:0-2cm": 5,
+      "release_success": 11,
+      "kept:2-8cm": 5,
+      "kept:8-15cm": 5
+    },
+    "put_relative/near_object": {
+      "kept": 30,
+      "kept:1-5cm": 10,
+      "kept:5-10cm": 10,
+      "kept:10-25cm": 10
+    },
+    "put_relative/reaching": {
+      "kept": 30,
+      "kept:reach": 30
+    },
+    "put_relative/stable_grasp": {
+      "rejected": 15,
+      "kept": 15,
+      "kept:carry": 15
+    }
+  },
+  "rejection_reasons": {
+    "bottle_placement/near_goal": {
+      "bin_fill": 230,
+      "grasp": 70
+    },
+    "bottle_placement/reaching": {
+      "arm_contact": 5,
+      "ik": 7
+    },
+    "bottle_throw/near_goal": {
+      "grasp": 62,
+      "already_successful": 30,
+      "object_moving": 2,
+      "moved_in_settle": 2
+    },
+    "bottle_throw/reaching": {
+      "arm_contact": 3,
+      "ik": 9
+    },
+    "grab_from_clutter/near_goal": {
+      "grasp": 126,
+      "already_successful": 42
+    },
+    "grab_from_clutter/near_object": {
+      "ik": 24
+    },
+    "grab_from_clutter/stable_grasp": {
+      "grasp": 72
+    },
+    "handover/near_goal": {
+      "objects_moving_at_reset": 3
+    },
+    "handover/near_object": {
+      "objects_moving_at_reset": 3
+    },
+    "handover/reaching": {
+      "objects_moving_at_reset": 3
+    },
+    "handover/stable_grasp": {
+      "objects_moving_at_reset": 3
+    },
+    "put_relative/near_goal": {
+      "grasp": 180
+    },
+    "put_relative/stable_grasp": {
+      "grasp": 180
+    }
+  },
+  "failed_scenes": []
+}
