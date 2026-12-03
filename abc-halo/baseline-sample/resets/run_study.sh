@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the reset-state study on the abc-resets VM: Qwen3.5-9B served by infra/serve.sh on :8000,
+# Run the reset-state study on a GPU VM (infra/sky/gpu.sky.yaml; Qwen3.5-9B served on :8000 by
+# infra/sky/serve_vllm.sh or baseline-sample/infra/serve.sh),
 # the frozen rollout contract (signal-v2-frozen.yaml: T=0.7, 7 turns, 15k-token episodes),
 # groups of 8 on baseline-sample/resets/rows/<rows>.jsonl, in one SDK profile.
 #

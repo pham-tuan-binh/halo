@@ -403,7 +403,10 @@ task's goal, under the task's one native reward. Here, with GRPO (episode
 returns, no critic) and a budget of thousands of episodes, the states act as
 sub-problems of graded difficulty, and the question is whether some of them put
 the base model inside the 20-80 % pass band. Results and the answer:
-`baseline-sample/resets/README.md`.
+`baseline-sample/resets/README.md`. In short, base Qwen3.5-9B passes `near_goal`
+starts at 0.21-0.39 unaided (0.10-0.62 aided) and every start that needs a grasp
+at ~0 (near_object 0/528, stable_grasp 1/240): resets give GRPO the last step of
+a task, not the grasp, so the supervised warm start stays first.
 
 | Path | What it holds |
 | --- | --- |
