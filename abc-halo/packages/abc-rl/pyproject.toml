@@ -14,6 +14,8 @@ dependencies = ["abc-harness", "numpy", "mujoco~=3.8.0", "gymnasium>=1.1", "pill
 # are imported ONLY inside abc_rl/adapters/*.
 openai = ["openai"]
 video = ["imageio[ffmpeg]"]
+# Estimated depth (abc_rl.depth), imported lazily; the Halo image's versions.
+depth = ["torch>=2.11,<2.12", "transformers>=5.24.1,<5.25"]
 dev = ["pytest"]
 
 [project.scripts]

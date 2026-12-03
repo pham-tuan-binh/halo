@@ -45,7 +45,9 @@ from abc_harness.contract import (
     RobotBackend,
 )
 from abc_harness.errors import InfrastructureError as _HarnessInfrastructureError
+from abc_harness.profiles import get_profile
 
+from .depth.estimator import DEFAULT_ESTIMATOR
 from .diagnostics import ContactTimeline, EpisodeDiagnostics, MujocoContactProbe, StepSample
 from .perturb import AppliedPerturbation, apply_perturbation, resolve_perturbation
 from .tasks import TaskSpec, get_task, resolve_randomization
@@ -108,7 +110,10 @@ class EnvConfig:
     enable_depth: bool = False
     auto_views: tuple[str, ...] = ("top",)  # captured at reset and after every cell
     sandbox: str = "subprocess"  # "subprocess" | "inprocess"
-    sdk_profile: str = "full"  # abc_harness.profiles: "full" | "minimal"
+    sdk_profile: str = "full"  # abc_harness.profiles: "full" | "minimal" | "minimal_depth"
+    #: depth of a profile whose depth comes from a provider: "sim" | "sim_noisy" | "estimated"
+    depth_source: str = "estimated"
+    depth_estimator: str = DEFAULT_ESTIMATOR  # abc_rl.depth.estimator.ESTIMATORS name
     record_video: bool = True
     video_fps: float = 10.0
     video_camera: str | None = None  # backend default third-person camera
@@ -156,7 +161,7 @@ def abc_backend_factory(
         task=task.abc_task,
         seed=seed,
         image_size=tuple(config.image_size),
-        enable_depth=config.enable_depth,
+        enable_depth=config.enable_depth or needs_simulator_depth(config),
         physics_budget=limits.max_physics_steps,
         randomization=resolve_randomization(task, options) or None,
     )
@@ -171,13 +176,26 @@ def abc_backend_factory(
     return backend
 
 
+def needs_simulator_depth(config: EnvConfig) -> bool:
+    """Whether the profile's depth source reads the simulator's depth buffer."""
+    return (
+        get_profile(config.sdk_profile).depth == "provider" and config.depth_source != "estimated"
+    )
+
+
 def default_session_factory(
-    backend: RobotBackend, limits: Any, sandbox: str, sdk_profile: str = "full"
+    backend: RobotBackend,
+    limits: Any,
+    sandbox: str,
+    sdk_profile: str = "full",
+    depth_provider: Any = None,
 ) -> Any:
     """One ``HarnessSession`` (one cell interpreter) per episode."""
     from abc_harness.session import HarnessSession
 
-    return HarnessSession(backend, limits, sandbox=sandbox, sdk_profile=sdk_profile)
+    return HarnessSession(
+        backend, limits, sandbox=sandbox, sdk_profile=sdk_profile, depth_provider=depth_provider
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -503,8 +521,14 @@ class AbcCodeEnv:
             self._hooks = _Hooks(self._backend, spec)
             self._has_callback = self._hooks.set_callback(self._on_control_step)
             sf = self.config.session_factory or default_session_factory
+            provider = self._depth_provider(spec)
+            extra = {} if provider is None else {"depth_provider": provider}
             self._session = sf(
-                self._backend, self.limits.session, self.config.sandbox, self.config.sdk_profile
+                self._backend,
+                self.limits.session,
+                self.config.sandbox,
+                self.config.sdk_profile,
+                **extra,
             )
             sdk = getattr(self._session, "sdk_description", "") or ""
             native = self._hooks.evaluate()
@@ -524,6 +548,7 @@ class AbcCodeEnv:
         self.scene_config = {
             **self._hooks.scene_config(),
             "perturbation": None if self._perturbation is None else self._perturbation.record,
+            "depth_source": self._depth_record(),
         }
         self.versions = dependency_versions()
         self.instruction = spec.render_instruction(self._hooks.instruction())
@@ -558,6 +583,29 @@ class AbcCodeEnv:
         }
         self._last_native = native
         return obs, info
+
+    def _depth_provider(self, spec: TaskSpec) -> Any:
+        """The episode's depth provider when the profile's depth comes from one, else None."""
+        if get_profile(self.config.sdk_profile).depth != "provider":
+            return None
+        from .depth.sources import build_depth_provider  # lazy: scipy, and torch if estimated
+
+        return build_depth_provider(
+            self.config.depth_source,
+            task=spec.name,
+            seed=self.seed,
+            estimator=self.config.depth_estimator,
+        )
+
+    def _depth_record(self) -> dict[str, Any]:
+        """Where ``look(..., depth=True)`` depth came from in this episode, for the trace."""
+        depth = get_profile(self.config.sdk_profile).depth
+        provider = getattr(self._session, "depth_provider", None)
+        if depth == "provider" and provider is not None:
+            return provider.record()
+        if depth == "backend" and self.config.enable_depth:
+            return {"source": "sim", "calibrated": True}
+        return {"source": "none"}
 
     def _auto_views(self, label: str) -> list[ImageRef]:
         out = []

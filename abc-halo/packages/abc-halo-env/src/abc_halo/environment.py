@@ -5,7 +5,7 @@ block; the block runs as one cell and its feedback comes back as the next user
 turn. No tool schema reaches the server, so it is served without a tool parser.
 
 Episode = one ``AbcCodeEnv`` episode built from the row context (``task``,
-``seed``, ``perturbation``, ``sdk_profile``, ``max_physics_steps``). The grade is
+``seed``, ``perturbation``, ``sdk_profile``, ``depth_source``, ``max_physics_steps``). The grade is
 the native evaluator's settled final value measured as improvement over the
 reset state, ``clip((final - reset) / (1 - reset), 0, 1)``. A simulator or
 sandbox crash, or a scene that lost an object at reset, marks the episode
@@ -51,7 +51,14 @@ logger = logging.getLogger(__name__)
 ENVIRONMENT_TYPE = "abc_code"
 OBSERVATION_MODES = ("text", "image")
 #: Dataset columns the training config must name in ``context_fields``.
-CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
+CONTEXT_FIELDS = (
+    "task",
+    "seed",
+    "perturbation",
+    "sdk_profile",
+    "depth_source",
+    "max_physics_steps",
+)
 CELL_STATUSES = ("ok", "error", "unreachable", "timeout", "budget_exhausted", "rejected")
 # trajectory.info keys: the handle of the actor-side episode state, and the graded outcome.
 _EPISODE_KEY = "abc_episode"
@@ -95,6 +102,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         image_history_turns: int = 2,
         backend: str = "abc",
         enable_depth: bool = False,
+        depth_source: str = "estimated",
         **kwargs: Any,
     ):
         """``observation``: ``text`` (feedback text only) or ``image`` (also the top view and the
@@ -103,7 +111,9 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         into whole 32 px patches. ``image_history_turns``: user turns that keep their images in
         image mode; older ones become text placeholders. ``backend: fake`` runs
         ``abc_rl``'s kinematic stand-in (handover and bottle tasks only) for CPU tests.
-        ``enable_depth`` renders depth for the ``full`` profile (scripted controllers)."""
+        ``enable_depth`` renders depth for the ``full`` profile (scripted controllers).
+        ``depth_source`` (``sim``, ``sim_noisy`` or ``estimated``; a row's context overrides it)
+        is where the ``minimal_depth`` profile's depth comes from; other profiles ignore it."""
         super().__init__(**kwargs)
         if observation not in OBSERVATION_MODES:
             raise ValueError(
@@ -122,6 +132,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         self.sandbox = sandbox
         self.backend = backend
         self.enable_depth = bool(enable_depth)
+        self.depth_source = depth_source
         self.image_size = (int(image_size[0]), int(image_size[1]))
         self.max_images_per_observation = int(max_images_per_observation)
         self.image_history_turns = int(image_history_turns)
@@ -203,6 +214,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
                 "instruction": obs.instruction,
                 "sdk_profile": episode.env.config.sdk_profile,
                 "perturbation": scene.get("perturbation"),
+                "depth_source": scene.get("depth_source"),
                 "reset_reward": info["reset_reward"],
                 "initial_state_hash": scene.get("initial_state_hash"),
                 "prompt_version": prompts.PROMPT_VERSION,
@@ -237,6 +249,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             record_video=False,
             backend=self.backend,
             enable_depth=self.enable_depth,
+            depth_source=str(ctx.get("depth_source") or self.depth_source),
         )
         physics = ctx.get("max_physics_steps") or spec.default_limits.max_physics_steps
         limits = EpisodeLimits(
