@@ -62,6 +62,9 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
         raise ValueError(f"Expected seeds inside the train split {TRAIN_SEEDS}, got {(lo, hi)}")
     if HELDOUT_PERTURBATION in presets:
         raise ValueError("The heldout perturbation band is never used for training data")
+    from abc_rl.teacher.interface import UNAIDED
+
+    unaided = UNAIDED[args.interface]
     specs, used = [], set()
     while len(specs) < args.episodes:
         family = families[len(specs) % len(families)]
@@ -75,9 +78,17 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
             continue
         used.add((task.name, seed))
         preset = rng.choices(list(presets), weights=list(presets.values()))[0]
+        iface = unaided if rng.random() < args.unaided_share else args.interface
+        tag = (
+            ""
+            if iface == args.interface and unaided == args.interface
+            else ("-unaided" if iface == unaided else "-aided")
+        )
         specs.append(
             {
-                "id": f"{task.name}-s{seed}-{preset}",
+                "id": f"{task.name}-s{seed}-{preset}{tag}",
+                "interface": iface,
+                "aided": iface != unaided,
                 "task": task.name,
                 "family": task.family,
                 "rung": task.rung,
@@ -89,7 +100,7 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
 
 
 def _run_one(
-    spec: dict[str, Any], out: str, interface: str, noise_scale: float, max_turns: int
+    spec: dict[str, Any], out: str, noise_scale: float, max_turns: int, offset_readings: bool
 ) -> dict[str, Any]:
     """Child process: one teacher episode, its trace under ``episodes/<id>``."""
     from abc_harness.contract import EpisodeLimits
@@ -100,7 +111,10 @@ def _run_one(
 
     t0 = time.time()
     task = get_task(spec["task"])
-    teacher = TeacherConfig(interface=interface, noise=NoiseConfig(scale=noise_scale))
+    interface = spec["interface"]
+    teacher = TeacherConfig(
+        interface=interface, noise=NoiseConfig(scale=noise_scale), offset_readings=offset_readings
+    )
     from abc_rl.teacher import get_interface
 
     iface = get_interface(interface)
@@ -147,6 +161,15 @@ def generate(args: argparse.Namespace) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     specs = _draw(args)
+    from abc_harness.profiles import PROFILES
+    from abc_rl.teacher import get_interface
+
+    missing = sorted({get_interface(s["interface"]).sdk_profile for s in specs} - set(PROFILES))
+    if missing:
+        raise SystemExit(
+            f"SDK profile(s) {missing} do not exist in this checkout (abc_harness.profiles: "
+            f"{sorted(PROFILES)}); set --unaided-share 0 or wait for the profile."
+        )
     done_ids = set()
     results = out / "episodes.jsonl"
     if results.exists():
@@ -158,7 +181,8 @@ def generate(args: argparse.Namespace) -> None:
     with ctx.Pool(args.workers, maxtasksperchild=1) as pool, results.open("a") as f:
         jobs = [
             pool.apply_async(
-                _run_one, (s, str(out), args.interface, args.noise_scale, args.max_turns)
+                _run_one,
+                (s, str(out), args.noise_scale, args.max_turns, not args.no_offset_readings),
             )
             for s in todo
         ]
@@ -373,6 +397,7 @@ def rows(args: argparse.Namespace) -> None:
         "by_family": count("family"),
         "by_perturbation": count("perturbation"),
         "by_task": count("task"),
+        "by_interface": count("interface"),
         "rows": stats["rows"],
         "images": stats["images"],
         "tokens_est": stats["tokens_est"],
@@ -512,7 +537,20 @@ def main() -> None:
     )
     g.add_argument("--rungs", default="reach_above=0.35,reach=0.35,touch=0.15,grasp_lift=0.15")
     g.add_argument("--perturbations", default="none=0.2,mild=0.4,strong=0.4")
-    g.add_argument("--interface", default="minimal")
+    g.add_argument(
+        "--interface", default="minimal", help="the aided interface (or one without aids)"
+    )
+    g.add_argument(
+        "--unaided-share",
+        type=float,
+        default=0.5,
+        help="share of episodes in the interface's unaided twin (minimal is unaided already)",
+    )
+    g.add_argument(
+        "--no-offset-readings",
+        action="store_true",
+        help="unaided checks read the gripper absolutely, never the target's offset from it",
+    )
     g.add_argument("--noise-scale", type=float, default=1.0)
     g.add_argument("--max-turns", type=int, default=8, help="the GRPO run's max_turns")
     g.add_argument("--episode-timeout-s", type=float, default=900.0)

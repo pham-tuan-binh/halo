@@ -82,8 +82,11 @@ def leak_scan(episode: dict[str, Any], privileged: dict[str, float]) -> list[str
                     f"turn {turn['turn']}: cell constant {v} matches {names[int(np.argmax(close))]}"
                 )
         plan = (out.get("raw_text") or "").split("```")[0]
+        derived = np.asarray((out.get("teacher") or {}).get("derived") or [], dtype=float)
         for m in re.finditer(r"(-?\d+\.\d+)\s*cm", plan):
             v = float(m.group(1)) / 100.0
+            if derived.size and (np.abs(derived - v) < 0.0006).any():
+                continue  # computed from the teacher's own readings, shown rounded
             close = np.abs(values - v) < _LEAK_TOL / 2
             if close.any() and not _on_grid(v):
                 problems.append(

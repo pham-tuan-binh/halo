@@ -5,7 +5,8 @@ a new interface by choosing another entry; nothing else in the teacher names a
 profile. ``minimal`` is the current training surface (RGB top view, pixel
 ``(u, v)`` = (column, row) of the 640x480 frame, Pose targets). ``minimal_v2``
 is the revision in progress (position-only moves, a labelled 0-1000 grid on
-observation images); its entry follows the frozen SDK text once it is posted.
+observation images), frozen with painted fingers and ``marker_position`` as a training
+aid; ``minimal_v2_unaided`` is its deployment twin, where the gripper is read by eye.
 """
 
 from __future__ import annotations
@@ -30,6 +31,9 @@ class Interface:
     max_images_per_observation: int = 2
     #: show() images come before the automatic top view in an observation.
     shown_first: bool = True
+    #: "eye": the student reads its gripper off the image like the target; "marker": the cell
+    #: computes it with ``marker_position`` (painted fingers, a training-only aid).
+    gripper_by: str = "eye"
 
     def to_coords(self, uv_px: tuple[float, float]) -> tuple[int, int]:
         """A pixel reading in this interface's convention, rounded as a student writes it."""
@@ -60,10 +64,29 @@ INTERFACES: dict[str, Interface] = {
         name="minimal_v2",
         sdk_profile="minimal_v2",
         coords="grid1000",
-        coords_phrase="(x, y) on the image's 0-1000 grid",
+        coords_phrase="image coordinates (x, y), 0-1000",
         position_only_moves=True,
         max_images_per_observation=3,
+        gripper_by="marker",
     ),
+    # The deployment profile: minimal_v2 without painted fingers or marker_position (owner
+    # decision: aids are curriculum only). Profile name as requested from signal on the Board.
+    "minimal_v2_unaided": Interface(
+        name="minimal_v2_unaided",
+        sdk_profile="minimal_v2_unaided",
+        coords="grid1000",
+        coords_phrase="image coordinates (x, y), 0-1000",
+        position_only_moves=True,
+        max_images_per_observation=3,
+        gripper_by="eye",
+    ),
+}
+
+#: The unaided twin of each interface (itself when it has no aid).
+UNAIDED = {
+    "minimal": "minimal",
+    "minimal_v2": "minimal_v2_unaided",
+    "minimal_v2_unaided": "minimal_v2_unaided",
 }
 
 

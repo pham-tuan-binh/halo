@@ -32,6 +32,10 @@ _NAME_SETS: dict[str, tuple[str, ...]] = {
     "under": ("xy_under", "to_table", "locate", "image_to_xy"),
     "hover": ("hover", "hover_z", "z_hover", "above"),
 }
+#: What a check cell prints on each branch; the teacher reads it back from the feedback.
+CLOSE_MARK = "close enough"
+CORRECT_MARK = "correcting"
+UNSEEN_MARK = "gripper marker not seen; up 3 cm and look again"
 _PLACEHOLDER = re.compile(r"⟦(\d+)⟧")
 
 
@@ -145,12 +149,27 @@ class CellWriter:
         )
 
     def _log_view(self, label: str | None) -> list[str]:
-        log = self.n["log"]
-        if label is None:
-            return [f"{log}.append({self._where()})"]
+        """Log the tool pose of an image: one shown now (``label``) or the automatic view after
+        the cell. With markers the cell also measures the gripper in that image."""
+        n, log = self.n, self.n["log"]
         if self.s.helpers:
-            return [f"{self.n['snap']}({label!r})"]
-        return [f"{log}.append({self._where()})", f"show(robot.look('top'), {label!r})"]
+            if self.i.gripper_by == "marker" or label is not None:
+                return [f"{n['snap']}({label!r})" if label is not None else f"{n['snap']}()"]
+            return [f"{log}.append({self._where()})"]
+        if self.i.gripper_by != "marker":
+            if label is None:
+                return [f"{log}.append({self._where()})"]
+            return [f"{log}.append({self._where()})", f"show(robot.look('top'), {label!r})"]
+        lines = [
+            "img = robot.look('top')",
+            f"{log}.append({self._where()})",
+            "m = marker_position(img, ARM)",
+            "if m is not None:",
+            f"    {n['pix']}[len({log}) - 1] = m",
+        ]
+        if label is not None:
+            lines.append(f"show(img, {label!r})")
+        return lines
 
     def _print_log(self) -> str:
         log = self.n["log"]
@@ -169,10 +188,24 @@ class CellWriter:
             lines += [
                 f"def {n['where']}():",
                 "    return tuple(float(v) for v in getattr(robot.state(), ARM).pose.position)",
-                f"def {n['snap']}(label):",
-                f"    {n['log']}.append({n['where']}())",
-                "    show(robot.look('top'), label)",
             ]
+            if self.i.gripper_by == "marker":
+                lines += [
+                    f"def {n['snap']}(label=None):",
+                    "    img = robot.look('top')",
+                    f"    {n['log']}.append({n['where']}())",
+                    "    m = marker_position(img, ARM)  # painted fingertips, 0-1000 image coordinates",
+                    "    if m is not None:",
+                    f"        {n['pix']}[len({n['log']}) - 1] = m",
+                    "    if label is not None:",
+                    "        show(img, label)",
+                ]
+            else:
+                lines += [
+                    f"def {n['snap']}(label):",
+                    f"    {n['log']}.append({n['where']}())",
+                    "    show(robot.look('top'), label)",
+                ]
         return lines
 
     def _go_def(self) -> list[str]:
@@ -278,7 +311,7 @@ class CellWriter:
         self,
         r: Readings,
         target: Reading,
-        home: Reading,
+        home: Reading | None,
         to_h: tuple[float, float, float],
         steps: list[tuple[float, float, float]],
     ) -> str:
@@ -293,9 +326,10 @@ class CellWriter:
         lines += self._helpers(0.0)
         lines.append(f"{n['target']} = {r.slot(target)}")
         lines += self._log_view(None)
-        lines.append(
-            f"{n['pix']}[0] = {r.slot(home)}  # gripper in the first image, at its start pose"
-        )
+        if home is not None:
+            lines.append(
+                f"{n['pix']}[0] = {r.slot(home)}  # gripper in the first image, at its start pose"
+            )
         lines.append(f"s = {n['log']}[0]")
         dx, dy, z = to_h
         lines.append(self.move(f"({_plus('s[0]', dx)}, {_plus('s[1]', dy)}, {fmt(z)})", grip="1.0"))
@@ -390,6 +424,7 @@ class CellWriter:
         gain: float,
         refit: bool,
         rel: Reading | None = None,
+        average_target: bool = False,
     ) -> str:
         """State the latest sighting (absolute, or the target's offset from the gripper),
         compute the remaining error, then correct or finish."""
@@ -397,32 +432,50 @@ class CellWriter:
         lines = []
         if self.s.comments:
             lines.append("# Where is the target relative to the gripper in the latest view?")
+        body = []
         if rel is not None:
-            lines.append(f"rel = {r.slot(rel)}  # target minus gripper tip, latest view")
-            lines.append(
+            body.append(f"rel = {r.slot(rel)}  # target minus gripper tip, latest view")
+            body.append(
                 f"d = np.asarray(rel, float) - {n['jac']}[:, 2] * ({n['height']} - {n['log']}[{idx}][2])"
             )
-            lines.append(f"err = np.linalg.solve({n['jac']}[:, :2], d)")
+            body.append(f"err = np.linalg.solve({n['jac']}[:, :2], d)")
         else:
-            lines.append(f"{n['pix']}[{idx}] = {r.slot(g)}")
-            if target is not None:
-                lines.append(f"{n['target']} = {r.slot(target)}")
+            if g is not None:
+                body.append(f"{n['pix']}[{idx}] = {r.slot(g)}")
+            if target is not None and average_target:
+                body.append(
+                    f"{n['target']} = tuple((np.asarray({n['target']}, float) + {r.slot(target)}) / 2)"
+                )
+            elif target is not None:
+                body.append(f"{n['target']} = {r.slot(target)}")
             if refit:
-                lines += self._fit_lines(upto=f"{idx + 1}")
-            lines.append(
+                body += self._fit_lines(upto=f"{idx + 1}")
+            body.append(
                 f"gx, gy = {n['under']}({n['target']}, {n['height']}, {n['log']}[{idx}], {n['pix']}[{idx}])"
             )
-            lines.append(f"err = np.array([gx, gy]) - np.asarray({n['log']}[{idx}][:2])")
-        lines.append("print(f'error {np.hypot(*err) * 100:.1f} cm', np.round(err, 3).tolist())")
-        lines.append(f"if np.hypot(*err) < {fmt(tol_m)}:")
-        lines += ["    " + s for s in on_close.splitlines()]
-        lines.append("else:")
+            body.append(f"err = np.array([gx, gy]) - np.asarray({n['log']}[{idx}][:2])")
+        body.append("print(f'error {np.hypot(*err) * 100:.1f} cm', np.round(err, 3).tolist())")
+        body.append(f"if np.hypot(*err) < {fmt(tol_m)}:")
+        body.append(f"    print({CLOSE_MARK!r})")
+        body += ["    " + s for s in on_close.splitlines()]
+        body.append("else:")
+        body.append(f"    print({CORRECT_MARK!r})")
         p = f"{n['log']}[{idx}]"
         step = self.move(
             f"({p}[0] + {fmt(gain)} * err[0], {p}[1] + {fmt(gain)} * err[1], {z_expr})"
         )
-        lines += ["    " + s for s in self._guarded(step)]
-        lines += ["    " + s for s in self._log_view(None)]
+        body += ["    " + s for s in self._guarded(step)]
+        body += ["    " + s for s in self._log_view(None)]
+        if self.i.gripper_by == "marker" and rel is None and g is None:
+            lines.append(f"if {idx} not in {n['pix']}:")
+            lines.append(f"    print({UNSEEN_MARK!r})")
+            up = self.move(f"({p}[0], {p}[1], {p}[2] + 0.03)")
+            lines += ["    " + s for s in self._guarded(up)]
+            lines += ["    " + s for s in self._log_view(None)]
+            lines.append("else:")
+            lines += ["    " + s for s in body]
+        else:
+            lines += body
         lines.append(self._print_log())
         return r.fill("\n".join(lines)) + "\n"
 

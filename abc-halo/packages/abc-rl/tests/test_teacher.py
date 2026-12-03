@@ -65,7 +65,7 @@ def test_readings_fill_records_spans_of_their_literals():
 def test_every_cell_style_compiles(seed):
     rng = np.random.default_rng(seed)
     style = Style.sample(rng)
-    for name in ("minimal", "minimal_v2"):
+    for name in ("minimal", "minimal_v2", "minimal_v2_unaided"):
         w = CellWriter(style, get_interface(name), "left")
         g = lambda i: Reading(f"g{i}", "gripper", (100 + i, 200 + i), (100, 200))  # noqa: E731
         cells = [
@@ -91,6 +91,18 @@ def test_every_cell_style_compiles(seed):
                 1.0,
                 False,
                 rel=Reading("o", "offset", (12, -4), (10, -3)),
+            ),
+            w.check(
+                Readings(),
+                6,
+                None,
+                g(7),
+                0.02,
+                "done('x')",
+                "hover",
+                0.9,
+                False,
+                average_target=True,
             ),
             w.probe_fast(
                 Readings(), g(9), g(0), (0.0, -0.02, 0.11), [(0.1, 0.0, 0.0), (0.0, 0.1, 0.0)]

@@ -83,16 +83,27 @@ class Phrases:
         at: str,
         arm: str,
         side: str,
-        home: str,
+        home: str | None,
         h_m: float,
         steps: list[str],
     ) -> str:
-        see = self.pick(
-            [
-                f"In the top view {designator} is at about {at}, and the {arm} gripper at {home}.",
-                f"I read {designator} at {at}; the {arm} gripper sits at {home} in the same image.",
-            ]
-        )
+        if home is None:
+            see = (
+                self.pick(
+                    [
+                        f"In the top view {designator} is at about {at}.",
+                        f"I read {designator} at {at} in the first image.",
+                    ]
+                )
+                + " The gripper I locate in code with marker_position at every pose."
+            )
+        else:
+            see = self.pick(
+                [
+                    f"In the top view {designator} is at about {at}, and the {arm} gripper at {home}.",
+                    f"I read {designator} at {at}; the {arm} gripper sits at {home} in the same image.",
+                ]
+            )
         arm_s = f"The target is on the {side} side, so the {arm} arm does the work."
         method = self.pick(
             [
@@ -133,16 +144,25 @@ class Phrases:
         target_at: str | None,
         estimator: str,
     ) -> str:
-        labels = ["image A", "image B", "the latest view"][-len(seen) :]
-        read = self.pick(
-            [
-                "The gripper reads "
-                + ", ".join(f"{s} in {lab}" for s, lab in zip(seen, labels, strict=True))
-                + ".",
-                "Gripper sightings: "
-                + "; ".join(f"{lab} {s}" for s, lab in zip(seen, labels, strict=True))
-                + ".",
-            ]
+        labels = ["image A", "image B", "the latest view"][-len(seen) :] if seen else []
+        read = (
+            self.pick(
+                [
+                    "marker_position measured the painted fingertips in each image; the cell logged them with the poses.",
+                    "The gripper coordinates come from marker_position on every logged image.",
+                ]
+            )
+            if not seen
+            else self.pick(
+                [
+                    "The gripper reads "
+                    + ", ".join(f"{s} in {lab}" for s, lab in zip(seen, labels, strict=True))
+                    + ".",
+                    "Gripper sightings: "
+                    + "; ".join(f"{lab} {s}" for s, lab in zip(seen, labels, strict=True))
+                    + ".",
+                ]
+            )
         )
         reread = (
             f" {designator[0].upper() + designator[1:]} is at {target_at} in this view; I use the mean of this and my first reading."
@@ -217,6 +237,37 @@ class Phrases:
             ]
         )
         return f"{read} {rule}"
+
+    def check_marker(
+        self,
+        designator: str,
+        target_at: str | None,
+        tol_m: float,
+        on_close: str,
+        misread_fix: str | None,
+        average: bool,
+    ) -> str:
+        if misread_fix:
+            head = (
+                f"The gripper went over {misread_fix}, not {designator}: I picked the wrong object. "
+                f"{designator[0].upper() + designator[1:]} is at {target_at}."
+            )
+        elif target_at and average:
+            head = f"{designator[0].upper() + designator[1:]} reads {target_at} now; I average it with my earlier reading."
+        else:
+            head = self.pick(
+                [
+                    "marker_position gives the gripper in the latest view; I keep my target reading.",
+                    "The cell measures the gripper with marker_position and compares it with the target reading.",
+                ]
+            )
+        rule = self.pick(
+            [
+                f"Converted with the map, under {tol_m * 100:.1f} cm I {on_close}; otherwise I step by the error.",
+                f"If the error is below {tol_m * 100:.1f} cm I {on_close}; if not, one more correction. If the marker is not visible the gripper rises 3 cm and I look again.",
+            ]
+        )
+        return f"{head} {rule}"
 
     def unreachable(self) -> str:
         return self.pick(

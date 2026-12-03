@@ -32,7 +32,7 @@ import numpy as np
 from abc_harness.contract import ArmTarget, Observation, Waypoint
 from abc_harness.geometry import Pose, quat_from_axes, top_down
 
-from .cells import CellWriter, Reading, Readings, Style, fmt
+from .cells import CLOSE_MARK, CORRECT_MARK, CellWriter, Reading, Readings, Style, fmt
 from .interface import Interface, get_interface
 from .mapping import fit_affine, fit_jacobian, xy_under
 from .noise import NoiseConfig, ReadingNoise
@@ -52,6 +52,9 @@ class TeacherConfig:
     interface: str = "minimal"
     noise: NoiseConfig = field(default_factory=NoiseConfig)
     reread_target_prob: float = 0.4
+    #: Unaided checks may read the target's offset from the gripper when both are close
+    #: (smaller, assumed noise); False keeps every gripper reading absolute.
+    offset_readings: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {**asdict(self), "noise": self.noise.to_dict()}
@@ -102,6 +105,8 @@ class TeacherPolicy:
             self.sightings.append(_Sighting(home, self.oracle.project(home)))
         self.phase = "probe1"
         self.stage = "hover"
+        self.pending: str | None = None  # where a check's "close enough" branch leads
+        self.derived: list[float] = []  # numbers computed from readings (leak scan exempts them)
         self.events: list[str] = []
         self.yaw = 0.0
         self.misread: tuple[str, tuple[float, float, float]] | None = None
@@ -141,6 +146,7 @@ class TeacherPolicy:
         quat = observation.robot_state.arm(self.arm).pose.quat
         self.look = ",".join(f"{abs(v):.1f}" for v in quat)
         readings = Readings()
+        self._read_branch(observation.feedback or "")
         phase = self.phase
         if observation.turns_remaining <= 1 and phase != "probe1":
             plan, cell = self._honest_stop("This is the last turn and the goal is not confirmed.")
@@ -155,6 +161,7 @@ class TeacherPolicy:
                 "phase": phase,
                 "readings": [asdict(r) for r in readings.items],
                 "events": list(self.events),
+                "derived": list(self.derived),
             },
         }
         if phase == "probe1":
@@ -213,7 +220,13 @@ class TeacherPolicy:
             return self.say.pick(
                 [f"pixel ({uv[0]}, {uv[1]})", f"({uv[0]}, {uv[1]})", f"u={uv[0]}, v={uv[1]}"]
             )
-        return f"({uv[0]}, {uv[1]}) on the grid"
+        return self.say.pick(
+            [
+                f"({uv[0]}, {uv[1]})",
+                f"image coordinates ({uv[0]}, {uv[1]})",
+                f"x={uv[0]}, y={uv[1]}",
+            ]
+        )
 
     def _read_gripper(self, idx: int) -> Reading:
         s = self.sightings[idx]
@@ -304,7 +317,7 @@ class TeacherPolicy:
         return plan, cell
 
     def _probe_one_cell(self, t: Reading, r: Readings) -> tuple[str, str]:
-        home = self._read_gripper(0)
+        home = self._read_gripper(0) if self.interface.gripper_by == "eye" else None
         flat = [
             (a, st)
             for a, st in zip(self.params["axes"], self.probe["steps"], strict=True)
@@ -316,7 +329,7 @@ class TeacherPolicy:
             self._coords(self.target_reading),
             self.arm,
             side,
-            self._coords(home.value),
+            self._coords(home.value) if home else None,
             self.params["work_h_m"],
             [self.say.step_words(a, sum(st)) for a, st in flat],
         )
@@ -341,7 +354,11 @@ class TeacherPolicy:
 
     def _turn_go(self, obs: Observation, r: Readings) -> tuple[str, str]:
         first = 1 if self.interface.one_cell_probe else 2
-        grips = {i: self._read_gripper(i) for i in range(first, 4)}
+        grips = (
+            {i: self._read_gripper(i) for i in range(first, 4)}
+            if self.interface.gripper_by == "eye"
+            else {}
+        )
         target = None
         if self.rng.random() < self.config.reread_target_prob:
             first = np.asarray(self.target_reading, float)
@@ -377,6 +394,7 @@ class TeacherPolicy:
         h = self.height
         if self.stage == "hover":
             z = h + self.params["servo_above_m"]
+            self.derived.append(z)
             body = self.writer.descend_block(fmt(z), then_close=False)
             return body, f"lower to {z * 100:.1f} cm and check again from close by", "servo"
         if self.rung == "reach_above":
@@ -389,9 +407,11 @@ class TeacherPolicy:
             )
         if self.rung == "reach":
             z = max(0.015, h + float(self.rng.choice([-0.01, -0.005, 0.0])))
+            self.derived.append(z)
             body = self.writer.descend_block(fmt(z), then_close=False)
             return body, f"descend to {z * 100:.1f} cm", "low"
         z = max(0.012, h * 0.5)
+        self.derived.append(z)
         body = self.writer.descend_block(fmt(z), then_close=True)
         return body, f"descend to {z * 100:.1f} cm and close the fingers", "grasp"
 
@@ -422,7 +442,9 @@ class TeacherPolicy:
 
     def _turn_check(self, obs: Observation, r: Readings) -> tuple[str, str]:
         idx = len(self.sightings) - 1
-        rel = self._read_offset(idx)
+        if self.interface.gripper_by == "marker":
+            return self._check_marker(idx, r)
+        rel = self._read_offset(idx) if self.config.offset_readings else None
         if rel is not None:
             return self._check_relative(idx, rel, r)
         g = self._read_gripper(idx)
@@ -433,7 +455,6 @@ class TeacherPolicy:
             self.misread = None
             target = self._read_target()
             self.events.append("misread_corrected")
-        err = self._error_at(idx)
         body, words, nxt = self._close_action()
         plan = self.say.check(
             self._coords(g.value),
@@ -454,14 +475,10 @@ class TeacherPolicy:
             self.params["gain"],
             self.style.refit,
         )
-        self._advance(err, nxt)
+        self._expect(nxt)
         return plan, cell
 
     def _check_relative(self, idx: int, rel: Reading, r: Readings) -> tuple[str, str]:
-        jac = self._jacobian(4)
-        z = self.sightings[idx].position[2]
-        d = np.asarray(rel.value, float) - jac[:, 2] * (self.height - z)
-        err = np.linalg.solve(jac[:, :2], d)
         body, words, nxt = self._close_action()
         plan = self.say.check_offset(
             self._offset_words(rel.value), self.designator, self._tol(), words
@@ -478,7 +495,47 @@ class TeacherPolicy:
             False,
             rel=rel,
         )
-        self._advance(err, nxt)
+        self._expect(nxt)
+        return plan, cell
+
+    def _check_marker(self, idx: int, r: Readings) -> tuple[str, str]:
+        """Aided: the cell measured the gripper with marker_position; the target is re-read by eye."""
+        target = None
+        misread_fix = None
+        if self.misread is not None:
+            misread_fix, self.misread = "a different object", None
+            target = self._read_target()
+            self.events.append("misread_corrected")
+            average = False
+        elif self.rng.random() < 0.5:
+            first = np.asarray(self.target_reading, float)
+            target = self._read_target()
+            self.target_reading = tuple((first + np.asarray(target.value, float)) / 2)
+            average = True
+        else:
+            average = False
+        body, words, nxt = self._close_action()
+        plan = self.say.check_marker(
+            self.designator,
+            self._coords(target.value) if target else None,
+            self._tol(),
+            words,
+            misread_fix,
+            average,
+        )
+        cell = self.writer.check(
+            r,
+            idx,
+            None,
+            target,
+            self._tol(),
+            body,
+            self._z_expr(),
+            self.params["gain"],
+            self.style.refit,
+            average_target=average,
+        )
+        self._expect(nxt)
         return plan, cell
 
     def _offset_words(self, v: tuple[int, int]) -> str:
@@ -487,13 +544,21 @@ class TeacherPolicy:
         vert = f"{abs(v[1])} {unit} {'below' if v[1] > 0 else 'above'}"
         return f"{horiz} and {vert} the gripper tip, i.e. ({v[0]}, {v[1]})"
 
-    def _advance(self, err: np.ndarray, nxt: str) -> None:
-        if float(np.hypot(*err)) < self._tol():
+    def _expect(self, nxt: str) -> None:
+        """The check cell just written leads to ``nxt`` if it prints the close branch."""
+        self.pending = nxt
+
+    def _read_branch(self, feedback: str) -> None:
+        """Advance on what the last check cell printed, exactly as a student reads its output."""
+        nxt, self.pending = self.pending, None
+        if nxt is None:
+            return
+        if CLOSE_MARK in feedback:
             if nxt == "servo":
                 self.stage = "servo"
             else:
                 self.phase = nxt
-        else:
+        elif CORRECT_MARK in feedback:
             self.counts["corrections"] += 1
             if self.counts["corrections"] > _MAX_CORRECTIONS:
                 self.phase = "stop"

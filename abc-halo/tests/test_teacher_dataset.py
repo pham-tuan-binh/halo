@@ -31,6 +31,8 @@ def _draw(**overrides):
         seed_range=m.TRAIN_SEEDS,
         rungs="reach_above=0.35,reach=0.35,touch=0.15,grasp_lift=0.15",
         perturbations="none=0.2,mild=0.4,strong=0.4",
+        interface="minimal_v2",
+        unaided_share=0.5,
     )
     for k, v in overrides.items():
         setattr(args, k, v)
@@ -88,3 +90,11 @@ def test_draw_refuses_seeds_outside_the_train_split_and_the_heldout_band():
         _draw(seed_range=(9_000, 12_000))
     with pytest.raises(ValueError):
         _draw(perturbations="mild=0.5,heldout=0.5")
+
+
+def test_unaided_share_splits_the_two_profiles():
+    demos = _draw(unaided_share=0.5)
+    share = sum(d["interface"] == "minimal_v2_unaided" for d in demos) / len(demos)
+    assert 0.4 < share < 0.6
+    assert {d["interface"] for d in _draw(unaided_share=1.0)} == {"minimal_v2_unaided"}
+    assert all(d["aided"] for d in _draw(unaided_share=0.0))

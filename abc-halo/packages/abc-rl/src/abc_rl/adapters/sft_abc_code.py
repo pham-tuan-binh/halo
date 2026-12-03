@@ -197,7 +197,7 @@ def episode_rows(
         "task": episode["task"],
         "seed": episode["seed"],
         "perturbation": (episode.get("options") or {}).get("perturbation"),
-        "sdk_profile": env.sdk_profile,
+        "sdk_profile": (episode.get("env_config") or {}).get("sdk_profile") or env.sdk_profile,
     }
     replay = env  # the stand-in's image index lives on the episode's env object
     ids, steps = env.reset([episode["instruction"]], [ctx])
