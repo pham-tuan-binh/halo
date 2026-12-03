@@ -1,7 +1,8 @@
-"""Locate the pinned upstream ABC-Sim checkout, import it, and report its revision.
+"""Locate the pinned ABC-Sim checkout, import it, and report its revision.
 
-ABC lives at ``ABC_ROOT`` (default ``abc-halo/.abc``, where
-``scripts/fetch_abc.sh`` clones it). Importing this module sets
+ABC is our fork of amazon-far/abc (speed and memory changes, ``FORK_NOTES.md``
+there), at ``ABC_ROOT`` (default ``abc-halo/.abc``, where ``scripts/fetch_abc.sh``
+clones it). Importing this module sets
 ``MUJOCO_GL=egl`` when headless and unset, because MuJoCo fixes its GL backend
 at first import.
 """
@@ -16,7 +17,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-PINNED_REVISION = "d0832d1"
+PINNED_URL = "https://github.com/pham-tuan-binh/abc"
+PINNED_REVISION = "64a6350"
+#: The amazon-far/abc commit the fork branches from.
+UPSTREAM_URL = "https://github.com/amazon-far/abc"
+UPSTREAM_REVISION = "d0832d1"
 
 # packages/abc-rl/src/abc_rl/upstream.py -> abc-halo/
 _WORKSPACE_ROOT = Path(__file__).resolve().parents[4]
@@ -31,7 +36,7 @@ def abc_root() -> Path:
     if not (root / "abc_sim" / "__init__.py").is_file():
         raise UpstreamError(
             f"Expected an ABC-Sim checkout with abc_sim/__init__.py at {str(root)!r}, got none. "
-            f"Run abc-halo/scripts/fetch_abc.sh (clones amazon-far/abc at {PINNED_REVISION}) or set ABC_ROOT."
+            f"Run abc-halo/scripts/fetch_abc.sh (clones {PINNED_URL} at {PINNED_REVISION}) or set ABC_ROOT."
         )
     return root
 
@@ -62,14 +67,22 @@ def import_abc_sim():
 
 @lru_cache(maxsize=1)
 def abc_revision() -> dict[str, Any]:
-    """Git revision of the ABC checkout: ``{"rev", "short", "dirty", "pinned", "matches_pin"}``."""
+    """Git revision of the ABC checkout and the pin it should match.
+
+    Keys: ``root``, ``rev``, ``short``, ``dirty``, ``remotes`` (name -> URL),
+    ``pinned_url``, ``pinned``, ``upstream_url``, ``upstream``, ``matches_pin``.
+    """
     root = abc_root()
     info: dict[str, Any] = {
         "root": str(root),
+        "pinned_url": PINNED_URL,
         "pinned": PINNED_REVISION,
+        "upstream_url": UPSTREAM_URL,
+        "upstream": UPSTREAM_REVISION,
         "rev": None,
         "short": None,
         "dirty": None,
+        "remotes": {},
     }
     try:
         rev = subprocess.run(
@@ -86,6 +99,16 @@ def abc_revision() -> dict[str, Any]:
             timeout=10,
             check=True,
         ).stdout
+        remotes = subprocess.run(
+            ["git", "-C", str(root), "remote", "-v"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout
+        info["remotes"] = {
+            line.split()[0]: line.split()[1] for line in remotes.splitlines() if "(fetch)" in line
+        }
         info.update(rev=rev, short=rev[:7], dirty=bool(status.strip()))
     except (OSError, subprocess.SubprocessError) as exc:  # vendored copy without .git
         info["error"] = f"{type(exc).__name__}: {exc}"
