@@ -221,7 +221,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
                 "depth_source": scene.get("depth_source"),
                 "reset_reward": info["reset_reward"],
                 "initial_state_hash": scene.get("initial_state_hash"),
-                "prompt_version": prompts.PROMPT_VERSION,
+                "prompt_version": prompts.prompt_version(episode.env.config.sdk_profile),
             },
         }
         if episode.task.screen_lost_objects and scene.get("object_lost_at_reset"):
@@ -385,6 +385,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             "cells": dict(episode.cell_statuses),
             "no_code_turns": episode.no_code_turns,
             "invalid_reason": episode.invalid_reason,
+            "rung_metrics": (final.get("settled_native") or {}).get("rung_metrics"),
         }
 
     def rollout_metrics(self, trajectory: Trajectory) -> dict[str, float]:
@@ -460,7 +461,9 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         for image in chosen:
             label = f", {image.label}" if image.label else ""
             height, width = image.array.shape[:2]
-            if min(height, width) < _MIN_IMAGE_SIDE_PX or max(height, width) > _MAX_IMAGE_ASPECT * min(height, width):
+            if min(height, width) < _MIN_IMAGE_SIDE_PX or max(
+                height, width
+            ) > _MAX_IMAGE_ASPECT * min(height, width):
                 parts.append(
                     {
                         "type": "text",

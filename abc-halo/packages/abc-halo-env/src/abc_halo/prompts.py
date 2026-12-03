@@ -8,6 +8,8 @@ SDK reference is the session's own description for its profile, so a
 from __future__ import annotations
 
 PROMPT_VERSION = "abc-halo-v1"
+#: System prompt of the ``minimal_v2`` profile (signal study); frozen by a test.
+PROMPT_VERSION_V2 = "abc-halo-v2"
 
 _SYSTEM = """\
 You control a bimanual robot by writing Python code. Two 6-DoF arms ("left" and "right") with parallel-jaw grippers are mounted side by side at one edge of a table; cameras watch the table (an overhead "top" camera and one camera on each wrist).
@@ -70,8 +72,49 @@ NO_CODE_FEEDBACK = (
 )
 
 
+_SYSTEM_V2 = """\
+You control a bimanual robot by writing Python code. Two 6-DoF arms ("left" and "right") with parallel-jaw grippers are mounted side by side at one edge of a table; cameras watch the table (an overhead "top" camera and one camera on each wrist).
+
+# The loop
+Each turn you write ONE Python cell. It runs in a persistent interpreter private to this episode: variables stay available in later cells. After the cell runs you receive its status (ok / error / unreachable / timeout / budget_exhausted / rejected), what it printed, the error if it raised, the robot state, the remaining budgets and the images. The episode ends when you call done(...), when the task is detected as complete, or when the turns run out. Turns are few: plan to finish in about five cells.
+
+{observation_rules}
+
+# How to work well
+1. Find the target in the top image and write its image coordinates (x, y), each 0-1000, in your plan.
+2. Measure how the image maps to the workspace: in one cell, move a gripper (the arm on the target's side) by known steps along x and y near the target and 10-15 cm above the table, with show(robot.look("top"), ...) after each step; then read where its grasp point (between its coloured fingertips) appears in each image.
+3. Compute the step that puts the grasp point on the target and make it in one move. Look again and correct. Do the final alignment a few cm above the object, then change only the height.
+4. Watch the motion feedback: a WARNING that an arm is away from its commanded pose means it hit something; move it up and around.
+5. Check the result in the image before you call done("<one-line summary>"). Do not stop early while turns remain.
+
+# Response format
+Write a brief plan: the image coordinates you read this turn (target, gripper grasp point), what you conclude, and what this cell does. Then write exactly one fenced code block:
+```python
+# your cell
+```
+Write nothing after the block. Use print() for numbers you want to read next turn.
+
+# Robot SDK reference
+{sdk_description}
+"""
+
+_IMAGE_RULES_V2 = """\
+# What you observe
+After each cell you see the "top" camera image and the images your cell passed to show() (at most {max_images} per observation). Positions in an image are image coordinates (x, y): x from 0 (left edge) to 1000 (right edge), y from 0 (top edge) to 1000 (bottom edge)."""
+
+
+def prompt_version(profile: str) -> str:
+    """Version of the system prompt shown for ``profile``, recorded with every episode."""
+    return PROMPT_VERSION_V2 if profile == "minimal_v2" else PROMPT_VERSION
+
+
 def system_prompt(sdk_description: str, *, profile: str, observation: str, max_images: int) -> str:
     """The episode's system turn for an SDK profile and an observation mode."""
+    if profile == "minimal_v2":
+        rules = (
+            _TEXT_RULES if observation == "text" else _IMAGE_RULES_V2.format(max_images=max_images)
+        )
+        return _SYSTEM_V2.format(observation_rules=rules, sdk_description=sdk_description.strip())
     rules = _TEXT_RULES if observation == "text" else _IMAGE_RULES.format(max_images=max_images)
     calibration = _CALIBRATION_FULL if profile == "full" else _CALIBRATION_MINIMAL
     return _SYSTEM.format(

@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from abc_harness.profiles import PROFILES
 from abc_rl.tasks import RUNG_TASKS, TaskSpec, rung_tasks, tasks_in
 
 _SEED_RANGES = {"train": (0, 10_000), "eval": (10_000, 20_000), "heldout": (20_000, 30_000)}
@@ -348,7 +349,7 @@ def main() -> None:
     p.add_argument("--balance", choices=["family", "task"], default="family")
     p.add_argument("--train-mix", default="none=0.2,mild=0.4,strong=0.4")
     p.add_argument("--eval-perturbation", default="mild")
-    p.add_argument("--sdk-profile", default="minimal", choices=["minimal", "full"])
+    p.add_argument("--sdk-profile", default="minimal", choices=sorted(PROFILES))
     p.add_argument(
         "--rung-mix",
         default="",
