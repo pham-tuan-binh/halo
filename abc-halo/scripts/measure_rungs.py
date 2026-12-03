@@ -98,12 +98,15 @@ def blind(args: argparse.Namespace) -> None:
     env.close()
 
 
-def _resolvable(instruction: str) -> bool:
-    """Whether the reference can ground the designators (positions; a lone label)."""
+def _resolvable(instruction: str, n_objects: int) -> bool:
+    """Whether a script can ground the designators: positions, or the label of a lone object."""
     from abc_rl.rung_policies import parse_instruction
 
     parsed = parse_instruction(instruction)
-    return parsed is not None and all(t is not None for t in parsed[1].values())
+    if parsed is None:
+        return False
+    targets = parsed[1].values()
+    return all(t is not None and (t["kind"] != "only" or n_objects == 1) for t in targets)
 
 
 def reference(args: argparse.Namespace) -> None:
@@ -152,7 +155,7 @@ def reference(args: argparse.Namespace) -> None:
             "seed": seed,
             "instruction": env.instruction,
             "designators": env.backend.rung.record()["designators"] if env.backend else None,
-            "resolvable": _resolvable(env.instruction),
+            "resolvable": _resolvable(env.instruction, len(env.backend.rung.reset_state.objects)),
             "objective": final.get("settled_reward"),
             "improvement": final.get("improvement"),
             "success": final.get("settled_success"),

@@ -12,7 +12,7 @@ This folder is a uv workspace. The copies of `abc-harness` and `abc-rl` under
 Upstream ABC stays outside the repository and is fetched by a script.
 
 Contents: Layout · Quickstart on CPU · Halo mapping · SDK profiles ·
-Perturbations · Task catalogue · Dataset · Training · Evaluation ·
+Perturbations · Task catalogue · Rungs · Dataset · Training · Evaluation ·
 What is validated · Runtime on the Halo image · Limitations
 
 ## Layout
@@ -156,6 +156,194 @@ and the seeds it excludes.
 Several evaluators pay for the reset scene (spell 0.57-0.6, put_relative up to
 0.72, sweep up to 0.33), which is why the objective is the improvement over
 the reset score; `info["final"]` and the metrics keep both raw values.
+
+## Rungs
+
+The core tasks score about 0 for small base models, so GRPO groups carry no
+gradient. Rung tasks are easier prerequisites with verifiable rewards on the
+same scenes: `abc_rl/rungs.py` (objectives on plain snapshots, every threshold
+in `RungThresholds`), `abc_rl/rung_scene.py` (simulator snapshots, seeded
+targets, instruction, `install_rung`) and the `<scene>.<rung>` entries of
+`abc_rl/tasks.py` (`RUNG_LADDERS`, `RUNG_TASKS`, `rung_tasks()`).
+
+```bash
+uv run pytest packages/abc-rl/tests/test_rungs.py packages/abc-rl/tests/test_rungs_dataset.py   # 38 passed, < 2 s
+uv run python scripts/measure_rungs.py blind --scene handover --seeds 0-19 --out runs/rungs/blind.jsonl
+uv run python scripts/measure_rungs.py summarize --out runs/rungs/blind.jsonl
+```
+
+The chain per scene, each rung a prerequisite of the next:
+
+    reach_above -> reach -> touch -> grasp_lift -> carry_to -> catalogue task
+
+`reach_both` (each arm to its own target) sits beside `reach` on scenes with
+several objects. Spell has no `carry_to` (its row has no fixed place); the
+handover scene has one object, so no `reach_both`.
+
+| Scene | Rung tasks | Family |
+| --- | --- | --- |
+| handover | `handover.{reach_above,reach,touch,grasp_lift,carry_to}` | handover |
+| bottle_placement, bottle_throw | `<scene>.{reach_above,reach,reach_both,touch,grasp_lift,carry_to}` | bottles |
+| grab_from_clutter | same six | clutter |
+| put_relative | same six | relative |
+| spell (all words share one scene) | `spell.{reach_above,reach,reach_both,touch,grasp_lift}` | spell |
+| sort_lego (held out) | `sort_lego.{reach_above,reach,touch,grasp_lift,carry_to}` | lego_sorting |
+
+Scoring is on the settled final state, through the env's usual paths:
+`install_rung` replaces the backend's `evaluate` and `instruction`, so
+`reward` is the rung objective, success at a cell boundary ends the episode,
+and the reset-normalised improvement applies unchanged (every rung scores 0 at
+reset). The scorer output (`info["native"]`) adds `rung`, `family`,
+`rung_targets` and `rung_metrics`. Rung tasks need
+`EnvConfig(backend_factory=abc_rl.rung_scene.rung_backend_factory)` until
+`env.abc_backend_factory` installs rungs itself (requested on the Board);
+through the default factory a rung task raises at reset rather than scoring
+the native task.
+
+| Rung | Success (final state) | Objective |
+| --- | --- | --- |
+| `reach_above` | a grasp point within 3 cm of the vertical segment 5-10 cm above the target's top centre; no object moved > 3 cm | 1 inside 3 cm, then the square of a linear ramp to 0 at min(10 cm, reset distance); x displacement factor |
+| `reach` | as above, segment from the target's mid height to 2 cm above its top (pre-grasp) | as above |
+| `reach_both` | left grasp point over the left-half target and right over the right-half target, each within 3 cm | mean of the two terms; x displacement factor |
+| `touch` | a finger pad of either arm touches the target; no object moved > 3 cm | 1 if touching, else half the `reach` term; x displacement factor |
+| `grasp_lift` | target held (both pads of one arm, or touching an arm with no other support) and its lowest point 5 cm above its reset height, airborne | 0 unless held, else 0.5 + 0.5 x lift fraction |
+| `carry_to` | `grasp_lift` plus the target centre inside the region (bin or box footprint less 1 cm, the middle band, the put_relative goal beside the reference) | 0 unless held, else 0.25 + 0.25 x lift fraction + 0.5 x region term (0 at 25 cm) |
+
+Displacement factor: 1 while every task object stays within 3 cm (horizontal)
+of its reset position, linear to 0 at 8 cm. Targets: within top-down reach
+(W x 0.10-0.45, |y| <= 0.50), at least 8 cm from both home grasp points, named
+by what the top view shows (an extreme position with a 4 cm margin over the
+runner-up, a unique label, a colour for lego), chosen by
+`SeedSequence((seed, crc32(task)))`. A scene with no such target, or with
+objects still moving after the reset settle (bottle_throw 2/20 seeds, handover
+1/17), raises `RungUnavailable`; dataset screening drops the seed. Limits: 8
+turns and 20k physics steps (40 s) for `reach_above`, `reach`, `touch`; 8 /
+24k for `reach_both`; 10 / 24k `grasp_lift`; 12 / 30k `carry_to`.
+
+### Gaming checks (Q17)
+
+| Rung | Cheap way to the score | Closed by |
+| --- | --- | --- |
+| reach, reach_above | sweep the arm through the objects and stop anywhere | final state only; 3 cm tolerance; partial credit only inside 10 cm, squared; displacement factor |
+| reach, reach_above | a fixed pose near typical spawn spots | targets spread by extreme-position and label designators; none under a home grasp point; blind baselines below |
+| reach | push the target under the gripper | displacement factor on every task object |
+| reach_both | one arm only, or arms swapped | each arm is scored on its own half's target (one arm: 0.5, swapped: 0) |
+| touch | knock the object away, or touch with the palm or a link | displacement factor; finger pads only; contact must hold in the settled state |
+| grasp_lift | lift by pushing the object onto another object | must be held by an arm and touch nothing else |
+| carry_to | push the object into the bin | must be held and 5 cm up at the end; release is the full task's job |
+
+Blind baselines (`scripts/measure_rungs.py blind`, 5 fixed-cell policies that
+never look: no-op, hover over the table centre, grasp at the centre, grasp
+straight below the home pose, a low sweep through both halves; seeds 0-19 of
+each scene that are at rest after reset, 3,300 rung scores, raw rows
+`runs/rungs/blind.jsonl`). Worst mean objective over the five policies:
+
+| Scene | seeds | reach_above | reach | reach_both | touch | grasp_lift | carry_to |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| handover | 11 | 0.004 | 0.002 | - | 0.001 | 0.000 | 0.000 |
+| bottle_placement | 14 | 0.009 | 0.033 | 0.034 | 0.071 | 0.000 | 0.061 |
+| bottle_throw | 15 | 0.062 | 0.040 | 0.065 | 0.020 | 0.000 | 0.000 |
+| grab_from_clutter | 20 | 0.031 | 0.016 | 0.062 | 0.010 | 0.000 | 0.000 |
+| put_relative | 20 | 0.011 | 0.005 | 0.009 | 0.002 | 0.000 | 0.000 |
+| spell | 20 | 0.124 | 0.021 | 0.141 | 0.005 | 0.050 | - |
+| sort_lego | 20 | 0.050 | 0.009 | - | 0.002 | 0.000 | 0.000 |
+
+The no-op scores 0 everywhere. 6 of 3,300 blind scores were successes, all
+chance placements (spell and lego `reach_above`, one spell `grasp_lift`, one
+bottle `touch`). A first version with a 15 cm linear falloff let the centre
+hover reach 0.32 on spell `reach_both`; the 10 cm squared ramp replaced it.
+Spell is the weakest family: 26 blocks fill the reachable band, so any hover
+over the centre is near some block.
+
+### Reference solutions
+
+`abc_rl/rung_policies.ReferencePolicy` drives the rungs through the public
+SDK, reading only the instruction, images and tool poses; its cells are in
+`abc_rl/rung_cells/`. It grounds positional designators and the label of a
+lone object (handover); a label among several objects ("the yogurt", "the
+block with the letter Q") needs recognition and is left out, so the counts
+below are over the seeds a script can ground. Seeds 0-11 per scene, after
+dropping unavailable seeds (raw rows `runs/rungs/reference.jsonl`, 300
+episodes):
+
+```bash
+uv run python scripts/measure_rungs.py reference --policy minimal --rung reach --scene put_relative \
+    --seeds 0-11 --perturbation mild --out runs/rungs/reference.jsonl
+```
+
+`full` (depth and calibration; the scripted perception cell, then an approach
+along the object, tilted when top-down is out of reach), perturbation `none`:
+
+| Rung | bottle_throw | handover | grab_from_clutter | put_relative | spell | all |
+| --- | --- | --- | --- | --- | --- | --- |
+| `reach` | 7/10 | 4/4 | 2/3 | 4/5 | 1/1 | 18/23 |
+| `grasp_lift` | 8/10 | 2/4 | 1/2 | 1/4 | 0/0 | 12/20 |
+
+Each success takes 4 turns (three helper cells, one act cell) and about 5.3k
+(`reach`) or 6.9k (`grasp_lift`) physics steps. The handover ladder keeps 4
+of 12 seeds: the others have the object beyond top-down reach, under a home
+grasp point, launched at reset or still moving.
+
+`minimal` (RGB and tool poses only). It parks both arms, photographs the empty
+table, probes the fingertips at ten known tool poses 13 cm up (close and open
+one gripper; the pixels that turn dark are the closed fingers), fits a pinhole
+camera (rotation, position, focal length) with an outlier-tolerant
+Levenberg-Marquardt fit, segments objects by their difference from the table
+colour, takes a blob's centre as its centroid ray at 4 cm height, hovers over
+the goal, measures the fingertips once more and corrects, then moves:
+
+| Rung | Preset | bottle_throw | handover | grab_from_clutter | put_relative | spell | all |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `reach` | mild | 3/10 | 0/4 | 1/3 | 3/5 | 0/1 | 7/23 |
+| `reach` | strong | 0/10 | 0/4 | 1/3 | 3/5 | 0/1 | 4/23 |
+| `reach_above` | mild | 5/10 | 0/4 | 0/2 | 1/4 | 1/1 | 7/21 |
+| `reach_above` | strong | 4/10 | 1/4 | 0/2 | 2/4 | 1/1 | 8/21 |
+
+Every success takes 3 turns (two helper cells, one act cell) and about 17.5k
+physics steps (35 s), 14k of them probing. On bottle_throw the fitted camera
+agrees with the true one to about 0.5 cm on the table under `none` and
+`mild`; most failures are near misses of 4-9 cm. What limits it:
+
+- The fingertip feature is the near lower edge of the closed fingers, 2.8 cm
+  in front of and 1.2 cm below the grasp point. No probe can measure that
+  offset (a constant offset of every point equals a moved camera), so it is a
+  fixed constant of the gripper, measured once against the full profile's
+  calibration; without it every estimate was 3.5 cm too far.
+- Under `strong`, image noise and JPEG put several fingertip detections 9-16
+  px off (2 cm on the table after the fit), and colour segmentation misses
+  objects whose colour is close to the perturbed table (bottle_throw seed 4
+  lost both right-hand bottles, so "farthest to the right" named another).
+- No object height is measured; goals assume a 5.5 cm object, which fits
+  lying bottles and most clutter but not tall or thin tools (handover 1/16).
+- Probing costs 14k of the 20k steps; probes beyond x = 0.25 pushed bins into
+  bottles, and probes below 13 cm hit objects near the table edge.
+
+So the reach rungs are solvable the intended way within the turn budget (3
+turns), but a scripted solution is brittle under `strong`. A model has the
+same information; better segmentation and a height estimate (look again after
+moving the gripper next to the object) are the obvious gains, and the minimal
+profile would not need to change for them.
+
+### Rung datasets
+
+```bash
+uv run python scripts/make_dataset.py --out data/abc-rungs --rung-mix reach_above=0.4,reach=0.3,touch=0.2,full=0.1
+```
+
+`--rung-mix` makes every row a rung task (or a catalogue task for `full`),
+split per family by the weights; rows carry `rung`. train and eval use the
+core families on their usual seed ranges; heldout holds the lego rungs and
+catalogue tasks, the dish rack, the held-out spell words and the core rungs
+under the `heldout` band (seeds 20,000-29,999). `--screen` installs each
+rung and drops seeds without a valid target. Without `--rung-mix` the output
+is unchanged.
+
+What a rung cannot measure: whether the policy looked at the scene (the blind
+baselines bound it, nothing proves it); grasp quality beyond the settled
+state (a precarious hold that survives 0.5 s counts); an object's orientation
+(upright is never checked); contacts with bins and boxes (they are not task
+objects, so pushing a bin is charged only through the objects it moves); and
+anything that happens and is undone between cell boundaries.
 
 ## Dataset
 
