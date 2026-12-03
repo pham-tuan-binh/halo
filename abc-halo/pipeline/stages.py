@@ -286,6 +286,10 @@ def stage_data(ctx: Context) -> None:
     ]
     if s.get("rung_mix"):
         argv += ["--rung-mix", s["rung_mix"]]
+    if s.get("sdk_profile_mix"):
+        argv += ["--sdk-profile-mix", s["sdk_profile_mix"]]
+    if ctx.profile.get("eval_sdk_profile"):
+        argv += ["--eval-sdk-profile", ctx.profile["eval_sdk_profile"]]
     if s.get("screen"):
         if not assets_present(abc_root()):
             raise StageFailed("data.screen needs ABC assets: python abc-halo/run.py setup --assets")
@@ -494,6 +498,8 @@ def _eval_items(ctx: Context, seed: int) -> Path:
         "--sdk-profile",
         ctx.profile.get("sdk_profile", "minimal"),
     ]
+    if ctx.profile.get("eval_sdk_profile"):
+        argv += ["--eval-sdk-profile", ctx.profile["eval_sdk_profile"]]
     if s.get("screen"):
         argv.append("--screen")
     ctx.run(argv, log_name=f"items-g{seed}", env=_sim_env(ctx))

@@ -3,6 +3,7 @@
 # Training stays a config parse: Halo training needs two H-class GPUs (infra/sky/train-h100x2.sky.yaml).
 name = "smoke-gpu"
 sdk_profile = "minimal_v2"
+eval_sdk_profile = "minimal_v2_unaided"
 
 [data]
 generator_seed = 0

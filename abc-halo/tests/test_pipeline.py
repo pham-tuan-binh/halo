@@ -57,7 +57,7 @@ def test_undefined_stage_fails_with_its_config_and_owner(tmp_path):
         [
             sys.executable,
             str(_ABC_HALO / "run.py"),
-            "grpo",
+            "sft",
             "--profile",
             "full",
             "--out",
@@ -69,7 +69,7 @@ def test_undefined_stage_fails_with_its_config_and_owner(tmp_path):
     )
     assert proc.returncode == 3
     assert "not defined yet: see abc-halo/" in proc.stdout
-    record = json.loads((tmp_path / "grpo" / "run.json").read_text())
+    record = json.loads((tmp_path / "sft" / "run.json").read_text())
     assert record["exit_status"] == 3 and "owner" in record["notes"][0]
 
 

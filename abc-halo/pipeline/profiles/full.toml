@@ -1,7 +1,8 @@
 # The submission's recipe. Stages whose recipe is not decided yet are `mode = "undefined"`: they
 # fail with the owner and the config to wait for instead of running something else.
 name = "full"
-sdk_profile = "minimal_v2"   # eval and held-out move to the unaided deployment profile once it lands
+sdk_profile = "minimal_v2"               # train rows (data.sdk_profile_mix overrides)
+eval_sdk_profile = "minimal_v2_unaided"  # eval, held-out, every reported number (owner decision)
 
 [model]
 id = "Qwen/Qwen3.5-9B"
@@ -12,13 +13,14 @@ generator_seed = 0
 train_rows = 2000
 eval_rows = 100
 heldout_rows = 100
-rung_mix = "reach_above=0.4,reach=0.3,touch=0.2,full=0.1"
+rung_mix = "reach_above=0.6,reach=0.4"                         # signal, first GRPO stage
+sdk_profile_mix = "minimal_v2=0.5,minimal_v2_unaided=0.5"  # aided/unaided curriculum
 screen = true
 
 [reset_states]
 seeds = "0-49"
 per_type = 6
-processes = 16
+processes = 8                # bottle_placement peaks at 5.6 GB per process: 8 fit in 64 GB
 
 [teacher_data]
 episodes = 1200
@@ -33,15 +35,15 @@ config = "configs/sft-teacher-qwen3.5-9b.yaml"
 dataset = "teacher-data/teacher/sft/train.jsonl"   # relative to the output root
 
 [grpo]
-mode = "undefined"
+mode = "train"               # signal's first stage; 150 steps and the learning rate are unvalidated
 owner = "signal and lead"
-config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+config = "configs/grpo-abc-9b-rungs-v2.yaml"
 dataset = "data/rows/train.jsonl"
 
 [eval]
 server = "url"
 observation = "image"
-training_config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+training_config = "configs/grpo-abc-9b-rungs-v2.yaml"   # the training run's rollout contract
 splits = ["eval", "heldout"]
 seeds = [0, 1, 2]
 rows = 100

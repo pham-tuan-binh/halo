@@ -4,6 +4,7 @@
 # are present (python abc-halo/run.py setup --assets) and are recorded as skipped otherwise.
 name = "smoke"
 sdk_profile = "minimal_v2"
+eval_sdk_profile = "minimal_v2_unaided"
 
 [data]
 generator_seed = 0

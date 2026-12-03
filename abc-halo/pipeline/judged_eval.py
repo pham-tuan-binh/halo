@@ -60,8 +60,9 @@ GL_DEBS = Path(__file__).resolve().parent / "gl_debs.json"
 HALO_IMAGE = "halo:hopper-1.3.0"
 EVAL_SET_SEED = 0
 CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
-DEFAULT_CONTRACT = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
-DEFAULT_PROFILE = "minimal_v2"
+DEFAULT_CONTRACT = "configs/grpo-abc-9b-rungs-v2.yaml"
+#: The deployment profile (no painted fingers, no marker_position): every reported number.
+DEFAULT_PROFILE = "minimal_v2_unaided"
 
 
 def _scratch() -> Path:
@@ -293,7 +294,7 @@ def run_inside(args: argparse.Namespace) -> int:
                         str(args.rows),
                         "--heldout-rows",
                         str(args.rows),
-                        "--sdk-profile",
+                        "--eval-sdk-profile",
                         args.sdk_profile,
                         "--screen",
                     ],
