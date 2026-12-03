@@ -26,6 +26,8 @@ class TaskSpec:
     object_joint_pattern: str = r"task_object_joint"
     #: which runner-side diagnostics apply: "handover" and/or "grasp".
     diagnostics: tuple[str, ...] = ("grasp",)
+    #: the instruction names object colours, so perturbed surfaces avoid those hues
+    colour_directive: bool = False
     description: str = ""
 
     def to_dict(self) -> dict[str, Any]:

@@ -46,6 +46,7 @@ from abc_harness.contract import (
 from abc_harness.errors import InfrastructureError as _HarnessInfrastructureError
 
 from .diagnostics import ContactTimeline, EpisodeDiagnostics, MujocoContactProbe, StepSample
+from .perturb import AppliedPerturbation, apply_perturbation, resolve_perturbation
 from .tasks import TaskSpec, get_task, resolve_randomization
 
 log = logging.getLogger(__name__)
@@ -118,6 +119,8 @@ class EnvConfig:
     backend_factory: BackendFactory | None = None  # default: real AbcBackend
     session_factory: SessionFactory | None = None  # default: abc_harness HarnessSession
     backend: str = "abc"  # "abc" | "fake" (used when backend_factory is None)
+    #: abc_rl.perturb preset name or {"preset": name, **overrides}; seeded by (task, seed, preset)
+    perturbation: str | dict[str, Any] = "none"
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -331,6 +334,7 @@ class AbcCodeEnv:
         self.seed: int | None = None
         self.limits = EpisodeLimits()
         self.video_frames: list[VideoFrame] = []
+        self._perturbation: AppliedPerturbation | None = None
 
     # ------------------------------------------------------------------ utils
     @property
@@ -351,7 +355,28 @@ class AbcCodeEnv:
             return fake_backend_factory
         return abc_backend_factory
 
+    def _perturb(self, spec: TaskSpec) -> AppliedPerturbation | None:
+        """Apply ``config.perturbation`` to the fresh backend; ``None`` for the identity preset."""
+        config = resolve_perturbation(self.config.perturbation)
+        if config.is_identity:
+            return None
+        if getattr(self._backend, "sim", None) is None:
+            raise ValueError(
+                f"Expected an ABC-Sim backend for perturbation {config.name!r}, "
+                f"got {type(self._backend).__name__}"
+            )
+        return apply_perturbation(
+            self._backend,
+            config,
+            task=spec.name,
+            seed=self.seed,
+            avoid_task_hues=spec.colour_directive,
+        )
+
     def _teardown(self) -> None:
+        if self._perturbation is not None:
+            self._perturbation.restore()
+            self._perturbation = None
         if self._hooks is not None:
             try:
                 self._hooks.set_callback(None)
@@ -451,6 +476,7 @@ class AbcCodeEnv:
                 limits=self.limits,
                 options=self.options,
             )
+            self._perturbation = self._perturb(spec)
             self._hooks = _Hooks(self._backend, spec)
             self._has_callback = self._hooks.set_callback(self._on_control_step)
             sf = self.config.session_factory or default_session_factory
@@ -472,7 +498,10 @@ class AbcCodeEnv:
             self._diag.start_side = native.get("start_side") or self._hooks.scene_config().get(
                 "side"
             )
-        self.scene_config = self._hooks.scene_config()
+        self.scene_config = {
+            **self._hooks.scene_config(),
+            "perturbation": None if self._perturbation is None else self._perturbation.record,
+        }
         self.versions = dependency_versions()
         obs = Observation(
             instruction=spec.instruction,
