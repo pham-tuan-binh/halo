@@ -391,9 +391,14 @@ def _wait_health(url: str, timeout_s: float) -> None:
             time.sleep(5)
 
 
+def _docker() -> list[str]:
+    """``ABC_DOCKER`` (e.g. ``sudo -E docker`` where the user is not in the docker group), else ``docker``."""
+    return os.environ.get("ABC_DOCKER", "docker").split()
+
+
 def _compose(env: dict[str, str], *args: str) -> None:
     subprocess.run(
-        ["docker", "compose", "-f", str(REPO_ROOT / "docker-compose.vllm.yml"), *args],
+        [*_docker(), "compose", "-f", str(REPO_ROOT / "docker-compose.vllm.yml"), *args],
         cwd=REPO_ROOT,
         env=env,
         check=True,
@@ -417,7 +422,7 @@ def run_host(args: argparse.Namespace, rest: list[str]) -> int:
         "VLLM_GPU_MEM": args.server_mem,
     }
     extra = [
-        "--chat-template /jinja-templates/qwen3/qwen3.5-native.jinja",
+        f"--chat-template /jinja-templates/{args.chat_template}",
         f"--max-model-len {args.max_model_len}",
         "--limit-mm-per-prompt.image 6",
         f"--served-model-name {args.model}",
@@ -439,7 +444,7 @@ def run_host(args: argparse.Namespace, rest: list[str]) -> int:
     base_url = args.base_url or "http://127.0.0.1:8000/v1"
     try:
         argv = [
-            "docker",
+            *_docker(),
             "run",
             "--rm",
             "--gpus",
@@ -507,6 +512,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
         "--inside", action="store_true", help="Run the episodes here (inside the Halo image)."
     )
     p.add_argument("--image", default=HALO_IMAGE)
+    p.add_argument(
+        "--chat-template",
+        default="qwen3/qwen3.5-native.jinja",
+        help="Under jinja-templates/; the native template renders image parts.",
+    )
     p.add_argument("--server-gpu", default="0")
     p.add_argument("--server-mem", default="0.80")
     p.add_argument("--max-model-len", type=int, default=32768)

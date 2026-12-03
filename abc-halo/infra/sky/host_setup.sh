@@ -22,8 +22,15 @@ cpu|gpu)
     apt_install libegl1 libgl1 libgles2 libosmesa6 git time
     if [ "$SHAPE" = gpu ] && [ ! -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
         # Without NVIDIA's EGL vendor file MUJOCO_GL=egl silently falls back to Mesa (10-40x slower).
-        DRV=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1 | cut -d. -f1)
-        apt_install "libnvidia-gl-${DRV}-server" || apt_install "libnvidia-gl-${DRV}" || true
+        # Only a package of exactly the running driver's version: another one would replace the
+        # user-space driver under the loaded kernel module and break CUDA. Without it, OSMesa renders.
+        FULL=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)
+        DRV=${FULL%%.*}
+        for PKG in "libnvidia-gl-${DRV}-server" "libnvidia-gl-${DRV}"; do
+            CAND=$(apt-cache policy "$PKG" 2>/dev/null | awk '/Candidate:/{print $2}')
+            if [ -n "$CAND" ] && [ "${CAND#"$FULL"}" != "$CAND" ]; then apt_install "$PKG=$CAND" && break; fi
+        done
+        [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ] || echo "no EGL for driver $FULL: simulators render with OSMesa"
     fi
     $PY312 abc-halo/run.py setup --assets --halo-cpu --out "$HOME/abc-runs/setup"
     if [ "$SHAPE" = gpu ] && [ ! -x "$HOME/vllm-env/bin/vllm" ]; then
