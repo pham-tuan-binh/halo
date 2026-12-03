@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pickle
+
 import numpy as np
 import pytest
 from abc_rl.rungs import (
@@ -17,6 +19,7 @@ from abc_rl.rungs import (
     is_reachable_target,
     segment_distance,
 )
+from abc_rl.rung_scene import RungInstruction
 from abc_rl.tasks import RUNG_LADDERS, RUNG_TASKS, TASKS, get_task, rung_tasks, tasks_in
 
 HOME = {"left": (0.20, 0.31, 0.34), "right": (0.16, -0.29, 0.36)}
@@ -256,3 +259,10 @@ def test_a_scene_still_moving_after_reset_has_no_rung():
 
     with pytest.raises(RungUnavailable, match="still moving"):
         plan_rung(get_task("bottle_throw.reach"), _Moving(), seed=19)
+
+
+def test_rung_instruction_survives_pickle():
+    text = RungInstruction("Bring one gripper to the cup.", "reach")
+    back = pickle.loads(pickle.dumps(text))
+    assert isinstance(back, RungInstruction)
+    assert (str(back), back.rung) == ("Bring one gripper to the cup.", "reach")

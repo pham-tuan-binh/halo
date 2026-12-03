@@ -74,6 +74,10 @@ class RungInstruction(str):
         obj.rung = rung
         return obj
 
+    def __getnewargs__(self) -> tuple[str, str]:
+        # Pickle (a screening worker's result, a Ray payload) rebuilds through __new__, which needs the rung.
+        return str(self), self.rung
+
 
 @dataclass(frozen=True)
 class _SceneKind:
