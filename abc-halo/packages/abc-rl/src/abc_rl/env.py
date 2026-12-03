@@ -45,6 +45,7 @@ from abc_harness.contract import (
     RobotBackend,
 )
 from abc_harness.errors import InfrastructureError as _HarnessInfrastructureError
+from abc_harness.markers import FINGER_MARKER_RGBA
 from abc_harness.profiles import get_profile
 
 from .depth.estimator import DEFAULT_ESTIMATOR
@@ -156,7 +157,6 @@ def abc_backend_factory(
 ) -> RobotBackend:
     """Real ABC-Sim backend for ``task`` and ``seed``."""
     from abc_rl.backend import AbcBackend  # lazy: mujoco and abc_sim are heavy imports
-    from abc_rl.backend.core import FINGER_MARKER_RGBA
 
     backend = AbcBackend(
         task=task.abc_task,

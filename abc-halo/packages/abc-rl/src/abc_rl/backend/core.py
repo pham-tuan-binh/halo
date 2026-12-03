@@ -59,9 +59,6 @@ _BLOCKED_ROT_RAD = math.radians(5.0)
 # reach z <= 0.15 m and x <= 0.5 m.
 _WORKSPACE_BOUNDS_M = {"x": (0.05, 0.60), "y": (-0.60, 0.60), "z": (0.0, 0.40)}
 _TABLE_EXTENT_W_M = {"x": (0.05, 0.645), "y": (-0.65, 0.65)}
-#: Finger colours of profiles with ``finger_markers``: magenta left, cyan right, both at
-#: least 40 degrees of hue from every colour a task names (``perturb._TASK_HUES_DEG``).
-FINGER_MARKER_RGBA = {"left": (1.0, 0.1, 0.75, 1.0), "right": (0.0, 0.85, 0.95, 1.0)}
 #: Robot facts for profiles without calibration (``minimal_v2``): mounting, reach and
 #: heights, nothing about the cameras. Reach measured with ``check`` and the
 #: ``abc_harness.orientation`` candidates on a 0.1 m grid at z 0.03 / 0.10 / 0.20.
