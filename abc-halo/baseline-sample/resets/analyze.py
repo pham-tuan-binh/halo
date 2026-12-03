@@ -52,13 +52,25 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("runs", nargs="+", type=Path)
     p.add_argument("--out", type=Path)
+    p.add_argument(
+        "--rows", type=Path, help="study rows: also split bins by whether a bare release solves"
+    )
     args = p.parse_args()
     episodes = _load(args.runs)
+    release = {}
+    if args.rows:
+        for line in args.rows.read_text().splitlines():
+            r = json.loads(line)
+            release[r["id"]] = bool((r.get("reset") or {}).get("release_success"))
     by_bin: dict[str, list[dict]] = collections.defaultdict(list)
     by_bin_task: dict[str, list[dict]] = collections.defaultdict(list)
     for e in episodes:
         b = e.get("reset_bin") or "none"
         by_bin[b].append(e)
+        if e["group"] in release:
+            by_bin[f"{b} [{'release solves' if release[e['group']] else 'release fails'}]"].append(
+                e
+            )
         by_bin_task[f"{b} | {e['task']}"].append(e)
     table = {b: _stats(v) for b, v in sorted(by_bin.items())}
     detail = {b: _stats(v) for b, v in sorted(by_bin_task.items())}
