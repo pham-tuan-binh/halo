@@ -5,14 +5,15 @@
 # The depth image is an estimate of unknown scale and offset. The fitted camera says
 # how far the table plane (z = 0) is along each pixel's ray, so an affine map from the
 # estimate to that distance is fitted on table pixels; mapped depth then gives every
-# pixel a workspace point. Objects are pixels standing out of the table plane (and the
-# colour mask of part 2); their centre is the median of their top-surface points and
-# their height a high percentile of the heights.
+# pixel a workspace point. Objects are pixels standing out of the table plane by more
+# than the fit's own noise (and the colour mask of part 2); their centre is the median
+# of their top-surface points and their height a high percentile of the heights.
 
-MIN_HEIGHT_M = 0.015  # a pixel this far above the table plane belongs to an object
+MIN_HEIGHT_M = 0.015  # a pixel this far above the table plane belongs to an object ...
+RAISED_FIT_MULTIPLE = 3  # ... or this many times the table fit's median residual, if larger
 HEIGHT_PERCENTILE = 90  # object height: robust top, not the single highest pixel
-TABLE_FIT_ROUNDS = 4  # trimmed refits of the depth map onto the table plane
-TABLE_FIT_KEEP_M = 0.03  # keep table pixels within this residual for the next round
+TABLE_FIT_ROUNDS = 6  # trimmed refits of the depth map onto the table plane
+TABLE_FIT_KEEP_PERCENT = 60  # the share of table-area pixels kept per round: most are table
 
 
 def table_depth(cam, shape):
@@ -24,16 +25,25 @@ def table_depth(cam, shape):
 
 
 def depth_to_table(cam, est, table):
-    """Affine map (a, b) with a * est + b ~ table-plane depth, fitted on table pixels."""
+    """Affine map (a, b) with a * est + b ~ table-plane depth, fitted on table pixels.
+
+    Objects and arms also fall inside the table area, so each round refits on the
+    pixels that agree best with the previous fit (a trimmed least squares); the first
+    fit is a median line, which they cannot pull.
+    """
     t, _ = table_depth(cam, est.shape)
     keep = table & np.isfinite(est) & (t > 0)
-    a, b = 1.0, 0.0
+    e, tt = est[keep], t[keep]
+    lo, hi = np.percentile(e, [25, 75]), np.percentile(tt, [25, 75])
+    a = float((hi[1] - hi[0]) / max(lo[1] - lo[0], 1e-6))
+    b = float(np.median(tt) - a * np.median(e))
     for _ in range(TABLE_FIT_ROUNDS):
-        A = np.stack([est[keep], np.ones(int(keep.sum()))], axis=1)
-        (a, b), *_ = np.linalg.lstsq(A, t[keep], rcond=None)
-        resid = np.abs(a * est + b - t)
-        keep = keep & (resid < max(TABLE_FIT_KEEP_M, float(np.percentile(resid[keep], 70))))
-    return float(a), float(b), float(np.median(np.abs(a * est + b - t)[keep]))
+        resid = np.abs(a * e + b - tt)
+        inliers = resid <= np.percentile(resid, TABLE_FIT_KEEP_PERCENT)
+        A = np.stack([e[inliers], np.ones(int(inliers.sum()))], axis=1)
+        (a, b), *_ = np.linalg.lstsq(A, tt[inliers], rcond=None)
+    resid = np.abs(a * e + b - tt)
+    return float(a), float(b), float(np.median(resid))
 
 
 def workspace_points(cam, est, a, b):
@@ -54,7 +64,9 @@ def find_objects_depth(cam, background, est):
     chroma = img / (img.sum(axis=2, keepdims=True) + 1.0)
     bright = img.sum(axis=2) / tc.sum()
     colour = (np.abs(chroma - tc / tc.sum()).sum(axis=2) > 0.06) | (bright < 0.35) | (bright > 1.2)
-    raised = height > MIN_HEIGHT_M
+    # A noisy map leaves the table itself centimetres off the plane; only heights well
+    # above that noise floor count as objects, the colour mask covers the rest.
+    raised = height > max(MIN_HEIGHT_M, RAISED_FIT_MULTIPLE * fit_m)
     print(
         f"depth_map a={a:.3f} b={b:.3f} table_fit_m={fit_m:.3f} "
         f"raised_px={int((table & raised).sum())} colour_px={int((table & colour).sum())}"

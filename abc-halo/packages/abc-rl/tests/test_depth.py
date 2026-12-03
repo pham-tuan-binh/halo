@@ -84,6 +84,8 @@ def _quiet(**kw) -> NoiseModel:
         wrist=flat,
         thin_px=1,
         edge_blur_px=0.0,
+        local_gain=1.0,
+        local_sigma_px=20.0,
         warp_std=0.0,
         noise_std=0.0,
         noise_blur_px=0.0,
@@ -130,10 +132,20 @@ def test_wrist_cameras_use_the_wrist_terms():
     assert np.allclose(SimNoisyDepth(0, model).depth("top", None, d), d, rtol=1e-5)
 
 
-def test_default_noise_flattens_and_pushes_the_top_view_away_like_the_estimator():
-    """The fitted top-camera terms: about 2.8x too far, relief about a third."""
+def test_default_noise_pushes_the_top_view_away_and_flattens_it_like_the_estimator():
+    """The fitted top-camera terms: about 2.8x too far, the table area flatter."""
     t = DEFAULT_NOISE.top
-    assert 2.0 < np.exp(t.log_level_mean) < 4.0 and np.exp(t.log_relief_mean) < 0.5
+    assert 2.0 < np.exp(t.log_level_mean) < 4.0 and np.exp(t.log_relief_mean) < 1.0
+
+
+def test_local_gain_makes_objects_stand_out_of_their_surroundings():
+    d = _scene(120, 160)
+    out = degrade_depth(
+        d, _quiet(local_gain=3.0), np.random.default_rng(0), camera="top", log_level_episode=0.0
+    )
+    true_step = _TABLE_M - 0.8
+    seen_step = float(np.median(out[:5, :]) - out[30, 20])
+    assert seen_step > 1.5 * true_step
 
 
 def test_estimated_source_reads_only_rgb_and_refuses_simulator_depth():

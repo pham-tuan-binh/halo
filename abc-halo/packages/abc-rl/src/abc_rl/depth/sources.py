@@ -54,6 +54,10 @@ class NoiseModel:
     1. edges: a grey closing over ``thin_px`` removes near structures narrower than
        that (gripper fingers vanish into what is behind them), then a Gaussian blur of
        ``edge_blur_px`` smears depth across object boundaries;
+    1b. local contrast: ``d = low + local_gain * (d - low)`` with ``low`` a Gaussian
+       low-pass of ``local_sigma_px``: objects stand out of the surface around them by
+       ``local_gain`` times their true height (the estimator exaggerates them while
+       flattening the scene as a whole);
     2. warp: ``d *= 1 + w`` with ``w`` a smooth field, bicubic from a 4 x 3 grid of
        normal draws of standard deviation ``warp_std``;
     3. level and relief: with ``m`` the median of ``d``,
@@ -67,6 +71,8 @@ class NoiseModel:
     wrist: CameraTerms
     thin_px: int
     edge_blur_px: float
+    local_gain: float
+    local_sigma_px: float
     warp_std: float
     noise_std: float
     noise_blur_px: float
@@ -82,20 +88,22 @@ DEFAULT_NOISE = NoiseModel(
         log_level_mean=1.029,
         log_level_episode_std=0.161,
         log_level_image_std=0.153,
-        log_relief_mean=-1.118,
-        log_relief_std=0.645,
+        log_relief_mean=-0.394,
+        log_relief_std=0.789,
     ),
     wrist=CameraTerms(
         log_level_mean=1.822,
         log_level_episode_std=0.177,
         log_level_image_std=0.554,
-        log_relief_mean=-0.787,
-        log_relief_std=0.539,
+        log_relief_mean=-0.424,
+        log_relief_std=0.66,
     ),
-    thin_px=15,
+    thin_px=1,
     edge_blur_px=0.0,
-    warp_std=0.146,
-    noise_std=0.05,
+    local_gain=4.0,
+    local_sigma_px=20.0,
+    warp_std=0.054,
+    noise_std=0.03,
     noise_blur_px=2.0,
 )
 
@@ -118,6 +126,9 @@ def degrade_depth(
         d = ndimage.grey_closing(d, size=(model.thin_px, model.thin_px))
     if model.edge_blur_px > 0:
         d = ndimage.gaussian_filter(d, model.edge_blur_px, mode="nearest")
+    if model.local_gain != 1.0:
+        low = ndimage.gaussian_filter(d, model.local_sigma_px, mode="nearest")
+        d = low + model.local_gain * (d - low)
     if model.warp_std > 0:
         grid = rng.normal(0.0, model.warp_std, (3, 4))
         warp = ndimage.zoom(grid, (h / 3, w / 4), order=3, mode="nearest", grid_mode=True)

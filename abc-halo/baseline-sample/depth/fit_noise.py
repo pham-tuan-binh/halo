@@ -63,6 +63,8 @@ def _frames(scenes: Path):
                     "pred": p[f"pred_{k}_{cam}"].astype(np.float32),
                     "label": z[f"label_{k}_{cam}"],
                     "valid": (g > 0.02) & (g < _MAX_DEPTH_M),
+                    "intrinsics": z[f"intrinsics_{k}_{cam}"],
+                    "cam_to_ws": z[f"cam_to_ws_{k}_{cam}"],
                 }
 
 
@@ -91,17 +93,21 @@ def _scale_terms(frames: list[dict]) -> tuple[dict[str, CameraTerms], float, lis
     warps = []
     for f in frames:
         v = f["valid"]
-        g, p = f["gt"][v].astype(np.float64), f["pred"][v].astype(np.float64)
-        gm, pm = np.median(g), np.median(p)
+        gm = float(np.median(f["gt"][v]))
+        pm = float(np.median(f["pred"][v]))
         level = pm / gm
+        # Relief and warp on the table and objects only: arms and walls are compressed far
+        # more than heights above the table, which are what a policy measures.
+        roi = v & np.isin(f["label"], (1, 2))
+        g, p = f["gt"][roi].astype(np.float64), f["pred"][roi].astype(np.float64)
         slope = float(np.sum((p - pm) * (g - gm)) / np.sum((g - gm) ** 2))
         relief = max(slope / level, 1e-3)
-        fit = np.where(v, level * (gm + relief * (f["gt"] - gm)), 1.0)
-        rel = np.where(v, f["pred"] / np.maximum(fit, 1e-3) - 1.0, 0.0)
+        fit = np.where(roi, level * (gm + relief * (f["gt"] - gm)), 1.0)
+        rel = np.where(roi, f["pred"] / np.maximum(fit, 1e-3) - 1.0, 0.0)
         smooth = ndimage.gaussian_filter(rel, 60) / np.maximum(
-            ndimage.gaussian_filter(v.astype(float), 60), 1e-3
+            ndimage.gaussian_filter(roi.astype(float), 60), 1e-3
         )
-        warps.append(float(np.std(smooth[v])))
+        warps.append(float(np.std(smooth[roi])))
         per_frame.append(
             {
                 "scene": f["scene"],
@@ -133,6 +139,47 @@ def _scale_terms(frames: list[dict]) -> tuple[dict[str, CameraTerms], float, lis
     return terms, round(float(np.median(warps)), 3), per_frame
 
 
+def _table_heights(depth: np.ndarray, f: dict) -> tuple[float, float] | None:
+    """Top camera, true calibration: map ``depth`` onto the table plane as the
+    minimal_depth reference does (trimmed affine fit on table-area pixels), then return
+    the median table residual (m) and the object height bias (p90 of mapped heights on
+    object pixels minus the true p90, m). None for wrist frames or frames with no object.
+    """
+    if f["camera"] != "top":
+        return None
+    T, (fx, _, cx, cy) = f["cam_to_ws"], f["intrinsics"]
+    h, w = depth.shape
+    v, u = np.mgrid[0:h, 0:w].astype(float)
+    rays = np.stack([(u - cx) / fx, (v - cy) / fx, np.ones_like(u)], -1) @ T[:3, :3].T
+    t = -T[2, 3] / rays[..., 2]  # depth along the axis to the plane z = 0
+    area = f["valid"] & (t > 0) & np.isin(f["label"], (1, 2, 3, 4, 5))
+    obj = area & (f["label"] == 2)
+    if obj.sum() < 50:
+        return None
+    e, tt = depth[area].astype(np.float64), t[area]
+    a, b = 1.0, float(np.median(tt) - np.median(e))
+    for _ in range(6):
+        r = np.abs(a * e + b - tt)
+        keep = r <= np.percentile(r, 60)
+        a_mat = np.stack([e[keep], np.ones(int(keep.sum()))], 1)
+        (a, b), *_ = np.linalg.lstsq(a_mat, tt[keep], rcond=None)
+    height = T[2, 3] + (a * depth + b) * rays[..., 2]
+    true_height = T[2, 3] + f["gt"] * rays[..., 2]
+    table = area & (f["label"] == 1)
+    resid = float(np.median(np.abs(height[table])))
+    bias = float(np.percentile(height[obj], 90) - np.percentile(true_height[obj], 90))
+    return resid, bias
+
+
+def _task_table(frames: list[dict], depth_fn) -> dict[str, float]:
+    rows = [r for r in (_table_heights(depth_fn(f), f) for f in frames) if r is not None]
+    return {
+        "frames": len(rows),
+        "table_residual_m": round(float(np.median([r[0] for r in rows])), 4),
+        "object_height_bias_m": round(float(np.median([r[1] for r in rows])), 4),
+    }
+
+
 def _region_table(frames: list[dict], depth_fn) -> dict[str, dict[str, float]]:
     acc: dict[tuple[str, str], list[float]] = defaultdict(list)
     for f in frames:
@@ -152,8 +199,18 @@ def _noisy_fn(model: NoiseModel):
     return fn
 
 
-def _loss(table: dict, target: dict) -> float:
-    return sum((table[kind][r] - target[kind][r]) ** 2 for kind in target for r in target[kind])
+def _loss(table: dict, target: dict, task: dict, task_target: dict) -> float:
+    """Squared relative differences of the region errors, plus the two task numbers in
+    units of 1 cm (they are what a policy that reads heights off the table depends on)."""
+    region = sum(
+        ((table[kind][r] - target[kind][r]) / target[kind][r]) ** 2
+        for kind in target
+        for r in target[kind]
+    )
+    return region + sum(
+        ((task[k] - task_target[k]) / 0.01) ** 2
+        for k in ("table_residual_m", "object_height_bias_m")
+    )
 
 
 def main() -> None:
@@ -168,34 +225,47 @@ def main() -> None:
     rng = np.random.default_rng(0)
     subset = [frames[i] for i in sorted(rng.choice(len(frames), args.grid_frames, replace=False))]
     target_subset = _region_table(subset, lambda f: f["pred"])
+    tops = [f for f in frames if f["camera"] == "top"]
+    top_subset = [tops[i] for i in sorted(rng.choice(len(tops), 60, replace=False))]
+    task_target = _task_table(top_subset, lambda f: f["pred"])
     grid = []
     base = NoiseModel(
         top=terms["top"],
         wrist=terms["wrist"],
         thin_px=1,
         edge_blur_px=0.0,
+        local_gain=1.0,
+        local_sigma_px=20.0,
         warp_std=warp_std,
         noise_std=0.0,
         noise_blur_px=2.0,
     )
-    for thin, blur, noise in itertools.product((1, 7, 15, 25), (0.0, 3.0, 8.0), (0.0, 0.02, 0.05)):
-        model = dataclasses.replace(base, thin_px=thin, edge_blur_px=blur, noise_std=noise)
+    # Edge blur is held at 0: a first grid over blur 0, 3 and 8 px never chose a blur.
+    for thin, gain, noise in itertools.product(
+        (1, 15), (1.0, 1.5, 2.0, 2.5, 3.0, 4.0), (0.0, 0.03)
+    ):
+        model = dataclasses.replace(base, thin_px=thin, local_gain=gain, noise_std=noise)
         table = _region_table(subset, _noisy_fn(model))
+        task = _task_table(top_subset, _noisy_fn(model))
         grid.append(
             {
                 "thin_px": thin,
-                "edge_blur_px": blur,
+                "local_gain": gain,
                 "noise_std": noise,
-                "loss": round(_loss(table, target_subset), 5),
+                "loss": round(_loss(table, target_subset, task, task_target), 5),
                 "regions": table,
+                "task": task,
             }
         )
-        print(f"grid thin_px={thin} edge_blur_px={blur} noise_std={noise} loss={grid[-1]['loss']}")
+        print(
+            f"grid thin_px={thin} local_gain={gain} noise_std={noise} "
+            f"loss={grid[-1]['loss']} task={task}"
+        )
     best = min(grid, key=lambda r: r["loss"])
     model = dataclasses.replace(
         base,
         thin_px=best["thin_px"],
-        edge_blur_px=best["edge_blur_px"],
+        local_gain=best["local_gain"],
         noise_std=best["noise_std"],
     )
     result = {
@@ -207,6 +277,11 @@ def main() -> None:
             "sim_noisy": _region_table(frames, _noisy_fn(model)),
             "sim": _region_table(frames, lambda f: f["gt"]),
         },
+        "table_heights_top": {
+            "estimated": _task_table(frames, lambda f: f["pred"]),
+            "sim_noisy": _task_table(frames, _noisy_fn(model)),
+            "sim": _task_table(frames, lambda f: f["gt"]),
+        },
         "grid": grid,
         "per_frame": per_frame,
     }
@@ -214,6 +289,7 @@ def main() -> None:
     args.out.write_text(json.dumps(result, indent=1) + "\n")
     print(f"fit model={json.dumps(result['model'])}")
     print(f"fit regions={json.dumps(result['regions_abs_rel'])}")
+    print(f"fit table_heights={json.dumps(result['table_heights_top'])}")
 
 
 if __name__ == "__main__":
