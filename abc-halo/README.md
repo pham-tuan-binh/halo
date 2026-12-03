@@ -11,9 +11,182 @@ This folder is a uv workspace. The copies of `abc-harness` and `abc-rl` under
 `packages/` are canonical; the older copies at the project root are not.
 Upstream ABC stays outside the repository and is fetched by a script.
 
-Contents: Layout · Quickstart on CPU · Halo mapping · SDK profiles ·
-Estimated depth · Perturbations · Task catalogue · Rungs · Diverse resets · Dataset · Training · Warm start · Evaluation ·
-What is validated · Runtime on the Halo image · Limitations
+Contents: Reproduce · Pipeline · The judged eval and installs nothing ·
+Layout · Quickstart on CPU · Halo mapping · SDK profiles · Estimated depth ·
+Perturbations · Task catalogue · Rungs · Diverse resets · Dataset · Training ·
+Warm start · Evaluation · What is validated · Runtime on the Halo image ·
+Limitations
+
+## Reproduce
+
+Everything runs through one task runner, `abc-halo/run.py` (standard library,
+Python >= 3.11), with one target per stage. Each stage writes its outputs and a
+`run.json` (command lines, resolved config, repository and ABC commits, package
+versions, model, seeds, hardware, times, exit status) under an output root
+outside the repository (`--out`, default `~/abc-runs/<profile>`).
+
+Prerequisites: Linux x86_64, git and [uv](https://docs.astral.sh/uv/) (it
+provides Python 3.12). For the cloud: [SkyPilot](https://docs.skypilot.co/)
+with a cloud account (the task files were run on GCP). Training needs two
+H100 80 GB on one node, Docker and `whitehalo==1.3.0`; `train-h100x2.sky.yaml`
+sets all of it up. No token is needed; models and data are public.
+
+```bash
+git clone <this repository> halo && cd halo && git checkout work
+alias abc='uv run --no-project --python 3.12 python abc-halo/run.py'
+
+abc setup --assets --halo-cpu   # uv workspace, CPU Halo venv, ABC fork + 0.5 GB assets, GL check
+abc smoke                       # the whole chain in miniature on CPU: fake backend, stub model server
+abc all --profile full --to teacher-data            # task rows, reset states, teacher demonstrations
+abc grpo --profile full                             # on 2x H100 (infra/sky/train-h100x2.sky.yaml)
+abc eval --profile full                             # base vs tuned, eval + held-out, 3 item seeds
+abc judged-eval --model Qwen/Qwen3.5-9B --seed 1    # the manifest's one eval command
+```
+
+Expect `<out>/<stage>/run.json` for every stage, `<out>/eval/metrics.json`
+and `<out>/report/report.md` (a stage table and the eval table: episodes,
+invalid episodes, mean reward and success rate with their spread over seeds).
+`abc smoke` prints `stage=<name> status=ok` seven times and exits 0; its scores
+are 0 by construction (the stub ends every episode at once).
+
+The same targets on cloud machines, from the checkout root (outputs stay on the
+VM until fetched with `sky rsync-down`, or set `OUTPUT_URI=gs://...`):
+
+```bash
+sky launch -c abc-cpu   abc-halo/infra/sky/cpu.sky.yaml --infra gcp -y                       # setup + smoke
+sky exec   abc-cpu      abc-halo/infra/sky/cpu.sky.yaml --env TARGET=all --env PROFILE=full --env ARGS="--to teacher-data"
+sky launch -c abc-gpu   abc-halo/infra/sky/gpu.sky.yaml --infra gcp -y                       # smoke-gpu, Qwen3.5-2B, one L4
+sky launch -c abc-train abc-halo/infra/sky/train-h100x2.sky.yaml --use-spot -y --env TARGET=grpo --env PROFILE=full
+```
+
+Measured from a clean clone (`cpu` = GCP n4-highcpu-32 at $1.22/h on demand;
+`L4` = g2-standard-16; `2xH100` = a3-highgpu-2g at $8.40/h spot):
+
+| Step | Machine | Wall time | Cost | Notes |
+| --- | --- | --- | --- | --- |
+| `sky launch` to a ready VM (`host_setup.sh cpu`) | cpu | 4 min | $0.08 | provisioning 2-3 min; `setup` itself 65 s (uv sync 2 s, CPU Halo venv 14 s, ABC + assets 38 s) |
+| `smoke` | cpu | 2 min 20 s | $0.05 | data 0.3 s, reset-states 2 s, teacher-data 35 s, sft 10 s, grpo 15 s, eval 78 s (16 episodes per model) |
+| `data`, `full` | cpu | 142 s for 240 screened rows; about 22 min for the full 2,200 | $0.05; about $0.45 | screening runs one task at a time; at full size one `put_relative` seed that cannot be built stops the script (reported to its owners) |
+| `reset-states`, `full`, seeds 0-5 | cpu | 141 s for 30 scenes, 603 states; about 20 min for seeds 0-49 | $0.05; about $0.40 | with `processes = 8` the script hangs after 32 scenes (a CPython 3.12 process-pool issue, reported to its owner); `bottle_placement` takes 50-140 s per scene |
+| `teacher-data`, `full` | cpu | 25 min | $0.51 | generate 1,200 episodes 14 min, check 2.8 min, rows 8.1 min; 644 episodes kept, 3,193 SFT rows, 4,481 images, 4.3 GB |
+| `judged-eval` inside `halo:hopper-1.3.0`, stub model | cpu | 2 min 12 s | $0.05 | all downloads (wheels 2 s, OSMesa 4 s, ABC + assets about 40 s), 2 screenings, 12 episodes |
+
+## Pipeline
+
+| Target | Runs | Reads | Writes under `<out>/<target>/` | Owner of the script |
+| --- | --- | --- | --- | --- |
+| `setup` | `uv sync --frozen`; with `--halo-cpu` the CPU Halo venv `.venv-halo` (CPU torch, `pipeline/requirements-halo-cpu.txt`, Halo and our packages editable); `pipeline/fetch_abc.py` (source always, assets with `--assets`); a 8x8 MuJoCo render | network | `status.json` (GL backend, renders, ABC root and commit, interpreters, Halo importable) | repro |
+| `data` | `scripts/make_dataset.py` | `[data]`: generator seed, row counts, rung mix, profile mix, screen | `rows/{train,eval,heldout}.jsonl`, dataset card, manifest | lead, signal |
+| `reset-states` | `scripts/make_reset_states.py` | `[reset_states]`: seeds, types, per-type, processes | `states/{states,rows}.jsonl`, `yield.json` | resets |
+| `teacher-data` | `scripts/make_teacher_dataset.py` `generate`, `report`, `check`, `rows` | `[teacher_data]`; rows built through the `[grpo]` config | `teacher/{episodes.jsonl,episodes/,checks.json,sft/}` | teacher |
+| `sft` | config check (`infra/sft/check_sft_config.py`); with `mode = "train"` Halo's `scripts/training/sft.py` | `[sft]`: config, dataset (relative to `<out>`) | `config-*.yaml` (the config with its dataset), `checkpoints/` | teacher |
+| `grpo` | config check (`scripts/check_config.py`); with `mode = "train"` `train_abc_grpo.py`, trainer on GPU 0 with the NCCL settings of the weight sync | `[grpo]`; a server on GPU 1 (`infra/sky/serve_halo.sh`) | `config-*.yaml`, `checkpoints/` | signal, lead |
+| `eval` | per item seed `make_dataset.py --splits eval heldout`, then `eval_abc.py` per model and split; `server = "stub"` starts `pipeline/stub_server.py` | `[eval]`; `ABC_EVAL_BASE_URL` (default `http://localhost:8000/v1`) | `items-g<seed>/`, `results/<model>/g<seed>/<split>/{results.json,trajectories.jsonl}`, `metrics.json` | repro |
+| `report` | `pipeline/report.py` | every `run.json`, `eval/metrics.json` | `report.{md,json}` | repro |
+| `all`, `smoke`, `smoke-gpu` | the stages above in order, stopping at the first failure, then `report` | a profile | as above | repro |
+| `judged-eval` | `pipeline/judged_eval.py` (next section) | model, adapter, seed | `<scratch>/abc-judged/<model>-s<seed>/` | repro |
+
+Profiles (`pipeline/profiles/*.toml`) hold every parameter; `--set
+section.key=value` overrides one for a run (`--set eval.seeds=[0]`) and the
+record keeps the resolved values.
+
+| Profile | What it is |
+| --- | --- |
+| `smoke` | CPU, minutes: tiny row counts, the eval on the fake backend against the stub server, training stages as config parses. reset-states and teacher-data run only when ABC assets are present and are recorded as skipped otherwise |
+| `smoke-gpu` | one small GPU: screened items, the real simulator, Qwen3.5-2B served by stock vLLM, base model only |
+| `full` | the submission's recipe: Qwen/Qwen3.5-9B at a pinned revision, rung rows with an aided/unaided profile mix for training, `minimal_v2_unaided` for every eval and held-out row |
+
+A stage whose recipe is not decided is `mode = "undefined"` and exits 3 with
+`not defined yet: see <config> (owner: ...)`; today that is `sft` (owner:
+teacher). Stages run their scripts through two interpreters: the simulator
+one (`ABC_PY`, default `abc-halo/.venv/bin/python`) and the Halo one
+(`HALO_PY`, default `abc-halo/.venv-halo/bin/python`); inside the Halo image
+both are `python`. `ABC_ROOT` picks the ABC checkout (default
+`~/.cache/abc-halo/abc-<commit>`, or `abc-halo/.abc` when that exists). Halo
+reads `dataset` only from the YAML, so `sft` and `grpo` train from a copy of
+their config whose `dataset` points at the pipeline's rows; the copy is kept
+beside the outputs. `eval` skips a model/seed/split whose `results.json`
+exists, so a rerun resumes. `python abc-halo/scripts/check_repo_limits.py`
+checks the competition's repository limits (no file over 10 MB, the change
+since `base_commit` under 100 MB, no symlink, submodule or nested `.git`
+under `abc-halo/`, no secret-looking string); `tests/test_pipeline.py` runs
+the CPU smoke and checks the records.
+
+### Cloud machines
+
+`infra/sky/` holds one SkyPilot task per machine shape. Each `setup` reaches a
+ready state unattended (`host_setup.sh <shape>`), each `run` calls one
+`run.py` target (`run_target.sh`), each autostops and tears down after 30 idle
+minutes, and everything per run is an `--env`: `TARGET`, `PROFILE`, `ARGS`
+(extra `run.py` flags), `RUN_NAME`, `OUTPUT_URI`, and on GPU shapes `MODEL`,
+`REVISION`, `QUANT`, `LORA` (`name=<hf-repo>`), `TEMPLATE`.
+
+| Task | Shape | Setup | Use |
+| --- | --- | --- | --- |
+| `cpu.sky.yaml` | 32+ vCPU, 64+ GB | GL libraries, uv, `run.py setup --assets --halo-cpu` | data, reset states, teacher demonstrations, smoke |
+| `gpu.sky.yaml` | one L4, A100 or H100 | as cpu, plus NVIDIA's EGL library and stock vLLM 0.34.0 in `~/vllm-env` | `serve_vllm.sh $MODEL`, then rollouts, eval, smoke-gpu |
+| `train-h100x2.sky.yaml` | a3-highgpu-2g, DLVM image with driver R580 | Docker + NVIDIA runtime, `whitehalo==1.3.0`, `whitehalo setup --with-vllm`, container `abc-halo` (`halo_container.sh`: whitehalo shell's flags, our runtime, ABC on scratch) | `serve_halo.sh` (Halo's vLLM on GPU 1), then a target inside the container |
+
+The scratch volume (`scratch.sh`) is `$HALO_SCRATCH`, else the largest
+non-root local volume with more than 20 GB free, else `~/scratch`. A
+SkyPilot workdir sync leaves out tracked symlinks and tracked files that
+`.gitignore` matches, so records made on a synced VM list them as
+`repo.dirty_files` (`.env.example`, `skills/...`); nothing the stages use.
+
+## The judged eval and installs nothing
+
+```bash
+python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --seed 1                       # base model
+python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --adapter <hf-repo> --seed 1   # trained adapter
+```
+
+From the checkout root on a GPU host with Docker and Halo's images
+(`whitehalo setup --with-vllm`). The command serves the model with Halo's
+vLLM image (`docker-compose.vllm.yml`, `qwen3.5-native.jinja`, the adapter as
+a LoRA module), runs the episodes in a throwaway `halo:hopper-1.3.0`
+container and stops the server. Inside a Halo container it runs the episodes
+against `--base-url` instead. Items: the fixed eval set (generator seed 0,
+eval split) and fresh eval and held-out items from generator seed `--seed`,
+`--rows` of each (default 24), screened, in the unaided deployment profile,
+under the GRPO run's rollout contract (`configs/grpo-abc-9b-rungs-v2.yaml`).
+It writes `<scratch>/abc-judged/<model>-s<seed>/judged.json` and `run.json`
+and prints one line, `result metric=success_rate value=... mean_reward=...
+episodes=... invalid=...`. It exits 2 when more than 5 % of episodes were lost
+to infrastructure. It needs no token and uploads nothing.
+
+The rule is that the rerun installs nothing. `halo:hopper-1.3.0` (Python
+3.12.3) has numpy, scipy, pillow, absl-py and tyro, but not mujoco,
+gymnasium, pyopengl, glfw, etils, cloudpickle or farama-notifications. It has
+no GL library at all (no libEGL, libGL or libOSMesa), runs with
+`NVIDIA_DRIVER_CAPABILITIES=compute,utility,video` and has empty apt lists. So
+the command downloads what it needs onto scratch and puts it on a search path
+for its own processes. Nothing goes into the image:
+
+| Need | Download | Size, time | Used through |
+| --- | --- | --- | --- |
+| Python packages (`--deps download`) | `pip download --no-deps --only-binary=:all:` of 7 wheels pinned to `uv.lock`, unpacked (MuJoCo's extensions cannot load from a zip) | 11.4 MB, 43 MB unpacked, 2-3 s | `PYTHONPATH` |
+| a renderer (`--gl-libs download`) | 4 Ubuntu 24.04 packages pinned in `pipeline/gl_debs.json` (libosmesa6, libllvm20, libdrm2, libdrm-common), SHA-512 checked, `dpkg -x` | 33 MB, 153 MB unpacked, 4-9 s | `LD_LIBRARY_PATH`; OSMesa renders 480x640 on the CPU |
+| ABC and its assets | `pipeline/fetch_abc.py`: GitHub tarball of the pinned fork, ABC's own sha256-checked asset tarballs | 0.5 GB, about 40 s | `ABC_ROOT` |
+| our packages | none: `packages/*/src` of the checkout | | `PYTHONPATH` |
+
+Measured in the image on a CPU host against the stub server: every download
+above, two screenings, three `eval_abc.py` runs, 12 episodes, 0 invalid,
+exit 0. On a GPU host the command first tries glvnd's EGL loader
+(`egl_glvnd` in `gl_debs.json`) beside the NVIDIA driver's EGL library, which
+the runtime mounts only with the `graphics` capability (the host half passes
+it) and only when the host driver ships it.
+
+What does not work without a download: importing MuJoCo, and any rendering,
+so neither image observations nor `robot.look`. Committing the dependencies
+instead is ruled out by the repository limits: the change since
+`base_commit` is already 78 MB of the 100 MB, MuJoCo is 23 MB unpacked and
+OSMesa 153 MB. `--deps present --gl-libs present` refuses to download and
+fails with the reason. Whether scratch downloads count as installing, and
+whether the command may start Halo's vLLM image itself, are open questions
+to the organisers. If downloads are refused, the fallback is a documented
+`pip install --target <scratch>` plus the four packages above, or a
+container started with the `graphics` capability on a host whose driver
+ships EGL.
 
 ## Layout
 
@@ -24,6 +197,8 @@ What is validated · Runtime on the Halo image · Limitations
 | `packages/abc-halo-env/` | `abc_halo`: the Halo environment (`environment.py`), prompts, GL backend selection |
 | `train_abc_grpo.py` | registers `abc_code`, runs Halo's `scripts/training/grpo/environmental.py` |
 | `eval_abc.py` | registers `abc_code`, runs Halo's `scripts/environments/inference/eval_env.py` |
+| `run.py`, `pipeline/` | the task runner, stage profiles, run records, report, judged eval, ABC fetch, stub model server |
+| `infra/sky/` | SkyPilot tasks per machine shape and the host, container and server scripts they call |
 | `configs/` | `grpo-abc-text-smoke.yaml`, `grpo-abc-text.yaml` |
 | `scripts/` | `fetch_abc.sh`, `install_runtime.sh`, `make_dataset.py`, `eval_abc.sh`, `check_config.py`, `bridge_wait.py` |
 | `tests/` | Halo-interface, eval and dataset tests |
@@ -672,19 +847,9 @@ episode invalid. No pip wheel provides a software GL renderer for this
 platform. EGL through the NVIDIA driver needs the container to run with
 `NVIDIA_DRIVER_CAPABILITIES` including `graphics` (not verified on the image).
 
-The judges' rerun installs nothing. What would remain without an install:
-
-- The Python dependencies fit the repository limits: the cp312 manylinux
-  wheels are mujoco 7.3 MB (22.9 MB unpacked, largest file 5.5 MB), pyopengl
-  3.2 MB, gymnasium 0.5 MB and five small pure-Python packages. MuJoCo has
-  compiled extensions, so it would have to be committed unpacked (zip import
-  cannot load them) and put on `PYTHONPATH` by the eval wrapper. Not done.
-- ABC itself and its assets (0.5 GB download) are public downloads; whether
-  a download at eval time counts as installing is a question for the
-  organisers.
-- GL is unsolved: without EGL or OSMesa in the image, every cell that calls
-  `robot.look` fails, so a judged text-mode eval would mostly measure
-  infrastructure failures.
+The judges' rerun installs nothing: what the judged eval downloads instead,
+and what does not work without it, is in "The judged eval and installs
+nothing" above.
 
 ## Limitations
 
