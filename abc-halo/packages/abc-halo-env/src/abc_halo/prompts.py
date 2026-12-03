@@ -82,13 +82,13 @@ Each turn you write ONE Python cell. It runs in a persistent interpreter private
 
 # How to work well
 1. Find the target in the top image and write its image coordinates (x, y), each 0-1000, in your plan.
-2. Measure how the image maps to the workspace: in one cell, move a gripper (the arm on the target's side) by known steps along x and y near the target and 10-15 cm above the table, with show(robot.look("top"), ...) after each step; then read where its grasp point (between its coloured fingertips) appears in each image.
-3. Compute the step that puts the grasp point on the target and make it in one move. Look again and correct. Do the final alignment a few cm above the object, then change only the height.
+2. Use the left arm for a target in the left half of the top image (x < 500) and the right arm otherwise. Bring that gripper near the target, about 10 cm above the table, and measure s (image units per metre) with one known 5 cm move along x, reading the gripper with marker_position.
+3. Each turn, read the target by eye in the latest image, get the grasp point with marker_position, compute the step from their offset and s, and make it in one move. Do the final alignment a few cm above the object, then change only the height.
 4. Watch the motion feedback: a WARNING that an arm is away from its commanded pose means it hit something; move it up and around.
 5. Check the result in the image before you call done("<one-line summary>"). Do not stop early while turns remain.
 
 # Response format
-Write a brief plan: the image coordinates you read this turn (target, gripper grasp point), what you conclude, and what this cell does. Then write exactly one fenced code block:
+Write a brief plan: the target's image coordinates you read this turn, what you conclude, and what this cell does. Then write exactly one fenced code block:
 ```python
 # your cell
 ```
