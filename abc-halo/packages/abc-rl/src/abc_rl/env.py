@@ -152,7 +152,7 @@ def abc_backend_factory(
     """Real ABC-Sim backend for ``task`` and ``seed``."""
     from abc_rl.backend import AbcBackend  # lazy: mujoco and abc_sim are heavy imports
 
-    return AbcBackend(
+    backend = AbcBackend(
         task=task.abc_task,
         seed=seed,
         image_size=tuple(config.image_size),
@@ -160,6 +160,15 @@ def abc_backend_factory(
         physics_budget=limits.max_physics_steps,
         randomization=resolve_randomization(task, options) or None,
     )
+    if getattr(task, "rung", None) is not None:
+        from abc_rl.rung_scene import install_rung  # lazy: only rung tasks need it
+
+        try:
+            install_rung(backend, task, seed)
+        except Exception:
+            backend.close()
+            raise
+    return backend
 
 
 def default_session_factory(

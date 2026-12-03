@@ -127,7 +127,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         self.image_history_turns = int(image_history_turns)
         # Older frames are dropped from the view, so a turn's prompt is no prefix of the next one's.
         self.rewrites_history_in_view = observation == "image"
-        self._episodes: dict[str, _Episode] = {}
+        self._abc_episodes: dict[str, _Episode] = {}
 
     # ------------------------------------------------------------------ lifecycle
     def verify_backend(self) -> None:
@@ -177,7 +177,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             executor.shutdown(wait=False)
             raise
         key = uuid.uuid4().hex
-        self._episodes[key] = episode
+        self._abc_episodes[key] = episode
         sdk = obs.sdk_description
         system = prompts.system_prompt(
             sdk,
@@ -191,7 +191,11 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         scene = info["scene_config"]
         extra = {
             _EPISODE_KEY: key,
-            EPISODE_SLICES_KEY: {"task": episode.task.name},
+            EPISODE_SLICES_KEY: {
+                "task": episode.task.name,
+                "family": episode.task.family or episode.task.name,
+                "rung": episode.task.rung or "full",
+            },
             "abc": {
                 "task": episode.task.name,
                 "abc_task": episode.task.abc_task,
@@ -326,7 +330,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
     def _grade_episode(
         self, trajectory: Trajectory, context: dict[str, Any] | None = None
     ) -> EpisodeGrade:
-        episode = self._episodes.get(trajectory.info.get(_EPISODE_KEY, ""))
+        episode = self._abc_episodes.get(trajectory.info.get(_EPISODE_KEY, ""))
         if episode is None:
             return self._invalid_grade(trajectory, "episode state missing on this actor")
         if episode.final is None and episode.invalid_reason is None:
@@ -396,13 +400,13 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
     def _release_episode(self, episode_id: int) -> None:
         trajectory = self._trajectories.get(episode_id)
         key = trajectory.info.get(_EPISODE_KEY) if trajectory is not None else None
-        episode = self._episodes.pop(key, None) if key else None
+        episode = self._abc_episodes.pop(key, None) if key else None
         if episode is not None:
             self._shutdown(episode)
 
     def close(self) -> None:
-        for key in list(self._episodes):
-            self._shutdown(self._episodes.pop(key))
+        for key in list(self._abc_episodes):
+            self._shutdown(self._abc_episodes.pop(key))
         super().close()
 
     @staticmethod
@@ -443,7 +447,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         return parts
 
     def _episode_of(self, trajectory: Trajectory) -> _Episode:
-        episode = self._episodes.get(trajectory.info.get(_EPISODE_KEY, ""))
+        episode = self._abc_episodes.get(trajectory.info.get(_EPISODE_KEY, ""))
         if episode is None:
             raise RuntimeError("abc episode state missing on this actor")
         return episode

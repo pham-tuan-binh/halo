@@ -112,6 +112,7 @@ def test_eval_scores_each_row_through_a_served_model(
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, cwd=_ABC_HALO.parent)
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert out.exists()
+    assert '"error": "' not in out.read_text()  # an episode that raised is scored 0 with its error
     assert len(_ChatStub.requests) == 2  # one turn per row: the reply calls done()
     messages = _ChatStub.requests[0]["messages"]
     assert messages[0]["role"] == "system" and "uncalibrated" in messages[0]["content"]

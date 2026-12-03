@@ -88,7 +88,11 @@ def test_reset_from_a_dataset_row_opens_with_system_and_task_turns(isolated_regi
     assert "pixel_to_world" not in system["content"]
     assert user["role"] == "user" and user["content"].startswith("# Task\nBimanual handover")
     assert "Turns remaining: 12" in user["content"]
-    assert step.trajectory.info[EPISODE_SLICES_KEY] == {"task": "handover"}
+    assert step.trajectory.info[EPISODE_SLICES_KEY] == {
+        "task": "handover",
+        "family": "handover",
+        "rung": "full",
+    }
     env.cleanup([eid])
 
 
@@ -96,14 +100,14 @@ def test_reset_without_task_and_seed_names_the_context_fields(isolated_registry)
     env = _env()
     with pytest.raises(ValueError, match="context_fields"):
         env.reset(["x"], [{"task": "handover"}])
-    assert not env._episodes
+    assert not env._abc_episodes
 
 
 def test_reset_failure_releases_the_episode(isolated_registry):
     env = _env()
     with pytest.raises(ValueError, match="Expected task in"):
         _reset(env, _row(task="juggle"))
-    assert not env._episodes
+    assert not env._abc_episodes
 
 
 def test_a_python_block_runs_as_one_cell_and_returns_feedback(isolated_registry):
@@ -143,7 +147,7 @@ def test_cut_and_empty_turns_are_nudged_not_executed(isolated_registry):
     assert "cut off" in step.observation[-1]["content"]
     step = _step(env, eid, "   ")
     assert "empty" in step.observation[-1]["content"]
-    assert env._episodes[step.trajectory.info["abc_episode"]].cell_statuses["ok"] == 0
+    assert env._abc_episodes[step.trajectory.info["abc_episode"]].cell_statuses["ok"] == 0
     env.cleanup([eid])
 
 
@@ -166,7 +170,7 @@ def test_scripted_fake_handover_grades_one(isolated_registry):
 
     env = _env()
     eid, _ = _reset(env, _row(seed=4))
-    episode = env._episodes[env._trajectories[eid].info["abc_episode"]]
+    episode = env._abc_episodes[env._trajectories[eid].info["abc_episode"]]
     step = None
     for cell in fake_handover_cells(episode.env.scene_config):
         step = _step(env, eid, _reply(cell))
@@ -194,18 +198,18 @@ def test_simulator_crash_marks_the_episode_invalid_not_zero(isolated_registry, m
     assert "MuJoCo exploded" in trajectory.info[EPISODE_INVALID_REASON_KEY]
     assert env.rollout_metrics(trajectory)["episode/invalid"] == 1.0
     env.cleanup([eid])
-    assert not env._episodes
+    assert not env._abc_episodes
 
 
 def test_cleanup_closes_the_simulator_and_sandbox(isolated_registry):
     env = _env(sandbox="subprocess")
     eid, _ = _reset(env)
-    episode = env._episodes[env._trajectories[eid].info["abc_episode"]]
+    episode = env._abc_episodes[env._trajectories[eid].info["abc_episode"]]
     session = episode.env._session
     assert session is not None and not session._closed
     env.cleanup([eid])
     assert session._closed and episode.env.backend is None
-    assert not env._episodes and episode.executor._shutdown
+    assert not env._abc_episodes and episode.executor._shutdown
 
 
 def test_turn_budget_settles_and_grades_the_episode(isolated_registry):
@@ -222,7 +226,7 @@ def test_turn_budget_settles_and_grades_the_episode(isolated_registry):
 def test_each_episode_is_sliced_by_task(isolated_registry, task):
     env = _env()
     eid, step = _reset(env, _row(task=task))
-    assert step.trajectory.info[EPISODE_SLICES_KEY] == {"task": task}
+    assert step.trajectory.info[EPISODE_SLICES_KEY]["task"] == task
     env.cleanup([eid])
 
 
