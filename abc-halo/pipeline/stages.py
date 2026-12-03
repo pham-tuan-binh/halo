@@ -369,6 +369,30 @@ def stage_teacher_data(ctx: Context) -> None:
     ctx.run(rows, log_name="teacher-rows", env=env)
 
 
+def _with_dataset(ctx: Context, config: Path, dataset: Path) -> Path:
+    """A copy of ``config`` whose ``dataset`` list is ``[dataset]``.
+
+    Halo reads ``dataset`` only from the YAML (a list field takes no CLI override), and the
+    pipeline's rows live outside the repository, so the stage trains from a rewritten copy
+    kept beside its outputs. Comments and every other key stay as they are.
+    """
+    lines = config.read_text().splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.startswith("dataset:"))
+    except StopIteration as exc:
+        raise StageFailed(f"{config} has no top-level dataset: key to replace") from exc
+    end = start + 1
+    while end < len(lines) and lines[end].lstrip().startswith("- "):
+        end += 1
+    lines[start:end] = ["dataset:", f"- {dataset}"]
+    ctx.out.mkdir(parents=True, exist_ok=True)
+    copy = ctx.out / f"config-{config.name}"
+    copy.write_text("\n".join(lines) + "\n")
+    assert ctx.record is not None
+    ctx.record.note(f"config {config.relative_to(REPO_ROOT)} with dataset -> {dataset}")
+    return copy
+
+
 def _training_stage(ctx: Context, check_script: str, train: Callable[[Path], None]) -> None:
     s = ctx.section
     mode = s.get("mode", "undefined")
@@ -379,6 +403,8 @@ def _training_stage(ctx: Context, check_script: str, train: Callable[[Path], Non
             f" (owner: {s.get('owner', 'unassigned')}); profile section [{ctx.stage.replace('-', '_')}]"
         )
     assert config is not None
+    if s.get("dataset"):
+        config = _with_dataset(ctx, config, ctx.out_root / s["dataset"])
     ctx.run([halo_python(), str(ABC_HALO / check_script), str(config)], log_name="config-check")
     if mode == "train":
         train(config)

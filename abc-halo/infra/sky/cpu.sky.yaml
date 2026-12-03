@@ -1,0 +1,35 @@
+# CPU box: data generation, reset states, teacher demonstrations and the CPU smoke. From the checkout root:
+#
+#   sky launch -c abc-cpu abc-halo/infra/sky/cpu.sky.yaml --infra gcp -y                          # setup + smoke
+#   sky launch -c abc-cpu abc-halo/infra/sky/cpu.sky.yaml --infra gcp -y \
+#       --env TARGET=all --env PROFILE=full --env ARGS="--to teacher-data"                        # real data stages
+#   sky rsync-down abc-cpu '~/abc-runs/' ./abc-runs/                                              # outputs
+#
+# setup reaches a ready state unattended (abc-halo/infra/sky/host_setup.sh cpu); run calls one run.py target.
+# Autostop tears the VM down after 30 idle minutes: fetch outputs first, or set OUTPUT_URI.
+name: abc-cpu
+
+resources:
+  cpus: 32+
+  memory: 64+
+  disk_size: 100
+  autostop:
+    idle_minutes: 30
+    down: true
+
+workdir: .
+
+envs:
+  TARGET: smoke        # a run.py target: smoke, all, data, reset-states, teacher-data, eval, report
+  PROFILE: ""          # pipeline/profiles/<name>.toml; empty = the target's default
+  ARGS: ""             # extra run.py flags, e.g. "--to teacher-data" or "--set data.train_rows=500"
+  RUN_NAME: ""         # output directory name under ~/abc-runs (default: PROFILE or TARGET)
+  OUTPUT_URI: ""       # optional gs:// or s3:// prefix to copy the outputs to
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh cpu
+
+run: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/run_target.sh

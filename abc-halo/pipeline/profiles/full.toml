@@ -30,11 +30,13 @@ causal_sample = 40
 mode = "undefined"
 owner = "teacher"
 config = "configs/sft-teacher-qwen3.5-9b.yaml"
+dataset = "teacher-data/teacher/sft/train.jsonl"   # relative to the output root
 
 [grpo]
 mode = "undefined"
 owner = "signal and lead"
 config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+dataset = "data/rows/train.jsonl"
 
 [eval]
 server = "url"

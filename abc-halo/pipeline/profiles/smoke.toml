@@ -31,10 +31,12 @@ causal_sample = 1
 [sft]
 mode = "check"            # parse the config with Halo's parser; training needs a GPU
 config = "configs/sft-teacher-qwen3.5-9b.yaml"
+dataset = "teacher-data/teacher/sft/train.jsonl"   # relative to the output root
 
 [grpo]
 mode = "check"
 config = "configs/grpo-abc-image-smoke.yaml"
+dataset = "data/rows/train.jsonl"
 
 [eval]
 server = "stub"           # pipeline/stub_server.py

@@ -1,0 +1,50 @@
+# Two H100 80 GB on one node for Halo training: the trainer on GPU 0 in the Halo image (container abc-halo),
+# Halo's vLLM image on GPU 1 (weight sync needs distinct devices). From the checkout root:
+#
+#   sky launch -c abc-train abc-halo/infra/sky/train-h100x2.sky.yaml -y --use-spot \
+#       --env TARGET=grpo --env PROFILE=full
+#   sky launch -c abc-train abc-halo/infra/sky/train-h100x2.sky.yaml -y --use-spot \
+#       --env TARGET=grpo --env PROFILE=full --env ARGS="--set grpo.mode=train --set grpo.config=configs/grpo-abc-image-smoke.yaml" \
+#       --env MODEL=Qwen/Qwen3.5-2B --env TEMPLATE=qwen3.5-native.jinja                              # 2-step plumbing run
+#
+# setup: Docker + NVIDIA runtime, whitehalo 1.3.0, `whitehalo setup --with-vllm` (hopper + vllm images, ~81 GB,
+# ~12 min), container abc-halo with our runtime (host_setup.sh halo). The DLVM image ships driver R580
+# (whitehalo doctor's floor). NCCL variables for the weight sync are set by run.py's grpo stage.
+# Outputs on the scratch volume (~/scratch/abc-runs unless a larger local volume exists).
+name: abc-train
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-2g
+  accelerators: H100:2
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 400
+  disk_tier: high
+  autostop:
+    idle_minutes: 30
+    down: true
+
+workdir: .
+
+envs:
+  TARGET: grpo
+  PROFILE: full
+  ARGS: ""
+  RUN_NAME: ""
+  OUTPUT_URI: ""
+  MODEL: Qwen/Qwen3.5-9B
+  REVISION: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+  TEMPLATE: qwen3.5-native.jinja   # image observations; qwen3.5-reasoning-effort.jinja for text-only runs
+  IMAGES: "6"
+  SERVE: "1"                       # 0 for targets that need no server (sft, data)
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  # SkyPilot re-syncs the workdir before run; restart the container only if it is gone.
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  if [ "$SERVE" = "1" ]; then bash abc-halo/infra/sky/serve_halo.sh "$MODEL"; fi
+  SHAPE=halo bash abc-halo/infra/sky/run_target.sh

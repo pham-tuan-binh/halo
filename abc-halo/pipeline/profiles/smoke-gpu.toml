@@ -28,10 +28,12 @@ causal_sample = 2
 [sft]
 mode = "check"
 config = "configs/sft-teacher-qwen3.5-9b.yaml"
+dataset = "teacher-data/teacher/sft/train.jsonl"   # relative to the output root
 
 [grpo]
 mode = "check"
 config = "configs/grpo-abc-image-smoke.yaml"
+dataset = "data/rows/train.jsonl"
 
 [eval]
 server = "url"            # ABC_EVAL_BASE_URL, default http://localhost:8000/v1
