@@ -15,7 +15,7 @@ dependencies = ["abc-harness", "numpy", "mujoco~=3.8.0", "gymnasium>=1.1", "pill
 openai = ["openai"]
 video = ["imageio[ffmpeg]"]
 # Estimated depth (abc_rl.depth), imported lazily; the Halo image's versions.
-depth = ["torch>=2.11,<2.12", "transformers>=5.24.1,<5.25"]
+depth = ["torch>=2.11,<2.12", "torchvision>=0.26,<0.27", "transformers>=5.24.1,<5.25"]
 dev = ["pytest"]
 
 [project.scripts]

@@ -72,11 +72,11 @@ class DepthEstimator(Protocol):
 class HfDepthEstimator:
     """A transformers depth model on CPU or one GPU, run in this process.
 
-    Needs ``torch`` and ``transformers`` (the Halo image has both; the CPU uv
-    environment installs them with the ``depth`` extra). The output is resized back
-    to the input size with bilinear interpolation. Inference runs under
-    ``torch.inference_mode`` in float32 with deterministic algorithms, so one image
-    gives the same map on the same device and thread count.
+    Needs ``torch``, ``torchvision`` and ``transformers`` (the Halo image has all
+    three; the CPU uv environment installs them with the ``depth`` extra). The output
+    is resized back to the input size with bilinear interpolation. Inference is float32
+    under ``torch.inference_mode``; the same image gives a bit-identical map on repeat
+    calls with the same device and thread count.
     """
 
     def __init__(
@@ -96,10 +96,13 @@ class HfDepthEstimator:
         if threads is not None:
             torch.set_num_threads(int(threads))
         t0 = time.perf_counter()
+        # Pinned: the PIL backend resizes differently (up to 0.018 in normalised pixel
+        # values), and the accuracy study ran on torchvision, which the Halo image ships.
         self._processor = AutoImageProcessor.from_pretrained(
             spec.repo,
             revision=spec.revision,
             size={"height": input_short_side_px, "width": input_short_side_px},
+            backend="torchvision",
         )
         self._model = AutoModelForDepthEstimation.from_pretrained(
             spec.repo, revision=spec.revision, dtype=torch.float32
@@ -137,6 +140,7 @@ class HfDepthEstimator:
             "revision": self.spec.revision,
             "kind": self.spec.kind,
             "device": self.device,
+            "processor": type(self._processor).__name__,
             "input_short_side_px": self.input_short_side_px,
         }
 
