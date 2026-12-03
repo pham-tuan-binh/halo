@@ -27,6 +27,18 @@ A tagged row needs the turn's sampled ids; without them, or on the single-row pa
 - **Lost completion ids** on any untagged turn drop the whole trajectory to one re-tokenized row, warned once with the remedy. Under an environment whose view rewrites earlier turns (`rewrites_history_in_view`) no one render matches what the engine saw, so the episode is invalidated instead.
 - **Lost prompt ids** alone re-render that prompt through the serving template, silently. A prefix the template rejects invalidates the episode (on an untrainable turn, only that row).
 - **A span boundary** the single-row path cannot pin **invalidates the episode** rather than training a guessed span.
+- **An episode showing images** never falls back: lost completion ids invalidate it, and lost prompt ids or a whole-trajectory render fail the step ([Image observations](#image-observations)).
+
+### Image observations
+
+`train_on_image_observations: true` trains on observations that carry OpenAI `image_url` parts (base64 PNG or JPEG data URIs), for a Qwen3-VL or dense Qwen3.5 checkpoint. Validated on CPU only: a tiny Qwen3-VL scored and trained through the real row, stack and scoring paths; no GPU run has trained on images yet.
+
+- **Rollout.** The engine reads the parts as they are. Each assistant turn records the ids (SHA-256) of the images its request carried, in prompt order, and the Ray actor stores each image's bytes once per finished trajectory (`Trajectory.images`), so no base64 crosses Ray. The eval runner keeps the data URIs.
+- **Rows.** Each turn's row is the engine's prompt ids, which hold the expanded image placeholders, and its sampled ids. The trainer rebuilds that turn's images with the checkpoint processor's image processor and counts the placeholders: a count the processor does not make fails the step (the engine resized differently, or returned unexpanded ids). Send images already at a multiple of the patch grid (32 px for both families, so 640x480 is exact).
+- **History.** The environment's `max_prompt_images` keeps the last images of the view and marks the earlier ones in text ([Common knobs](environments/README.md#common-knobs)). The row takes exactly the images its request carried, so the cap holds alike for the engine and the trainer.
+- **Scoring.** The round's rows carry `pixel_values`, `image_grid_thw`, `num_images` and `mm_token_type_ids` through the no-grad pass, the length-ordered deal and TRL's buffer shuffle, and score on the full-logits path ([Image consensus](performance.md#host-work-per-step)). A micro-batch showing no image forwards without the image keys.
+- **Refusals.** At config time beside `train_on_sampled_tokens: false`, `packed_microbatch_tokens`, `routing_replay`, `score_centering_top_k`, `loss_forward_importance_weights` and `isr_engine_reference`; at construction on any other family or a run without the processor. Off, an episode showing an image fails the step rather than training its placeholders as text.
+- **Cost.** Every turn row re-encodes every image its prompt shows, so a step's vision work grows with turns times images kept; keep `max_prompt_images` small.
 
 The single-row path locates every assistant span inside one full-conversation render, because chat templates are not prefix-monotone (harmony rewrites an archived turn's terminator and drops its reasoning; Qwen3 drops reasoning once a later user message arrives). A boundary is a prefix render verified to be an exact prefix, or the block's own length, measured by re-rendering with the message duplicated. The trained span starts where the engine's generation prompt stops agreeing with the render. No boundary carries across turns, since BPE merges a role header with each turn's first token differently.
 

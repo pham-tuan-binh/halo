@@ -73,6 +73,7 @@ Every environment accepts these `environment_kwargs`, beside the top-level `max_
 | `reasoning_effort` | `None` (code contests `medium`) | `low` / `medium` / `high` / `random` CoT steer ([Effort levels](../reasoning.md#effort-levels)) |
 | `carry_reasoning` | `false` | Sends the last assistant turn's reasoning back to the engine; vLLM only ([Carried reasoning](../episodes.md#carried-reasoning)) |
 | `max_length_cutoff_recoveries` | `null` | Unproductive turns (engine-cut, or no visible content and no tool call) one episode may retry; an integer `>= 0`, `null` = all within `max_turns` ([Unproductive turns](../episodes.md#unproductive-turns)) |
+| `max_prompt_images` | `null` | The view keeps only the last that many image parts of the conversation, each earlier one replaced by a text marker; an integer `>= 1`, `null` = every image. Set, the view rewrites earlier turns (`rewrites_history_in_view`) ([Image observations](../objective.md#image-observations)) |
 | `requires_answer` | `false`; `true` for code contests, `exam_qa`, `qa_search`, the ReAct presets and [`swe`](tasks/swe.md#reward) (unless judge-only) | The reward grades against the dataset's `answer` column, so a dataset without one is refused at trainer construction; code contests refuse `false` |
 
 Reward and penalty knobs are magnitudes (≥ 0); a negative value raises. A bare `environment_kwargs:` header reads as null and raises: comment it out, or list its keys.

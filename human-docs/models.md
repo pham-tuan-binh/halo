@@ -67,7 +67,10 @@ Image data works for SFT, DPO, KTO, SMPO and both distillation trainers. PaliGem
 takes it through SFT and distillation only, and Nemotron-H refuses it on DPO and
 KTO. Reward modeling takes images only on checkpoints with a multimodal
 sequence-classification head, such as Gemma 4 and Qwen3.5/3.6. Classification, the
-GRPO trainers and embedding are text-only.
+GRPO trainers and embedding are text-only, except that environmental GRPO can train on
+images an environment shows, for Qwen3-VL and dense Qwen3.5
+([Image observations](../agent-docs/training-methods/async-grpo/objective.md#image-observations));
+that path is tested on CPU only so far.
 
 ## Adding a family
 

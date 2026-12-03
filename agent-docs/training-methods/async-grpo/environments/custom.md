@@ -90,12 +90,13 @@ Pass the registry as `NativeToolUseEnvironment(tool_registry=registry, ...)`.
 
 ## Trainable trajectory shape
 
-The trainer builds one row per assistant turn from the engine's sampled ids ([Training rows](../objective.md#training-rows)). Five rules keep that possible:
+The trainer builds one row per assistant turn from the engine's sampled ids ([Training rows](../objective.md#training-rows)). Six rules keep that possible:
 
 - Let `step()` append the assistant turn. Only it carries the sampled ids, logprobs and reasoning. One hand-appended assistant message sends the whole trajectory to a re-tokenization fallback that trains text the policy never emitted.
 - Give every advertised tool call a result message. Set `max_tool_calls_per_turn` when the environment executes fewer calls than the model may request.
 - Return tool output as a message: `Message.tool(content, tool_call_id, name)`, or an `Observation: …` user turn for a text protocol. The loss mask comes from spans, not roles.
 - Keep `tool_calls` renderable. A trajectory the chat template cannot render, or whose turn spans cannot be located, is dropped as a masked row.
+- Show an image as an `image_url` part with a base64 data URI in a user turn, under `train_on_image_observations` ([Image observations](../objective.md#image-observations)); the trainer fetches no remote URL. Cap the images a prompt keeps with `max_prompt_images` rather than a view of your own.
 - Rewrite earlier turns only in `observation_view`, and say so. The engine's prompt and the trainer's per-turn render both read it; one that rewrites earlier turns sets `rewrites_history_in_view = True` with it ([Single-row fallback](../objective.md#single-row-fallback)).
 
 To log per-episode diagnostics, override `rollout_metrics(trajectory) -> dict[str, float]` and merge `super().rollout_metrics(trajectory)`; keys log under their full paths (`outcome/*`, `episode/*`). A string stamped under a slice name in `trajectory.info["slices"]` (`{"language": "cpp"}`) splits the `episode/*` keys as `<slice>/<value>/*` ([Logged metrics](../monitoring.md#logged-metrics)).
