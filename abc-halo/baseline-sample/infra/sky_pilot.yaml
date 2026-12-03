@@ -1,8 +1,8 @@
-# One GPU VM for rollout-only experiments (experiments/README.md): vLLM serves a candidate model on the L4,
+# One GPU VM for rollout-only experiments (baseline-sample/README.md): vLLM serves a candidate model on the L4,
 # ABC-Sim episodes run on the CPUs through Halo's eval loop (CPU torch, no Halo GPU stack).
 #
-#   cd halo-private && sky launch -c abc-pilot abc-halo/experiments/sky_pilot.yaml -i 30 --down -y
-#   ssh abc-pilot 'cd ~/sky_workdir/abc-halo && bash experiments/serve.sh Qwen/Qwen3.5-4B'
+#   cd halo-private && sky launch -c abc-pilot abc-halo/baseline-sample/infra/sky_pilot.yaml -i 30 --down -y
+#   ssh abc-pilot 'cd ~/sky_workdir/abc-halo && bash baseline-sample/infra/serve.sh Qwen/Qwen3.5-4B'
 #   sky down abc-pilot -y
 #
 # The run section is a keepalive: SkyPilot's autostop counts jobs, not ssh work. It exits once ~/pilot_alive
@@ -35,12 +35,12 @@ setup: |
   uv sync --frozen
   # Model server.
   uv venv --python 3.12 --seed ~/vllm-env || true
-  uv pip install --python ~/vllm-env/bin/python -U vllm --torch-backend=auto
+  uv pip install --python ~/vllm-env/bin/python "vllm==0.34.0" --torch-backend=auto
   uv pip install --python ~/vllm-env/bin/python -U "huggingface_hub[hf_xet]"
   # Halo's eval loop on CPU torch (as abc-halo/.venv-halo on the dev host).
   uv venv --python 3.12 ~/halo-env || true
   uv pip install --python ~/halo-env/bin/python "torch==2.11.*" --index-url https://download.pytorch.org/whl/cpu
-  uv pip install --python ~/halo-env/bin/python -r experiments/requirements-halo-cpu.txt
+  uv pip install --python ~/halo-env/bin/python --no-deps -r baseline-sample/infra/requirements-halo-cpu.txt
   uv pip install --python ~/halo-env/bin/python --no-deps -e .. -e packages/abc-harness -e packages/abc-rl -e packages/abc-halo-env
   ABC_ROOT=~/abc PYTHON=~/halo-env/bin/python bash scripts/fetch_abc.sh
   touch ~/pilot_alive

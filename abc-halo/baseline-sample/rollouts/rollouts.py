@@ -12,7 +12,7 @@ per-episode simulator wall and thread-CPU seconds, per-process RSS and CPU, and 
 server's token counters before and after. Episodes are spread over ``--processes`` spawn
 processes (as Halo spreads them over Ray actors), ``--concurrency`` at a time in each.
 
-    ~/halo-env/bin/python abc-halo/experiments/rollouts.py --rows q1/rows.jsonl --samples 8 \\
+    ~/halo-env/bin/python abc-halo/baseline-sample/rollouts/rollouts.py --rows q1/rows.jsonl --samples 8 \\
         --model Qwen/Qwen3.5-4B --base-url http://localhost:8000/v1 --out runs/q1-4b \\
         --processes 4 --concurrency 8
 
@@ -39,7 +39,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-_HALO_ROOT = Path(__file__).resolve().parents[2]
+_HALO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_CONFIG = _HALO_ROOT / "abc-halo/configs/grpo-abc-text.yaml"
 _ALIVE = Path.home() / "pilot_alive"
 _TRIM_CHARS = 6000
@@ -81,33 +81,13 @@ def _install_probes() -> None:
                     "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
                     "finish_reason": completion.choices[0].finish_reason,
                     "latency_s": round(time.perf_counter() - start, 3),
+                    "provider": (getattr(completion, "model_extra", None) or {}).get("provider"),
+                    "cost_usd": (getattr(usage, "model_extra", None) or {}).get("cost"),
                 }
             )
         return completion
 
     eval_runner.chat_completion = recorded_completion
-
-    # AbcCodeEnvironment stores its episode table as ``self._episodes``, which shadows
-    # EnvironmentBase._episodes(ids) that settle_async calls: every finished episode raised
-    # "'dict' object is not callable". A callable dict keeps both meanings (Board note, pilot).
-    from halo.environments.environment_base import EnvironmentBase  # noqa: PLC0415
-
-    class _EpisodeTable(dict):
-        def __init__(self, owner: Any) -> None:
-            super().__init__()
-            self._owner = owner
-
-        def __call__(self, episode_ids: list[int]) -> Any:
-            return EnvironmentBase._episodes(self._owner, episode_ids)
-
-    original_init = envmod.AbcCodeEnvironment.__init__
-
-    def init(self: Any, *args: Any, **kwargs: Any) -> None:
-        original_init(self, *args, **kwargs)
-        if type(self.__dict__.get("_episodes")) is dict:  # still shadowing: wrap it
-            self._episodes = _EpisodeTable(self)
-
-    envmod.AbcCodeEnvironment.__init__ = init
 
     original_open = envmod.AbcCodeEnvironment._open_episode
 
@@ -149,7 +129,7 @@ def _install_probes() -> None:
     original_grade = envmod.AbcCodeEnvironment._grade_episode
 
     def grade(self: Any, trajectory: Any, context: Any = None) -> Any:
-        episode = self._episodes.get(trajectory.info.get("abc_episode", ""))
+        episode = self._abc_episodes.get(trajectory.info.get("abc_episode", ""))
         result = original_grade(self, trajectory, context)
         if episode is not None:
             trajectory.info["pilot_sim"] = {
@@ -229,7 +209,8 @@ async def _run_items(
     extra_body = eval_runner.resolve_eval_extra_body(env, rollout)
     from openai import AsyncOpenAI  # noqa: PLC0415
 
-    client = AsyncOpenAI(base_url=args.base_url, api_key="EMPTY", timeout=600, max_retries=2)
+    api_key = os.environ.get(args.api_key_env, "EMPTY") if args.api_key_env else "EMPTY"
+    client = AsyncOpenAI(base_url=args.base_url, api_key=api_key, timeout=600, max_retries=2)
     semaphore = asyncio.Semaphore(args.concurrency)
     episodes = open(out / f"episodes.{worker}.jsonl", "w")
     trajectories = open(out / f"trajectories.{worker}.jsonl", "w")
@@ -398,6 +379,14 @@ def main() -> None:
     p.add_argument("--groups-per-task", type=int, default=None)
     p.add_argument("--training-config", type=Path, default=_DEFAULT_CONFIG)
     p.add_argument(
+        "--contract-model",
+        default=None,
+        help="Hub id for the contract's tokenizer when --model is an API alias.",
+    )
+    p.add_argument(
+        "--api-key-env", default=None, help="Environment variable holding the endpoint's API key."
+    )
+    p.add_argument(
         "--env-kwargs", default="{}", help="JSON laid over the config's environment_kwargs."
     )
     p.add_argument("--processes", type=int, default=4)
@@ -430,7 +419,7 @@ def main() -> None:
     if not kept:
         raise SystemExit(f"No rows left in {args.rows} for tasks={args.tasks!r}")
     args.out.mkdir(parents=True, exist_ok=True)
-    args.contract = _contract_for(args.model, args.training_config, args.out)
+    args.contract = _contract_for(args.contract_model or args.model, args.training_config, args.out)
     # Samples of a group interleave over processes, as a group's episodes spread over Ray actors.
     items = [
         {"row": row, "sample": s, "keep": row["_rank"] < args.keep_trajectories and s < 4}

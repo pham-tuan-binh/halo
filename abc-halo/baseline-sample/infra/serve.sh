@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Serve one candidate model with stock vLLM on the abc-pilot VM (1x L4 24 GB), port 8000, and wait until it answers.
 #
-#   bash experiments/serve.sh Qwen/Qwen3.5-4B          # bf16
-#   bash experiments/serve.sh Qwen/Qwen3.5-9B fp8      # 9B bf16 (19.3 GB) leaves no KV room on 24 GB
+#   bash baseline-sample/infra/serve.sh Qwen/Qwen3.5-4B          # bf16
+#   bash baseline-sample/infra/serve.sh Qwen/Qwen3.5-9B fp8      # 9B bf16 (19.3 GB) leaves no KV room on 24 GB
 #
 # The Hub chat template renders our text conversations byte-identically to the training template
 # (jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja, checked on Qwen3.5-2B/4B/9B with thinking off) and,

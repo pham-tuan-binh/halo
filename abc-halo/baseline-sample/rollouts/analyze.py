@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Summarise rollout runs: per condition and task, the numbers GRPO and the recipe questions need.
 
-    python experiments/analyze.py runs/q1-4b runs/q1-2b --by model task --json q1/summary.json
+    python baseline-sample/rollouts/analyze.py runs/q1-4b runs/q1-2b --by model task --json q1/summary.json
 
 A condition is the tuple of ``--by`` fields (default: model, observation, sdk_profile,
 perturbation, task). Per condition:
