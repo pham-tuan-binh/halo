@@ -555,6 +555,10 @@ def main():
         callbacks=callbacks,
         async_config=async_config,
         environment_config=env_config,
+        # The processor the engine encodes the observations' images with, which rebuilds them per turn row.
+        image_processor=(
+            getattr(export_processor, "image_processor", None) if async_config.train_on_image_observations else None
+        ),
         save_completions=args.save_completions,
         **distributed_trainer_kwargs(args, parallelism_config, dataset_presharded=dataset_presharded),
     )

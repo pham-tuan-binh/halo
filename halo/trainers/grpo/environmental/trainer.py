@@ -46,6 +46,7 @@ from halo.trainers.grpo.environmental.row_order import LengthOrderedRowsMixin
 from halo.trainers.grpo.environmental.step_batch import BatchBuildFence, StepBatchMixin
 from halo.trainers.grpo.environmental.tool_call_watch import ToolCallParserWatch, build_tool_call_watch
 from halo.trainers.grpo.environmental.trajectory_tokenize import TrajectoryTokenizeMixin
+from halo.trainers.grpo.environmental.turn_images import TurnImageScoringMixin, resolve_image_row_family
 from halo.trainers.grpo.grpo_rules import (
     reject_conflicting_maxrl,
     reject_inert_std_floor,
@@ -97,14 +98,16 @@ class DistributedAsyncEnvironmentalGRPOTrainer(
     PhaseTimedMixin,
     ProtectedTokenEntropyMixin,
     ChunkedGRPOLogprobsMixin,
+    TurnImageScoringMixin,
     RowSpanStashMixin,
     DecoupledCompletionsLogMixin,
     DistributedTrainerMixin,
     GRPOTrainer,
 ):
-    """Its environment is given as ``environment_config`` or ``environment_cls`` + ``environment_kwargs``."""
+    """Its environment is given as ``environment_config`` or ``environment_cls`` + ``environment_kwargs``, and under
+    ``train_on_image_observations`` the checkpoint's ``image_processor``."""
 
-    # The batches are built text-only: the build assembles a fixed set of text tensors.
+    # Text-only unless ``train_on_image_observations`` sets it per instance: only then does a batch carry images.
     _SCORED_BATCHES_CARRY_IMAGES = False
 
     PP_REFUSAL = (
@@ -120,6 +123,7 @@ class DistributedAsyncEnvironmentalGRPOTrainer(
 
     def __init__(self, *args, **kwargs):
         self.async_config = kwargs.pop("async_config", None) or AsyncRolloutConfig()
+        image_processor = kwargs.pop("image_processor", None)
         self._use_chunked_grpo_logprobs = self.async_config.use_chunked_grpo_logprobs
         self._log_phase_times = self.async_config.log_phase_times
         _, kwargs = self._begin_on_policy_init(args, kwargs)
@@ -141,6 +145,9 @@ class DistributedAsyncEnvironmentalGRPOTrainer(
         # TRL exposes no self.{pad,eos}_token_id, and a VLM processing_class nests the real tokenizer;
         # TRL's __init__ has already set a missing pad token to eos on it.
         self._tokenizer = resolve_tokenizer(self.processing_class)
+        if self.async_config.train_on_image_observations:
+            self._image_rows = resolve_image_row_family(self.model, image_processor)
+            self._SCORED_BATCHES_CARRY_IMAGES = True
         self.pad_token_id = self._tokenizer.pad_token_id
         self.eos_token_id = self._tokenizer.eos_token_id
         self._batch_errors = BatchBuildFence()

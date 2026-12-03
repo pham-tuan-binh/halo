@@ -21,6 +21,7 @@ from halo.runtime.ranks import is_global_main_process
 from halo.trainers.grpo.environmental.rollout_metrics import group_solve_counts
 from halo.trainers.grpo.environmental.rollout_routing import RolloutRouting, RowsReplay
 from halo.trainers.grpo.environmental.trajectory_tokenize import TurnRow, single_trajectory_row
+from halo.trainers.grpo.environmental.turn_images import select_image_rows, stack_turn_images
 from halo.trainers.grpo.logprob_scoring import dense_row_spans
 from halo.trainers.grpo.objective.advantages import (
     degenerate_group_mask,
@@ -98,6 +99,8 @@ class StepRows:
     logits_to_keep: int
     topk_ids: torch.Tensor | None = None
     topk_logps: torch.Tensor | None = None
+    # The rows' images as TRL's loss forward reads them (``stack_turn_images``); ``None`` when no row shows one.
+    images: dict | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -144,6 +147,7 @@ def _row_on_device(row: TurnRow, device: torch.device) -> TurnRow:
         completion_ids=row.completion_ids.to(device),
         loss_mask=row.loss_mask.to(device=device, dtype=torch.bool),
         sampling_logps=None if row.sampling_logps is None else row.sampling_logps.to(device),
+        images=None if row.images is None else row.images.to(device),
     )
 
 
@@ -261,6 +265,8 @@ class StepBatchMixin:
             # Row-first, so TRL's shuffle and slice and the packed slot view move them with the completion positions.
             result[TOPK_IDS_KEY], result[TOPK_LOGPS_KEY] = step.topk_ids, step.topk_logps
             result[IS_SAMPLING_LOGPS_KEY] = step.sampling_logps
+        if step.images is not None:
+            result.update(step.images)
         if scores.captured_routing is not None:
             rollout_routing = self._rollout_routing = scores.captured_routing
         if rollout_routing is not None:
@@ -348,6 +354,12 @@ class StepBatchMixin:
         topk_ids = topk_logps = None
         if k is not None:
             topk_ids, topk_logps = _stack_candidates(rows, completion_ids.size(1), k, device)
+        prompt_completion_ids = torch.cat([prompt_ids, completion_ids], dim=1)
+        images = None
+        if any(row.images is not None for row in rows):
+            images = stack_turn_images(
+                [row.images for row in rows], prompt_completion_ids, self._image_rows.image_token_id
+            )
         return StepRows(
             prompt_ids=prompt_ids,
             completion_ids=completion_ids,
@@ -357,11 +369,12 @@ class StepBatchMixin:
             sampling_logps=sampling_logps,
             has_sampling=has_sampling,
             negative_only=torch.tensor([row.negative_only for row in rows], device=device, dtype=torch.bool),
-            prompt_completion_ids=torch.cat([prompt_ids, completion_ids], dim=1),
+            prompt_completion_ids=prompt_completion_ids,
             attention_mask=torch.cat([prompt_mask, completion_mask], dim=1),
             logits_to_keep=completion_ids.size(1),
             topk_ids=topk_ids,
             topk_logps=topk_logps,
+            images=images,
         )
 
     def _score_step(
@@ -382,6 +395,8 @@ class StepBatchMixin:
             if plan is None
             else torch.tensor(plan.order, dtype=torch.long, device=step.attention_mask.device)
         )
+        # Only a round showing images passes them, so a text round's scoring calls are unchanged.
+        images = {} if step.images is None else {"images": step.images}
         with self._phase_timers.span(Phase.NO_GRAD):
             recompute_logps, captured_routing = self._recompute_logps_and_routing(
                 step.prompt_completion_ids,
@@ -391,6 +406,7 @@ class StepBatchMixin:
                 mode,
                 order,
                 plan,
+                **images,
             )
         ratio, logps_diff, corrected_mask, traj_row_ids = self._apply_is_correction(
             recompute_logps, step, rows, engine_logps, fused=fused
@@ -400,7 +416,7 @@ class StepBatchMixin:
             ratio, forced_zero = self._zero_forced_closes(ratio, step)
         with self._phase_timers.span(Phase.NO_GRAD_REF):
             ref_logps = self._compute_ref_logps(
-                step.prompt_completion_ids, step.attention_mask, step.logits_to_keep, order, plan
+                step.prompt_completion_ids, step.attention_mask, step.logits_to_keep, order, plan, **images
             )
         kl_clamped = None
         if ref_logps is not None and recompute_logps is not None:
@@ -430,6 +446,7 @@ class StepBatchMixin:
         mode: str,
         order: torch.Tensor | None = None,
         plan: MicrobatchPlan | None = None,
+        images: dict | None = None,
     ) -> tuple[torch.Tensor | None, RolloutRouting | None]:
         """The log-probs in batch order and, under R2, the ragged routing the pass captured. Under R3 each scoring call
         replays the engine's routing of its own rows. The gate is config- and mode-derived, so the forward and its EP
@@ -466,7 +483,9 @@ class StepBatchMixin:
                     if self._routing_injector is not None and mode == "train" and not self._rollout_routing_replay
                     else None
                 )
-                recompute_logps = self._scored_rows(self.model, ids, mask, logits_to_keep, order, plan, replay)
+                recompute_logps = self._scored_rows(
+                    self.model, ids, mask, logits_to_keep, order, plan, replay, images=images
+                )
             if captured:
                 captured_routing = captured[0]
         return recompute_logps, captured_routing
@@ -478,13 +497,16 @@ class StepBatchMixin:
         logits_to_keep: int,
         order: torch.Tensor | None = None,
         plan: MicrobatchPlan | None = None,
+        images: dict | None = None,
     ) -> torch.Tensor | None:
         if self.beta == 0.0:
             return None
         if order is not None:
             prompt_completion_ids, attention_mask = prompt_completion_ids[order], attention_mask[order]
         with self._reference_policy() as model:
-            return self._scored_rows(model, prompt_completion_ids, attention_mask, logits_to_keep, order, plan)
+            return self._scored_rows(
+                model, prompt_completion_ids, attention_mask, logits_to_keep, order, plan, images=images
+            )
 
     def _scored_rows(
         self,
@@ -495,13 +517,22 @@ class StepBatchMixin:
         order: torch.Tensor | None,
         plan: MicrobatchPlan | None = None,
         replay: RowsReplay | None = None,
+        images: dict | None = None,
     ) -> torch.Tensor:
         """``model``'s per-token log-probs of rows already taken in ``order``, put back in batch order. Under a ``plan``
         one scoring call per bin runs, an empty bin an inert row, and the rows no bin holds score 0. Under a ``replay``
-        the calls are one micro-batch of rows each, so the padded routing a call arms is never wider than that."""
+        the calls are one micro-batch of rows each, so the padded routing a call arms is never wider than that.
+        ``images`` (batch order) go to the one whole-batch call, the only one that carries them."""
+        if images is not None and (plan is not None or replay is not None):
+            raise RuntimeError(
+                "image rows reached a packed or replayed scoring pass, which forwards no pixel inputs; "
+                "train_on_image_observations refuses packed_microbatch_tokens and routing_replay"
+            )
         if plan is None and replay is None:
+            if images is not None:
+                images = select_image_rows(images, range(input_ids.size(0)) if order is None else order.tolist())
             logps, _, _ = self._get_per_token_logps_and_entropies(
-                model, input_ids, attention_mask, logits_to_keep, compute_entropy=False
+                model, input_ids, attention_mask, logits_to_keep, compute_entropy=False, **(images or {})
             )
             return logps if order is None else logps[torch.argsort(order)]
         bin_context = None if replay is None else functools.partial(self._replaying_forwards, replay)

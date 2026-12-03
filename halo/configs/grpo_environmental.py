@@ -341,6 +341,17 @@ class AsyncRolloutConfig(
             "requires this field. See agent-docs/training-methods/async-grpo/objective.md#training-rows."
         },
     )
+    train_on_image_observations: bool = field(
+        default=False,
+        metadata={
+            "help": "Train on the image parts (OpenAI image_url data URIs) of the environment's observations: each "
+            "per-turn row takes the images its request carried, rebuilt into the model processor's pixel inputs, "
+            "and is scored on the full-logits path. Needs train_on_sampled_tokens and a supported vision family "
+            "(Qwen3-VL, Qwen3.5); refused beside packed_microbatch_tokens, routing_replay, score_centering_top_k, "
+            "loss_forward_importance_weights and isr_engine_reference. Off, an episode carrying an image raises. "
+            "See agent-docs/training-methods/async-grpo/objective.md#image-observations."
+        },
+    )
     routing_replay: Literal["none", "recompute", "rollout"] = field(
         default="none",
         metadata={
@@ -611,12 +622,52 @@ class AsyncRolloutConfig(
                 "weight is ever quantized and the server would hold a different policy than the trainer. Set one of "
                 "them back to its default."
             )
+        if self.train_on_image_observations:
+            self._reject_image_row_blockers(owner)
         # SGLang drops the field silently. The level still steers through the template; this only caps.
         if self.rollout_backend == SGLANG_BACKEND and self.rollout_max_thinking_tokens is not None:
             raise ValueError(
                 "rollout_max_thinking_tokens is not supported with rollout_backend='sglang': the "
                 "thinking_token_budget request field is vLLM-only and SGLang would silently ignore it, "
                 "leaving reasoning uncapped. Steer with the environment's reasoning_effort instead."
+            )
+
+    def _reject_image_row_blockers(self, owner: str) -> None:
+        """The paths that score or rebuild a row without its images, each of which would train it image-blind."""
+        blockers = [
+            name
+            for name, on in (
+                (
+                    "train_on_sampled_tokens: false (a re-rendered row expands no image placeholder)",
+                    not self.train_on_sampled_tokens,
+                ),
+                (
+                    "packed_microbatch_tokens (a packed bin carries no pixel inputs)",
+                    self.packed_microbatch_tokens is not None,
+                ),
+                (
+                    f"routing_replay: {self.routing_replay} (its per-micro-batch scoring carries no pixel inputs)",
+                    self.routing_replay != "none",
+                ),
+                (
+                    "score_centering_top_k (the chunked scorer it needs takes no pixel inputs)",
+                    self.score_centering_top_k is not None,
+                ),
+                (
+                    "loss_forward_importance_weights (unverified beside pixel inputs)",
+                    self.loss_forward_importance_weights,
+                ),
+                (
+                    "isr_engine_reference (the engine re-score sends token ids without the images)",
+                    self.isr_engine_reference,
+                ),
+            )
+            if on
+        ]
+        if blockers:
+            raise ValueError(
+                f"{owner}: train_on_image_observations: true is refused beside {'; '.join(blockers)}. Unset them, "
+                "or set train_on_image_observations: false for a text environment."
             )
 
     def _validate_rollout_servers(self, owner: str) -> None:
