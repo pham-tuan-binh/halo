@@ -1,0 +1,29 @@
+# One CPU-only box for ABC-Sim benchmarks (docs/abc_perf.md). No GPU: rendering uses Mesa llvmpipe via EGL.
+#
+#   sky launch -c abc-cpu benchmarks/sky_cpu.yaml -i 30 --down -y   # from abc-halo/
+#   ssh abc-cpu 'cd ~/sky_workdir && ABC_ROOT=~/abc .venv/bin/python benchmarks/bench_sim.py --help'
+#   sky exec abc-cpu --detach-run 'sleep 14400'   # autostop counts sky jobs only, not ssh work
+#   sky down abc-cpu -y
+name: abc-cpu
+
+resources:
+  infra: gcp
+  cpus: 32
+  memory: 128
+  disk_size: 100
+  use_spot: false
+
+workdir: .
+
+setup: |
+  set -euxo pipefail
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libegl1 libgl1 libgles2 libegl-mesa0 libgl1-mesa-dri libosmesa6 git time > /dev/null
+  if ! command -v uv >/dev/null; then curl -LsSf https://astral.sh/uv/install.sh | sh; fi
+  export PATH="$HOME/.local/bin:$PATH"
+  uv sync --frozen
+  # prepare.py needs only tyro and the standard library; keep torch out.
+  uv venv --python 3.12 ~/prep-env
+  uv pip install --python ~/prep-env/bin/python tyro huggingface_hub mujoco numpy
+  ABC_ROOT=~/abc PYTHON=~/prep-env/bin/python bash scripts/fetch_abc.sh
+  du -sh ~/abc/abc_sim/models/assets
