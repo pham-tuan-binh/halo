@@ -10,6 +10,7 @@ import numpy as np
 
 from .. import contract as C
 from ..errors import BackendError
+from ..orientation import AUTO_ORIENTATIONS, auto_orientation_order
 from ..profiles import SdkProfile, get_profile
 
 _MAX_WAYPOINTS = 1000
@@ -36,7 +37,14 @@ def _finite(seq: Any, n: int, what: str) -> tuple:
     return vals
 
 
-def _parse_waypoints(raw: Any) -> list[C.Waypoint]:
+def _parse_waypoints(
+    raw: Any, *, auto_orientation: bool = False
+) -> tuple[list[C.Waypoint], list[tuple[int, str]]]:
+    """Waypoints and the ``(index, arm)`` targets given without an orientation.
+
+    A target without ``quat`` is refused unless ``auto_orientation``; it then carries a
+    placeholder orientation until ``BackendServer`` picks one.
+    """
     if not isinstance(raw, list) or not raw:
         raise Refusal("value_error", "Expected waypoints as a non-empty list")
     if len(raw) > _MAX_WAYPOINTS:
@@ -44,6 +52,7 @@ def _parse_waypoints(raw: Any) -> list[C.Waypoint]:
             "value_error", f"Expected at most {_MAX_WAYPOINTS} waypoints per motion, got {len(raw)}"
         )
     out = []
+    auto: list[tuple[int, str]] = []
     for i, w in enumerate(raw):
         if not isinstance(w, dict):
             raise Refusal("value_error", f"Expected waypoint {i} as a dict, got {type(w).__name__}")
@@ -61,6 +70,9 @@ def _parse_waypoints(raw: Any) -> list[C.Waypoint]:
                 if not isinstance(p, dict):
                     raise Refusal("value_error", f"Expected waypoint {i} {arm} pose as a dict")
                 pos = _finite(p.get("position"), 3, f"waypoint {i} {arm} position")
+                if p.get("quat") is None and auto_orientation:
+                    auto.append((i, arm))
+                    p = {**p, "quat": AUTO_ORIENTATIONS[0][1]}
                 q = np.asarray(_finite(p.get("quat"), 4, f"waypoint {i} {arm} quat"))
                 nq = float(np.linalg.norm(q))
                 if nq < 1e-9:
@@ -82,7 +94,11 @@ def _parse_waypoints(raw: Any) -> list[C.Waypoint]:
             if d <= 0:
                 raise Refusal("value_error", f"Expected waypoint {i} duration > 0 s, got {d!r}")
         out.append(C.Waypoint(arms["left"], arms["right"], d))
-    return out
+    return out, auto
+
+
+def _fmt_xyz(p: Any) -> str:
+    return "(" + ", ".join(f"{float(v):+.3f}" for v in p) + ")"
 
 
 class BackendServer:
@@ -102,6 +118,11 @@ class BackendServer:
     ):
         self.backend = backend
         self.profile: SdkProfile = get_profile(profile)
+        if self.profile.auto_orientation and not callable(getattr(backend, "check", None)):
+            raise ValueError(
+                f"Expected a backend with check(waypoints) for profile {self.profile.name!r}, "
+                f"got {type(backend).__name__}"
+            )
         if (self.profile.depth == "provider") != (depth_provider is not None):
             raise ValueError(
                 f"Expected a depth provider exactly when the profile's depth is 'provider'; "
@@ -230,8 +251,17 @@ class BackendServer:
                 "cam_to_workspace": np.asarray(f.cam_to_workspace, dtype=float),
             }
         if op == "execute":
-            wps = _parse_waypoints(args.get("waypoints"))
-            return self._execute(wps)
+            wps, auto = _parse_waypoints(
+                args.get("waypoints"), auto_orientation=self.profile.auto_orientation
+            )
+            self._check_can_move()
+            resolved = self._resolve_orientations(wps, auto)
+            if isinstance(resolved, C.MotionResult):
+                self.motions.append(resolved)
+                return resolved.to_dict()
+            return self._execute(resolved)
+        if op == "check":
+            return self._reachable(args)
         if op == "home":
             self._check_can_move()
             return self._execute([self._backend(self.backend.home_waypoint)])
@@ -242,6 +272,98 @@ class BackendServer:
             self.done_message = str(msg)[:2000]
             return None
         raise Refusal("value_error", f"unknown operation {op!r}")
+
+    def _reachable(self, args: dict) -> dict:
+        """``robot.reachable``: whether one arm can be planned to a position (and orientation)."""
+        arm = args.get("arm")
+        if arm not in C.ARMS:
+            raise Refusal("value_error", f"Expected arm in {list(C.ARMS)}, got {arm!r}")
+        pose = {"position": args.get("position"), "quat": args.get("quat")}
+        wps, auto = _parse_waypoints(
+            [{arm: {"pose": pose}}], auto_orientation=self.profile.auto_orientation
+        )
+        resolved = self._resolve_orientations(wps, auto)
+        if isinstance(resolved, C.MotionResult):
+            return {"reachable": False, "message": resolved.message}
+        r = self._backend(self.backend.check, resolved)
+        return {"reachable": r.status == "ok", "message": r.message}
+
+    def _resolve_orientations(
+        self, wps: list[C.Waypoint], auto: list[tuple[int, str]]
+    ) -> list[C.Waypoint] | C.MotionResult:
+        """Give each position-only target the first orientation the backend can plan.
+
+        Each candidate is checked as a single target from the current commanded pose, so
+        the check is IK feasibility, not the whole plan. With none feasible, nothing moves
+        and the result says whether the position or only the orientation is out of reach.
+        """
+        if not auto:
+            return wps
+        wps = list(wps)
+        for i, arm in auto:
+            target: C.ArmTarget = getattr(wps[i], arm)
+            position = target.pose.position
+            current = self._previous_quat(wps, i, arm)
+            last: C.MotionResult | None = None
+            chosen = None
+            for _, quat in auto_orientation_order(current):
+                probe = C.Waypoint(**{arm: C.ArmTarget(C.Pose(position, quat), None)})
+                last = self._backend(self.backend.check, [probe])
+                if last.status == "ok":
+                    chosen = quat
+                    break
+            if chosen is None:
+                return self._unreachable_everywhere(i, arm, position, last)
+            new = C.ArmTarget(C.Pose(position, chosen), target.gripper)
+            wps[i] = C.Waypoint(
+                **{**{a: getattr(wps[i], a) for a in C.ARMS}, arm: new},
+                duration_s=wps[i].duration_s,
+            )
+        return wps
+
+    def _previous_quat(self, wps: list[C.Waypoint], i: int, arm: str) -> tuple | None:
+        for w in reversed(wps[:i]):
+            t = getattr(w, arm)
+            if t is not None and t.pose is not None:
+                return t.pose.quat
+        return self._backend(self.backend.get_state).arm(arm).pose.quat
+
+    def _unreachable_everywhere(
+        self, i: int, arm: str, position: tuple, last: C.MotionResult | None
+    ) -> C.MotionResult:
+        failure = dict((last.failure if last is not None else None) or {})
+        near = failure.get("nearest_reachable_position")
+        if failure.get("reason") == "out_of_reach" and near is not None:
+            gap_cm = float(np.linalg.norm(np.subtract(near, position))) * 100
+            why = (
+                f"position {_fmt_xyz(position)} is out of reach; the closest reachable point "
+                f"in that direction is {_fmt_xyz(near)}, {gap_cm:.1f} cm away."
+            )
+            reason = "out_of_reach"
+        elif failure.get("reason") == "below_table":
+            why = f"position {_fmt_xyz(position)} is below the table surface (z must be >= 0)."
+            reason = "below_table"
+        else:
+            why = (
+                f"no gripper orientation reaches position {_fmt_xyz(position)} (tried pointing "
+                "straight down and tilted forward up to horizontal). Try a lower or closer "
+                "position, or the other arm."
+            )
+            reason = "no_orientation"
+        return C.MotionResult(
+            status="unreachable",
+            message=f"Nothing was executed. Waypoint {i}, {arm} arm: {why}",
+            physics_steps=0,
+            duration_s=0.0,
+            waypoints_completed=0,
+            state=self._backend(self.backend.get_state),
+            failure={
+                "waypoint": i,
+                "arm": arm,
+                "reason": reason,
+                "target_position": list(position),
+            },
+        )
 
     def _check_can_move(self) -> None:
         if self.done:

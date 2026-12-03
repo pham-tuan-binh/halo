@@ -18,7 +18,12 @@ class SdkProfile:
     parent serves; ``calibrated_cameras`` whether ``look`` returns intrinsics and the
     camera pose; ``depth`` where a depth image comes from. The parent enforces
     ``ops`` and the camera payload, so a narrower profile hides the data, not only
-    the names.
+    the names. ``auto_orientation``: a motion target given only as a position gets
+    an orientation chosen by the parent (``abc_harness.orientation``).
+    ``finger_markers``: the backend paints each gripper's fingers a distinct colour
+    (a physical marker; it changes appearance only). ``motion_warnings``: cell feedback
+    repeats a motion's warnings (arm blocked, object between the fingers) even when
+    the motion succeeded.
     """
 
     name: str
@@ -26,6 +31,9 @@ class SdkProfile:
     ops: frozenset[str]
     calibrated_cameras: bool
     depth: DepthAccess
+    auto_orientation: bool = False
+    finger_markers: bool = False
+    motion_warnings: bool = False
 
 
 _POSE_HELPERS = (
@@ -77,6 +85,21 @@ PROFILES: dict[str, SdkProfile] = {
         ops=frozenset({"state", "look", "execute", "home", "done"}),
         calibrated_cameras=False,
         depth="provider",
+    ),
+    # ``minimal`` with the interface the base model can use (signal study,
+    # ``baseline-sample/signal/``): position-only moves choose a feasible orientation,
+    # ``robot.reachable`` plans without moving, the fingers carry colour markers, the
+    # description states the robot's reach and the method, and motion warnings reach
+    # the feedback. Cameras stay uncalibrated. Frozen at version 2 by ``tests/data/sdk_description_minimal_v2.txt``.
+    "minimal_v2": SdkProfile(
+        name="minimal_v2",
+        names=("robot", "show", "done", *_POSE_HELPERS, *_ERRORS, "np", "math"),
+        ops=frozenset({"state", "look", "execute", "check", "home", "done"}),
+        calibrated_cameras=False,
+        depth="none",
+        auto_orientation=True,
+        finger_markers=True,
+        motion_warnings=True,
     ),
 }
 

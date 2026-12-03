@@ -149,10 +149,8 @@ class KinematicFakeBackend:
             ArmTarget(Pose(HOME["left"]), 1.0), ArmTarget(Pose(HOME["right"]), 1.0), None
         )
 
-    def execute(self, waypoints: Sequence[Waypoint]) -> MotionResult:
-        if self.closed:
-            raise RuntimeError("Backend is closed")
-        # validate all first: nothing executes on unreachable
+    def _unreachable(self, waypoints: Sequence[Waypoint]) -> MotionResult | None:
+        """The ``unreachable`` result for the first target outside ``BOUNDS``, else None."""
         for wi, wp in enumerate(waypoints):
             for a in ("left", "right"):
                 tgt = getattr(wp, a)
@@ -170,6 +168,23 @@ class KinematicFakeBackend:
                                 self.get_state(),
                                 failure={"waypoint": wi, "arm": a},
                             )
+        return None
+
+    def check(self, waypoints: Sequence[Waypoint]) -> MotionResult:
+        """Validate ``waypoints`` as ``execute`` would, without moving."""
+        if self.closed:
+            raise RuntimeError("Backend is closed")
+        return self._unreachable(waypoints) or MotionResult(
+            "ok", "Reachable.", 0, 0.0, 0, self.get_state()
+        )
+
+    def execute(self, waypoints: Sequence[Waypoint]) -> MotionResult:
+        if self.closed:
+            raise RuntimeError("Backend is closed")
+        # validate all first: nothing executes on unreachable
+        unreachable = self._unreachable(waypoints)
+        if unreachable is not None:
+            return unreachable
         steps0, t0, done = self.physics_steps, self.time_s, 0
         for wp in waypoints:
             start = {a: self.tcp[a].copy() for a in ("left", "right")}

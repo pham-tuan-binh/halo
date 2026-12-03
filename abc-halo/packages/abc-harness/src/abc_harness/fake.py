@@ -150,19 +150,8 @@ class FakeBackend:
             return float(-p[2])
         return max(0.0, float(np.linalg.norm(p - np.asarray(self.bases_m[arm]))) - _REACH_M)
 
-    def execute(self, waypoints: Sequence[C.Waypoint]) -> C.MotionResult:
-        self.execute_calls += 1
-        if self._finished:
-            return self._result("episode_over", "Episode is over; nothing was executed.", 0, 0.0, 0)
-        if self.physics_steps >= self.physics_budget:
-            return self._result(
-                "budget_exhausted",
-                "Physics budget already exhausted; nothing was executed.",
-                0,
-                0.0,
-                0,
-            )
-        # All waypoints are validated before anything moves, as the contract requires.
+    def _unreachable(self, waypoints: Sequence[C.Waypoint]) -> C.MotionResult | None:
+        """The ``unreachable`` result for the first target outside reach, else None."""
         for i, wp in enumerate(waypoints):
             for arm in C.ARMS:
                 t = getattr(wp, arm)
@@ -182,6 +171,28 @@ class FakeBackend:
                         "target_position_m": list(t.pose.position),
                     }
                     return self._result("unreachable", msg, 0, 0.0, 0, failure)
+        return None
+
+    def check(self, waypoints: Sequence[C.Waypoint]) -> C.MotionResult:
+        """Validate ``waypoints`` as ``execute`` would, without moving."""
+        return self._unreachable(waypoints) or self._result("ok", "Reachable.", 0, 0.0, 0)
+
+    def execute(self, waypoints: Sequence[C.Waypoint]) -> C.MotionResult:
+        self.execute_calls += 1
+        if self._finished:
+            return self._result("episode_over", "Episode is over; nothing was executed.", 0, 0.0, 0)
+        if self.physics_steps >= self.physics_budget:
+            return self._result(
+                "budget_exhausted",
+                "Physics budget already exhausted; nothing was executed.",
+                0,
+                0.0,
+                0,
+            )
+        # All waypoints are validated before anything moves, as the contract requires.
+        unreachable = self._unreachable(waypoints)
+        if unreachable is not None:
+            return unreachable
         total_steps = 0
         total_s = 0.0
         for i, wp in enumerate(waypoints):

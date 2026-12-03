@@ -39,6 +39,7 @@ __all__ = [
     "Robot",
     "MinimalRobot",
     "DepthRobot",
+    "MinimalRobotV2",
     "top_down",
     "rpy",
     "quat_from_axes",
@@ -375,6 +376,40 @@ class DepthRobot(MinimalRobot):
         return "<robot: state(), look(camera, depth), move(...), move_waypoints([...]), gripper(...), wait(s), home()>"
 
 
+class MinimalRobotV2(MinimalRobot):
+    """`robot` of the ``minimal_v2`` profile: a position-only target lets the robot pick the
+    orientation, and `reachable` plans without moving."""
+
+    __slots__ = ()
+
+    def _resolve_target(
+        self, value: Any, arm: str, prev_quat: dict, state_cache: list
+    ) -> dict | None:
+        if value is None or isinstance(value, C.Pose):
+            return super()._resolve_target(value, arm, prev_quat, state_cache)
+        if isinstance(value, dict) and "position" in value:
+            quat = value.get("quat")
+            position = _as_xyz(value["position"], f"{arm} target")
+        else:
+            quat, position = None, _as_xyz(value, f"{arm} target")
+        if quat is not None:
+            return super()._resolve_target(value, arm, prev_quat, state_cache)
+        # The parent picks the orientation; a later position-only waypoint picks its own.
+        prev_quat.pop(arm, None)
+        return {"position": list(position), "quat": None}
+
+    def reachable(self, arm: str, position: Any, quat: Any = None) -> bool:
+        """Whether `arm` can move to `position` (with `quat`, or any orientation it would
+        choose itself); plans only, no time passes and nothing moves."""
+        xyz = _as_xyz(position, f"{arm} position")
+        q = None if quat is None else [float(v) for v in Pose(xyz, tuple(quat)).quat]
+        out = self._call("check", arm=str(arm), position=list(xyz), quat=q)
+        return bool(out["reachable"])
+
+    def __repr__(self) -> str:
+        return "<robot: state(), look(camera), move(...), move_waypoints([...]), gripper(...), wait(s), home(), reachable(arm, position)>"
+
+
 # Namespace construction (one per interpreter)
 #: Names placed in every cell namespace of the ``full`` profile.
 SDK_NAMES = PROFILES["full"].names
@@ -388,6 +423,8 @@ def build_namespace(transport: Any, ctx: CellContext, profile: str = "full") -> 
         robot: _RobotBase = Robot(transport)
     elif spec.depth == "provider":
         robot = DepthRobot(transport)
+    elif spec.auto_orientation:
+        robot = MinimalRobotV2(transport)
     else:
         robot = MinimalRobot(transport)
 

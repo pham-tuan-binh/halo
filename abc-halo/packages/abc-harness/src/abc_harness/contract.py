@@ -327,6 +327,16 @@ class RobotBackend(Protocol):
 
 
 @runtime_checkable
+class PlanningBackend(RobotBackend, Protocol):
+    """A backend that can plan without moving; profiles with ``auto_orientation`` need it."""
+
+    def check(self, waypoints: Sequence[Waypoint]) -> MotionResult:
+        """Plan ``waypoints`` from the commanded pose without moving or charging the budget:
+        ``ok`` or the ``unreachable`` result ``execute`` would return; ``physics_steps`` 0."""
+        ...
+
+
+@runtime_checkable
 class DepthProvider(Protocol):
     """The depth image a profile with ``depth="provider"`` returns from ``look``.
 
