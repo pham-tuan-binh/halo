@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import threading
 from collections import OrderedDict
@@ -64,6 +65,7 @@ class EnvPool:
         self.capacity = int(capacity)
         self._idle: OrderedDict[int, tuple[str, IdleEnv]] = OrderedDict()
         self._lock = threading.Lock()
+        self._exit_hook = False
 
     def take(self, key: str) -> IdleEnv | None:
         """Most recently returned idle environment for ``key``, or None."""
@@ -78,6 +80,12 @@ class EnvPool:
         """Keep ``idle`` for ``key``; closes whatever no longer fits."""
         with self._lock:
             self._idle[id(idle)] = (key, idle)
+            if not self._exit_hook:
+                # Idle envs hold GL contexts. Exit hooks run last-registered first, and the
+                # GL backend registered its own (which unloads EGL) when the first context
+                # was made, so this one runs before it and frees the contexts cleanly.
+                atexit.register(self.clear)
+                self._exit_hook = True
         self._trim()
 
     def resize(self, capacity: int) -> None:

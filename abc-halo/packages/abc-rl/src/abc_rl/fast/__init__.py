@@ -38,7 +38,7 @@ PROFILES = {
     "render_lite": Profile("render_lite", shadow_size=2048, msaa_samples=4),
 }
 _profile = PROFILES[os.environ.get("ABC_RL_PROFILE", "default")]
-pool = EnvPool(_profile.pool_size)
+pool = EnvPool(_profile.pool_size if _profile.reuse_env else 0)
 
 
 def configure(profile: str = "default", **overrides) -> Profile:
