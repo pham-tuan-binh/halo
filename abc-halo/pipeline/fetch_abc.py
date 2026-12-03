@@ -87,7 +87,10 @@ def _prepare_assets(root: Path) -> int:
         import prepare  # noqa: PLC0415  ABC's own script, importable only once downloaded
 
         # --sim: every asset package of the manifest (about 0.5 GB), no checkpoints, no episodes.
-        return int(prepare.main(prepare.PrepareConfig(sim=True)) or 0)
+        try:
+            return int(prepare.main(prepare.PrepareConfig(sim=True)) or 0)
+        except SystemExit as exc:  # prepare.main ends with SystemExit on some paths, 0 on success
+            return 0 if exc.code in (None, 0) else 1
     finally:
         os.chdir(cwd)
 

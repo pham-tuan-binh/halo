@@ -18,15 +18,18 @@ reward) and the native success flag (success rate), under the frozen rollout con
 fails when more than ``--max-invalid`` of them are.
 
 Nothing is installed into the image. What the image lacks is downloaded onto scratch and
-put on a search path: ABC and its assets (``fetch_abc.py``); MuJoCo and Gymnasium
-(``--deps download``: ``pip download`` of pinned wheels, unpacked, on ``PYTHONPATH``);
-our packages are used from the checkout (``PYTHONPATH``). Writes under
+put on a search path: ABC and its assets (``fetch_abc.py``); MuJoCo, Gymnasium and their
+small dependencies (``--deps download``: ``pip download`` of pinned wheels, unpacked, on
+``PYTHONPATH``); a GL renderer (``--gl-libs download``: pinned Ubuntu packages from
+``gl_debs.json``, unpacked with ``dpkg -x``, on ``LD_LIBRARY_PATH``); our packages are
+used from the checkout (``PYTHONPATH``). Writes under
 ``<scratch>/abc-judged/``, never inside the repository; uploads nothing; needs no token.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -42,8 +45,18 @@ from pipeline.fetch_abc import fetch as fetch_abc
 from pipeline.record import ABC_HALO, REPO_ROOT, RunRecord, abc_state
 from pipeline.report import summarize_eval
 
-#: Wheels the Halo image lacks, pinned to what the CPU workspace runs (uv.lock).
-RUNTIME_WHEELS = ("mujoco==3.8.1", "gymnasium==1.4.0", "farama-notifications==0.0.6")
+#: Wheels halo:hopper-1.3.0 lacks (it has numpy, scipy, pillow, absl-py, tyro), pinned to
+#: abc-halo/uv.lock: 11.4 MB to download, 43 MB unpacked.
+RUNTIME_WHEELS = (
+    "mujoco==3.8.1",
+    "gymnasium==1.4.0",
+    "farama-notifications==0.0.6",
+    "cloudpickle==3.1.3",
+    "pyopengl==3.1.10",
+    "glfw==2.11.0",
+    "etils==1.15.0",
+)
+GL_DEBS = Path(__file__).resolve().parent / "gl_debs.json"
 HALO_IMAGE = "halo:hopper-1.3.0"
 EVAL_SET_SEED = 0
 CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
@@ -119,26 +132,88 @@ def _python_path(extra: list[str]) -> str:
     return os.pathsep.join(p for p in parts if p)
 
 
-def _gl_backend(env: dict[str, str]) -> str:
-    """The GL backend a renderer actually works with here: egl, then osmesa (or MUJOCO_GL)."""
+def _renders(env: dict[str, str], gl: str) -> bool:
     snippet = (
         "from abc_halo.runtime import gl_available, select_gl_backend\n"
         "print(select_gl_backend(), gl_available())\n"
     )
+    probe = subprocess.run(
+        [sys.executable, "-c", snippet],
+        env={**env, "MUJOCO_GL": gl, "PYOPENGL_PLATFORM": gl},
+        capture_output=True,
+        text=True,
+    )
+    return probe.returncode == 0 and probe.stdout.split()[-1:] == ["True"]
+
+
+def _fetch_debs(group: str, dest: Path) -> Path:
+    """Download one package group of ``gl_debs.json`` (SHA-512 checked) and unpack it with ``dpkg -x``."""
+    libdir = dest / "usr" / "lib" / "x86_64-linux-gnu"
+    marker = dest / f".{group}.complete"
+    if marker.exists():
+        return libdir
+    debs = dest.with_name(dest.name + "-debs")
+    debs.mkdir(parents=True, exist_ok=True)
+    for pkg in json.loads(GL_DEBS.read_text())[group]:
+        path = debs / pkg["url"].rsplit("/", 1)[1]
+        if not path.exists():
+            with urllib.request.urlopen(pkg["url"], timeout=300) as response:
+                path.write_bytes(response.read())
+        digest = hashlib.sha512(path.read_bytes()).hexdigest()
+        if digest != pkg["sha512"]:
+            path.unlink()
+            raise SystemExit(f"SHA-512 mismatch for {pkg['url']}: got {digest[:16]}...")
+        subprocess.run(["dpkg", "-x", str(path), str(dest)], check=True)
+    marker.write_text("ok\n")
+    return libdir
+
+
+def _gl_backend(env: dict[str, str], policy: str, dest: Path, record: RunRecord) -> str:
+    """Make a MuJoCo renderer work and return its backend; may extend ``env["LD_LIBRARY_PATH"]``.
+
+    Order: what the container has (``MUJOCO_GL``, else EGL, else OSMesa); with ``--gl-libs
+    download`` then glvnd's EGL loader beside the NVIDIA driver's EGL (GPU rendering, needs
+    the runtime's ``graphics`` capability and a host driver that ships EGL), then Mesa's
+    OSMesa (CPU rendering, works anywhere).
+    """
     candidates = [env["MUJOCO_GL"]] if env.get("MUJOCO_GL") else ["egl", "osmesa"]
     for gl in candidates:
-        probe = subprocess.run(
-            [sys.executable, "-c", snippet],
-            env={**env, "MUJOCO_GL": gl, "PYOPENGL_PLATFORM": gl},
-            capture_output=True,
-            text=True,
+        if _renders(env, gl):
+            return gl
+    if policy == "present":
+        raise SystemExit(
+            "No MuJoCo renderer works in this container and --gl-libs present forbids fetching one. "
+            "See abc-halo/README.md, 'The judged eval and installs nothing'."
         )
-        if probe.returncode == 0 and probe.stdout.split()[-1] == "True":
+    tried = []
+    for group, gl in (("egl_glvnd", "egl"), ("osmesa", "osmesa")):
+        if gl == "egl" and not Path("/dev/nvidiactl").exists():
+            continue
+        t0 = time.monotonic()
+        libdir = _fetch_debs(group, dest)
+        trial = {
+            **env,
+            "LD_LIBRARY_PATH": os.pathsep.join(
+                p for p in (str(libdir), env.get("LD_LIBRARY_PATH", "")) if p
+            ),
+        }
+        if gl == "egl":
+            # The NVIDIA runtime mounts its vendor file only with the graphics capability.
+            trial.setdefault("__EGL_VENDOR_LIBRARY_DIRS", "/usr/share/glvnd/egl_vendor.d")
+        ok = _renders(trial, gl)
+        record.note(f"gl-libs {group}: renders={ok} wall_s={time.monotonic() - t0:.0f}")
+        tried.append(f"{group}={ok}")
+        if ok:
+            env.update(
+                {
+                    k: v
+                    for k, v in trial.items()
+                    if k in ("LD_LIBRARY_PATH", "__EGL_VENDOR_LIBRARY_DIRS")
+                }
+            )
             return gl
     raise SystemExit(
-        "No MuJoCo renderer works in this container: neither EGL (libEGL + the NVIDIA driver's "
-        "graphics capability) nor OSMesa (libOSMesa) loads. Image observations and robot.look "
-        "need one. See abc-halo/README.md, 'The judged eval and installs nothing'."
+        f"No MuJoCo renderer works even with downloaded GL libraries ({', '.join(tried)})"
     )
 
 
@@ -190,7 +265,7 @@ def run_inside(args: argparse.Namespace) -> int:
             "ABC_ROOT": str(abc_root),
             "LP_NUM_THREADS": os.environ.get("LP_NUM_THREADS", "1"),
         }
-        gl = _gl_backend(env)
+        gl = _gl_backend(env, args.gl_libs, scratch / "abc-gl", record)
         env.update(MUJOCO_GL=gl, PYOPENGL_PLATFORM=gl)
         record.data["gl"] = gl
         record.note(f"gl={gl}")
@@ -418,6 +493,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--observation", default="image", choices=["image", "text"])
     p.add_argument("--workers", type=int, default=16, help="Concurrent episodes.")
     p.add_argument("--deps", default="download", choices=["download", "present"])
+    p.add_argument("--gl-libs", default="download", choices=["download", "present"])
     p.add_argument(
         "--max-invalid", type=float, default=0.05, help="Fail above this share of lost episodes."
     )
