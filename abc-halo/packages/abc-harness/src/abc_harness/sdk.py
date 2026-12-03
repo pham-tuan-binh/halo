@@ -24,6 +24,7 @@ from .geometry import (
     rpy,
     top_down,
 )
+from .markers import marker_position
 from .profiles import PROFILES, get_profile
 
 __all__ = [
@@ -49,6 +50,7 @@ __all__ = [
     "quat_from_matrix",
     "rotate",
     "annotate",
+    "marker_position",
     "CellContext",
     "build_namespace",
     "SDK_DESCRIPTION",
@@ -466,6 +468,7 @@ def build_namespace(transport: Any, ctx: CellContext, profile: str = "full") -> 
         "show": show,
         "annotate": annotate,
         "done": done,
+        "marker_position": marker_position,
         "Pose": Pose,
         "Frame": Frame,
         "top_down": top_down,

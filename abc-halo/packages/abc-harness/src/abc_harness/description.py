@@ -264,8 +264,10 @@ _FRAMES_V2 = """\
   (`(x + 0.05, y, z)`); `.offset()` exists only on Pose objects.
 - The grasp point (the tool position) is the point centred between the finger
   pads; robot.state() reports it exactly for each arm. In the images, the left
-  gripper's two fingers are magenta and the right gripper's are cyan; the grasp
-  point is between the lower ends of the two coloured fingers.
+  gripper's two fingers are magenta and the right gripper's are cyan.
+- marker_position(image, arm) -> (x, y) or None: where `arm`'s grasp point
+  appears in `image` (image coordinates, below), found from its coloured
+  fingers; within about 20 units when the gripper points down and is in view.
 - Gripper opening: 0.0 = fully closed, 1.0 = fully open.
 
 """
@@ -277,8 +279,10 @@ _IMAGES_V2 = """\
   "right_wrist" (on each wrist, looking at the fingers). The top camera is
   mounted above and behind the arm bases, looking forward and down, so in the
   top image +x (forward) points roughly up and +y (the robot's left) roughly
-  left. How many image units a centimetre is, and the exact directions, must
-  be measured.
+  left. It sits near the centre line y = 0, so a target in the left half of
+  the top image (x < 500) is on the robot's left: use the left arm; in the
+  right half, the right arm. How many image units a centimetre is, and the
+  exact directions, must be measured.
 - Image coordinates are (x, y) on a 0-1000 scale of the image, whatever its
   pixel size: x = 0 at the left edge and 1000 at the right edge, y = 0 at the
   top edge and 1000 at the bottom edge.
@@ -297,23 +301,23 @@ _IMAGES_V2 = """\
 """
 
 _METHOD_V2 = """\
-## Finding a workspace position from the image
-Measure the mapping with a gripper, near where you need it:
-1. Read the target's image position from the top image.
-2. In one cell, move a gripper to a known point at a safe height near the
-   target, then by a known step along x, then along y (e.g. 5 cm each), and
-   show(robot.look("top"), ...) after each move: you see all three positions.
-3. Read where the grasp point (between the coloured fingertips) appears in each
-   image.
-   The image shift per metre along x and along y is your local mapping; it
-   holds near that height.
-4. Solve for the workspace step that brings the grasp point onto the target in
-   the image and make the whole step in one move. Look, read both positions
-   again, and correct.
-5. Points higher above the table appear shifted in the top image compared with
-   the table point straight below them, more the higher they are (several cm
-   at 10 cm up). Do the final alignment with the grasp point 2-3 cm above the
-   object's top, then change only z: x and y stay exact.
+## Getting a gripper to a target you see (visual servoing)
+The camera is uncalibrated, so steer by what you see:
+1. Read the target's image coordinates from the top image by eye.
+2. Move the gripper on the target's side near the target, about 10 cm above
+   the table, and get its image position with marker_position.
+3. Measure s, the image units per metre, once: move the gripper 5 cm along x
+   and divide how far marker_position moved by 0.05.
+4. Turn the offset between target and grasp point into a step. In the top
+   image +x (forward) is up and +y (the robot's left) is left, so
+   step x = -(target y - grasp y) / s and step y = -(target x - grasp x) / s.
+   Make the whole step in one move.
+5. Look again, re-read the target near the gripper by eye, and repeat until
+   they coincide (within about 10 units).
+6. A point higher above the table appears farther up in the top image than the
+   table point below it, so a hovering gripper that looks on top of an object
+   is really behind it. Do the final alignment with the grasp point 2-3 cm
+   above the object's top, then change only z: x and y stay exact.
 
 """
 
@@ -349,24 +353,23 @@ _LIMITS_V2 = """\
 
 _EXAMPLE_V2 = """\
 ## Example (made-up numbers)
-Cell 1, probe the mapping near the target:
+Cell 1, measure s near the target:
 ```python
-robot.move(left=(0.30, 0.10, 0.12))             # a known point
-show(robot.look("top"), "left at (0.30, 0.10, 0.12)")
-robot.move(left=(0.35, 0.10, 0.12))             # +5 cm in x
-show(robot.look("top"), "left at (0.35, 0.10, 0.12)")
-robot.move(left=(0.35, 0.15, 0.12))             # +5 cm in y; the top view after the cell shows it
+robot.move(left=(0.30, 0.10, 0.10))
+g0 = marker_position(robot.look("top"), "left")
+robot.move(left=(0.35, 0.10, 0.10))             # +5 cm in x
+g1 = marker_position(robot.look("top"), "left")
+s = math.dist(g0, g1) / 0.05                    # image units per metre
+print(g0, g1, round(s))
 ```
-Cell 2, after reading the grasp point at (420, 610), (424, 540) and (354, 538)
-in the three images and the target at (380, 470):
+Cell 2, the target read by eye at (380, 470) in the latest image:
 ```python
-p0, px, py = np.array([420, 610]), np.array([424, 540]), np.array([354, 538])
-J = np.column_stack([(px - p0) / 0.05, (py - px) / 0.05])  # image units per metre of x, y
-dx, dy = np.linalg.solve(J, np.array([380, 470]) - py)     # workspace step to the target
+target = (380, 470)
+g = marker_position(robot.look("top"), "left")
+dx, dy = -(target[1] - g[1]) / s, -(target[0] - g[0]) / s
 x, y, z = robot.state().left.pose.position
 robot.move(left=(x + dx, y + dy, z))
-show(robot.look("top"), "after the step")
-print(round(dx, 3), round(dy, 3))
+print(g, round(dx, 3), round(dy, 3), marker_position(robot.look("top"), "left"))
 ```
 """
 

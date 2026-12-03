@@ -93,7 +93,16 @@ PROFILES: dict[str, SdkProfile] = {
     # the feedback. Cameras stay uncalibrated. Frozen at version 2 by ``tests/data/sdk_description_minimal_v2.txt``.
     "minimal_v2": SdkProfile(
         name="minimal_v2",
-        names=("robot", "show", "done", *_POSE_HELPERS, *_ERRORS, "np", "math"),
+        names=(
+            "robot",
+            "show",
+            "done",
+            "marker_position",
+            *_POSE_HELPERS,
+            *_ERRORS,
+            "np",
+            "math",
+        ),
         ops=frozenset({"state", "look", "execute", "check", "home", "done"}),
         calibrated_cameras=False,
         depth="none",

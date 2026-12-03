@@ -10,6 +10,7 @@ import numpy as np
 
 from . import contract as C
 from .geometry import quat_to_matrix, top_down
+from .markers import FINGER_MARKER_RGBA
 
 _PHYSICS_DT_S = 0.002
 _CONTROL_DT_S = 0.034  # 0.002 * 17 ≈ 30 Hz, same as ABC-Sim
@@ -26,7 +27,10 @@ _TABLE_X_M = (0.05, 0.80)
 _TABLE_Y_M = (-0.60, 0.60)
 _FLOOR_Z_M = -0.75
 _TOOL_MARKER_RADIUS_M = 0.025
-_ARM_COLORS = {"left": (40, 200, 60), "right": (60, 110, 255)}
+# Tool markers in the finger-marker colours, so ``marker_position`` finds them in fake images.
+_ARM_COLORS = {
+    arm: tuple(int(round(255 * c)) for c in rgba[:3]) for arm, rgba in FINGER_MARKER_RGBA.items()
+}
 
 
 def _slerp(q0: np.ndarray, q1: np.ndarray, t: float) -> np.ndarray:

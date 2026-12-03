@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pytest
 from abc_harness import FakeBackend
 from abc_harness import contract as C
@@ -194,9 +195,25 @@ def test_v2_look_payload_carries_no_calibration():
     assert set(payload) == {"camera", "rgb", "time_s"}
 
 
-def test_v2_description_example_runs_and_shows_two_images():
+def test_v2_description_example_runs():
     with _session() as s:
         example = s.sdk_description.split("```python\n", 1)[1].split("```", 1)[0]
         r = s.run_cell(example)
     assert r.status == "ok", r.error
-    assert len(r.images) == 2 and len(r.motions) == 3
+    assert r.stdout.strip() and len(r.motions) == 2
+
+
+def test_marker_position_finds_each_arm_and_nothing_else():
+    from abc_harness.markers import marker_position
+    from abc_harness.sdk import Frame
+
+    backend = FakeBackend(image_size=(240, 320))
+    f = backend.render("top")
+    frame = Frame(f.camera, f.rgb, f.intrinsics, f.cam_to_workspace)
+    for arm in C.ARMS:
+        u, v = frame.project(backend.poses[arm].position)
+        x, y = marker_position(f.rgb, arm)
+        assert abs(x - u * 1000 / 320) < 15 and abs(y - v * 1000 / 240) < 15, arm
+    assert marker_position(np.zeros((240, 320, 3), np.uint8), "left") is None
+    with pytest.raises(ValueError, match="arm"):
+        marker_position(f.rgb, "middle")
