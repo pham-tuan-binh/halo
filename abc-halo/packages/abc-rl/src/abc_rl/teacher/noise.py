@@ -24,7 +24,7 @@ from typing import Any
 
 import numpy as np
 
-_DATA = Path(__file__).parent / "data" / "pointing_errors_qwen3.5-9b.json"
+_DATA = Path(__file__).parent / "measured" / "pointing_errors_qwen3.5-9b.json"
 
 
 @dataclass(frozen=True)
