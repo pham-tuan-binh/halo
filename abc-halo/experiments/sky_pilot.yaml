@@ -1,0 +1,51 @@
+# One GPU VM for rollout-only experiments (experiments/README.md): vLLM serves a candidate model on the L4,
+# ABC-Sim episodes run on the CPUs through Halo's eval loop (CPU torch, no Halo GPU stack).
+#
+#   cd halo-private && sky launch -c abc-pilot abc-halo/experiments/sky_pilot.yaml -i 30 --down -y
+#   ssh abc-pilot 'cd ~/sky_workdir/abc-halo && bash experiments/serve.sh Qwen/Qwen3.5-4B'
+#   sky down abc-pilot -y
+#
+# The run section is a keepalive: SkyPilot's autostop counts jobs, not ssh work. It exits once ~/pilot_alive
+# has not been touched for 45 minutes, so an abandoned VM goes down 30 minutes after that.
+name: abc-pilot
+
+resources:
+  infra: gcp
+  instance_type: g2-standard-32   # 1x L4 24 GB, 32 vCPU, 128 GB RAM
+  accelerators: L4:1
+  disk_size: 200
+  use_spot: false
+
+workdir: .
+
+setup: |
+  set -euxo pipefail
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libegl1 libgl1 libgles2 libosmesa6 git time > /dev/null
+  # ABC README: without NVIDIA's EGL vendor file, MUJOCO_GL=egl silently falls back to Mesa (10-40x slower).
+  if [ ! -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
+    DRV=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1 | cut -d. -f1)
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "libnvidia-gl-${DRV}-server" > /dev/null || \
+      sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "libnvidia-gl-${DRV}" > /dev/null || true
+  fi
+  ls /usr/share/glvnd/egl_vendor.d/ || true
+  if ! command -v uv >/dev/null; then curl -LsSf https://astral.sh/uv/install.sh | sh; fi
+  export PATH="$HOME/.local/bin:$PATH"
+  cd ~/sky_workdir/abc-halo
+  uv sync --frozen
+  # Model server.
+  uv venv --python 3.12 --seed ~/vllm-env || true
+  uv pip install --python ~/vllm-env/bin/python -U vllm --torch-backend=auto
+  uv pip install --python ~/vllm-env/bin/python -U "huggingface_hub[hf_xet]"
+  # Halo's eval loop on CPU torch (as abc-halo/.venv-halo on the dev host).
+  uv venv --python 3.12 ~/halo-env || true
+  uv pip install --python ~/halo-env/bin/python "torch==2.11.*" --index-url https://download.pytorch.org/whl/cpu
+  uv pip install --python ~/halo-env/bin/python -r experiments/requirements-halo-cpu.txt
+  uv pip install --python ~/halo-env/bin/python --no-deps -e .. -e packages/abc-harness -e packages/abc-rl -e packages/abc-halo-env
+  ABC_ROOT=~/abc PYTHON=~/halo-env/bin/python bash scripts/fetch_abc.sh
+  touch ~/pilot_alive
+
+run: |
+  touch ~/pilot_alive
+  while [ $(( $(date +%s) - $(stat -c %Y ~/pilot_alive) )) -lt 2700 ]; do sleep 60; done
+  echo "keepalive expired"
