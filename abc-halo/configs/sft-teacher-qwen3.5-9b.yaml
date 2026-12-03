@@ -22,7 +22,7 @@ lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_p
 
 # --- Dataset (abc-halo/scripts/make_teacher_dataset.py rows; image paths absolute, see infra/sft/relocate_rows.py) ---
 dataset:
-- abc-halo/data/teacher-v1/sft/train.jsonl
+- abc-halo/data/teacher-v2/sft/train.jsonl
 conversation_field: messages
 test_size: 0.05
 train_on_completions_only: true

@@ -9,7 +9,7 @@ replay uses the patched ``observation_view``.
 Upload the dataset folder, then run (``modal setup`` first; costs Modal credits):
 
     modal volume create abc-teacher
-    modal volume put abc-teacher abc-halo/data/teacher-v1/sft /teacher-v1/sft
+    modal volume put abc-teacher abc-halo/data/teacher-v2/sft /teacher-v2/sft
     modal run abc-halo/infra/modal/sft_teacher_modal.py --max-steps 6        # smoke, a few minutes
     modal run abc-halo/infra/modal/sft_teacher_modal.py                      # the full warm start
 
@@ -53,13 +53,13 @@ volume = modal.Volume.from_name("abc-teacher", create_if_missing=True, version=2
 
 
 @app.function(image=image, gpu="H100", volumes={MOUNT: volume}, timeout=6 * 3600)
-def train(max_steps: int = -1, data: str = "teacher-v1") -> int:
+def train(max_steps: int = -1, data: str = "teacher-v2") -> int:
     rows = f"{MOUNT}/{data}/sft/train.jsonl"
     for sub in ("hf/datasets", "tmp", "checkpoints"):
         Path(MOUNT, sub).mkdir(parents=True, exist_ok=True)
     subprocess.run(["python", "/opt/abc/relocate_rows.py", rows, f"{MOUNT}/{data}/sft"], check=True)
     config = Path("/opt/abc/sft-teacher.yaml").read_text()
-    config = config.replace("- abc-halo/data/teacher-v1/sft/train.jsonl", f"- {rows}")
+    config = config.replace("- abc-halo/data/teacher-v2/sft/train.jsonl", f"- {rows}")
     config = config.replace(
         "output_dir: checkpoints/abc-teacher-sft-qwen3.5-9b",
         f"output_dir: {MOUNT}/checkpoints/abc-teacher-sft-qwen3.5-9b",
@@ -79,7 +79,7 @@ def train(max_steps: int = -1, data: str = "teacher-v1") -> int:
 
 
 @app.local_entrypoint()
-def main(max_steps: int = -1, data: str = "teacher-v1") -> None:
+def main(max_steps: int = -1, data: str = "teacher-v2") -> None:
     rc = train.remote(max_steps=max_steps, data=data)
     if rc != 0:
         raise SystemExit(rc)

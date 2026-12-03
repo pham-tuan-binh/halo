@@ -739,7 +739,7 @@ turns it off).
 
 ```bash
 # local smoke (one simulator): 12 episodes, checks, rows
-uv run python scripts/make_teacher_dataset.py generate --out data/teacher-try --episodes 12 --interface minimal_v2 --max-turns 7 --unaided-share 0  # 0.5 once the unaided profile exists
+uv run python scripts/make_teacher_dataset.py generate --out data/teacher-try --episodes 12 --interface minimal_v2 --max-turns 7   # half unaided
 uv run python scripts/make_teacher_dataset.py check --out data/teacher-try --causal-sample 4
 .venv-halo/bin/python scripts/make_teacher_dataset.py rows --out data/teacher-try \
     --grpo-config baseline-sample/signal/configs/signal-v2-frozen.yaml
@@ -771,14 +771,34 @@ the rollout requests. One row per assistant turn, image parts as file paths
 turn of a row (`train_on_last_assistant_only` is refused there), so earlier turns
 repeat across rows.
 
-**Measured** (`minimal`, `max_turns` 8, 1,500 episodes, 1x H100 spot VM, 21
-workers, ~70 min of generation, OSMesa rendering): successes reach_above 260/439,
-reach 221/471, touch 69/189, grasp_lift 15/182. Kept 592 episodes (533 successes,
-59 honest failures), 3,358 rows, 4,542 images, ~5.5k tokens per row (max 9.0k).
-Leak scan: 3 flags, all heights computed from the noisy height reading (since
-recorded and exempt). Causal replay: 40/40 episodes, 218/218 turns. Distinct
-number-normalised cell skeletons: probe 581/592, go 582/592, check 844/1,540; mean
-5-gram Jaccard between episodes 0.41 (the earlier scripted handover data: 0.976).
+**Measured, `teacher-v2`** (`minimal_v2` aided and `minimal_v2_unaided`, half
+each, `max_turns` 7, rows through `signal-v2-frozen.yaml`; 1,400 episodes on one
+H100 spot VM, 26 vCPU, 21 workers, OSMesa rendering, ~55 min of generation plus
+~10 min of checks and rows, about $3.5 at $3.22/h):
+
+| Rung | aided successes | unaided successes |
+| --- | --- | --- |
+| reach_above | 106/206 | 168/216 |
+| reach | 132/216 | 126/203 |
+| touch | 38/100 | 27/90 |
+| grasp_lift | 16/97 | 21/84 |
+
+By perturbation, aided / unaided: none 58/118 and 71/122, mild 136/253 and
+134/235, strong 98/248 and 137/236 (per family: `report.md`). Unaided uses the
+offset reading near the target; without it (`--no-offset-readings`) 1 of 8 local
+unaided episodes succeeded against 5 of 8 with it. Aided cells inherit
+`marker_position`'s offset from the grasp point (about 2 cm by its docstring).
+Kept 677 episodes (609 successes reached by a goal-directed cell, 68 honest
+failures; 361 unaided), 3,052 rows, 4,406 images, ~5.2k estimated tokens per row,
+1.4 GB. Leak scan: 0 of 677. Causal replay of 60 episodes: 59 pass, 233/234
+reading turns move the arm (the other moved it exactly 5.0 mm, the threshold);
+aided 95/96 turns, unaided 138/138; replays bit-identical. Distinct
+number-normalised skeletons: probe 669/677, go 670/677, check 1,043/1,567; mean
+5-gram Jaccard between episodes 0.42 (the earlier scripted handover data: 0.976).
+
+The first run, on `minimal` (`max_turns` 8, 1,500 episodes, two probe cells):
+reach_above 260/439, reach 221/471, touch 69/189, grasp_lift 15/182; 592 kept,
+3,358 rows; causal 40/40 episodes, 218/218 turns.
 
 **SFT** (`configs/sft-teacher-qwen3.5-9b.yaml`, stock Halo SFT-VLM path, LoRA
 r 32 on the language model's q/k/v/o/gate/up/down, matching
@@ -792,8 +812,10 @@ python scripts/training/sft.py abc-halo/configs/sft-teacher-qwen3.5-9b.yaml    #
 modal run abc-halo/infra/modal/sft_teacher_modal.py --max-steps 6              # Modal, one H100 (not run)
 ```
 
-Smoke on one H100: 12 steps of 2 rows, loss 1.248 to 0.57, 2.5 s per step after
-warm-up, peak 37.9 GB (nvidia-smi). Trained tokens are the assistant replies and
+Smoke on one H100 (`smoke.sh`): on the `minimal` rows 12 steps of 2 rows, loss
+1.248 to 0.57, 2.5 s per step after warm-up; on `teacher-v2` 20 steps, loss 0.97
+to 0.35, 41.6 s, peak 37.8 GB (nvidia-smi, cache included). Projected from that rate (not run), one epoch
+of `teacher-v2` (2,899 training rows) is about 1 h on one H100. Trained tokens are the assistant replies and
 their `<|im_end|>` (and the `<|im_start|>assistant\n` marker, Halo's padded span
 policy); no image or user token (`inspect_labels.py`).
 
