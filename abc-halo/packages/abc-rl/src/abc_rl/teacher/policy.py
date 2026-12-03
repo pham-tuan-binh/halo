@@ -1,0 +1,566 @@
+"""Privileged teacher for the reach, touch and grasp rungs ("learning by cheating").
+
+The teacher reads simulator state to decide what to do (which object is the
+target, how tall it is, where the camera really is) and writes each turn as a
+student could have written it from its own observations: a short plan that
+states what it reads off the image, and one cell that turns those readings and
+the logged tool positions into motion. The method in every episode:
+
+1. probe: lower the gripper to a working height and step it along three
+   directions (two cells, two images each), logging the exact tool position at
+   every image;
+2. fit: from four gripper sightings, the image change per metre of motion (a
+   local 2x3 map, height included, so the parallax between the gripper's height
+   and the object's is removed);
+3. go: move above the target's reading; look; correct by the stated error until
+   it is under a tolerance; then finish, descend, or descend and close;
+4. grasp rungs: read the finger gap from the robot state; lift when it holds
+   something, re-open and look again when it closed on nothing.
+
+Readings come from ``Oracle.project`` plus ``ReadingNoise``; every other number
+in a cell is a teacher constant on a 5 mm grid or computed in the cell.
+``last_metadata["teacher"]`` records each reading with its truth and its span.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+import numpy as np
+from abc_harness.contract import ArmTarget, Observation, Waypoint
+from abc_harness.geometry import Pose, quat_from_axes, top_down
+
+from .cells import CellWriter, Reading, Readings, Style, fmt
+from .interface import Interface, get_interface
+from .mapping import fit_affine, fit_jacobian, xy_under
+from .noise import NoiseConfig, ReadingNoise
+from .plans import Phrases
+from .privileged import Oracle
+
+RUNGS = ("reach_above", "reach", "touch", "grasp_lift")
+UNREACHABLE_MARK = "cannot reach:"
+_EMPTY_GAP_M = 0.004  # fingers closer than this hold nothing
+_MAX_CORRECTIONS = 4
+
+
+@dataclass(frozen=True)
+class TeacherConfig:
+    """Teacher settings; ``to_dict`` goes into every episode and the manifest."""
+
+    interface: str = "minimal"
+    noise: NoiseConfig = field(default_factory=NoiseConfig)
+    reread_target_prob: float = 0.4
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**asdict(self), "noise": self.noise.to_dict()}
+
+
+@dataclass
+class _Sighting:
+    """One top image of the gripper: its exact logged position, true pixel, stated reading."""
+
+    position: tuple[float, float, float]
+    truth_uv: tuple[float, float]
+    reading: tuple[int, int] | None = None
+
+
+class TeacherPolicy:
+    """``reset``/``act`` policy over a live ``AbcCodeEnv``; privileged reads go through ``Oracle``."""
+
+    name = "teacher"
+
+    def __init__(self, env: Any, *, seed: int, config: TeacherConfig | None = None) -> None:
+        self.env = env
+        self.seed = int(seed)
+        self.config = config or TeacherConfig()
+        self.interface: Interface = get_interface(self.config.interface)
+        self.metadata: dict[str, Any] = {"teacher": self.config.to_dict()}
+        self.last_metadata: dict[str, Any] = {}
+
+    # ------------------------------------------------------------------ lifecycle
+    def reset(self, observation: Observation) -> None:
+        self.oracle = Oracle(self.env)
+        self.rung = self.env.task.rung
+        if self.rung not in RUNGS:
+            raise ValueError(f"Expected a rung in {list(RUNGS)}, got {self.rung!r}")
+        self.rng = np.random.default_rng([self.seed, 7919])
+        self.noise = ReadingNoise(self.rng, self.config.noise)
+        self.say = Phrases(self.rng)
+        self.style = Style.sample(self.rng)
+        self.target = self.oracle.target()
+        self.designator = self.target.designator
+        self.arm = self._choose_arm()
+        self.writer = CellWriter(self.style, self.interface, self.arm)
+        self.renders: list[dict[str, Any]] = []
+        self._hook_renders()
+        self.sightings: list[_Sighting] = []
+        self.phase = "probe1"
+        self.stage = "hover"
+        self.events: list[str] = []
+        self.yaw = 0.0
+        self.misread: tuple[str, tuple[float, float, float]] | None = None
+        self.target_reading: tuple[int, int] | None = None
+        self.height: float | None = None
+        self.counts = {"corrections": 0, "unreachable": 0, "grasps": 0, "low": 0}
+        rng = self.rng
+        self.params: dict[str, Any] = {
+            "work_h_m": _grid(rng.uniform(0.10, 0.13)),
+            "above_m": _grid(rng.uniform(0.065, 0.085)),
+            "tol_m": float(rng.choice([0.015, 0.02, 0.02, 0.025])),
+            "gain": float(rng.choice([1.0, 1.0, 0.9, 0.8])),
+            "axes": [str(a) for a in rng.permutation(["x", "y", "z"])],
+            "lift_m": _grid(rng.uniform(0.08, 0.12)),
+            "servo_above_m": _grid(rng.uniform(0.025, 0.04)),
+            "tol_hover_m": float(rng.choice([0.02, 0.025, 0.03])),
+        }
+        others = self.oracle.other_objects(self.target.name)
+        if others and self.noise.misread():
+            name = str(rng.choice(sorted(others)))
+            self.misread = (name, others[name])
+            self.events.append("misread_target")
+        self.metadata["episode"] = {
+            "rung": self.rung,
+            "arm": self.arm,
+            "style": self.style.to_dict(),
+            "params": dict(self.params),
+            "target": asdict(self.target),
+            "misread": self.misread[0] if self.misread else None,
+            "interface": self.interface.to_dict(),
+            "privileged": self.oracle.privileged_values(),
+        }
+
+    def act(self, observation: Observation) -> str | None:
+        self._absorb_images(observation)
+        # The gripper looks different in each orientation: one reading bias per orientation.
+        quat = observation.robot_state.arm(self.arm).pose.quat
+        self.look = ",".join(f"{abs(v):.1f}" for v in quat)
+        readings = Readings()
+        phase = self.phase
+        if observation.turns_remaining <= 1 and phase != "probe1":
+            plan, cell = self._honest_stop("This is the last turn and the goal is not confirmed.")
+        elif UNREACHABLE_MARK in (observation.feedback or "") and phase in ("check", "low"):
+            plan, cell = self._turn_unreachable(observation)
+        else:
+            plan, cell = getattr(self, f"_turn_{phase}")(observation, readings)
+        reply = f"{plan}\n\n```python\n{cell.rstrip()}\n```"
+        self.last_metadata = {
+            "raw_text": reply,
+            "teacher": {
+                "phase": phase,
+                "readings": [asdict(r) for r in readings.items],
+                "events": list(self.events),
+            },
+        }
+        if phase == "probe1":
+            # run_episode records policy.metadata before reset; the episode record rides on turn 1.
+            self.last_metadata["teacher"]["episode"] = self.metadata["episode"]
+        return cell
+
+    # ------------------------------------------------------------------ privileged plumbing
+    def _choose_arm(self) -> str:
+        y = self.target.center[1]
+        if abs(y) < 0.03:
+            return str(self.rng.choice(["left", "right"]))
+        return "left" if y > 0 else "right"
+
+    def _grasp_yaw(self) -> float:
+        ex, ey = self.target.extent_xy_m
+        # top_down(0) closes the fingers along W y: close across the narrower side.
+        return math.pi / 2 if ey > ex + 0.01 else 0.0
+
+    def _hook_renders(self) -> None:
+        """Record the true tool point at every top render (runner side, never shown)."""
+        backend = self.oracle.backend
+        original = backend.render
+
+        def render(camera: str, depth: bool = False):
+            frame = original(camera, depth)
+            if camera == "top":
+                tool = tuple(float(v) for v in backend.get_state().arm(self.arm).pose.position)
+                self.renders.append(
+                    {"time_s": float(frame.time_s), "tool": tool, "uv": self.oracle.project(tool)}
+                )
+            return frame
+
+        backend.render = render
+
+    def _absorb_images(self, observation: Observation) -> None:
+        """Each top image after a cell is one logged sighting, in the order the cell made them."""
+        if observation.turn == 0:
+            return
+        for image in observation.images:
+            if image.camera != "top":
+                continue
+            match = [r for r in self.renders if abs(r["time_s"] - float(image.time_s)) < 1e-9]
+            if not match:
+                raise RuntimeError(f"No top render at t={image.time_s} for image {image.label!r}")
+            self.sightings.append(_Sighting(match[-1]["tool"], match[-1]["uv"]))
+
+    def _reachable(self, points: list[tuple[float, float, float]], yaw: float) -> bool:
+        """Whether the arm can pass through ``points`` (privileged planning, nothing moves)."""
+        waypoints = [Waypoint(**{self.arm: ArmTarget(Pose(p, top_down(yaw)), 1.0)}) for p in points]
+        return self.oracle.backend.check(waypoints).status == "ok"
+
+    # ------------------------------------------------------------------ readings
+    def _coords(self, uv: tuple[int, int]) -> str:
+        if self.interface.coords == "pixel":
+            return self.say.pick(
+                [f"pixel ({uv[0]}, {uv[1]})", f"({uv[0]}, {uv[1]})", f"u={uv[0]}, v={uv[1]}"]
+            )
+        return f"({uv[0]}, {uv[1]}) on the grid"
+
+    def _read_gripper(self, idx: int) -> Reading:
+        s = self.sightings[idx]
+        uv = self.noise.read(f"gripper:{self.look}", "gripper", s.truth_uv)
+        s.reading = self.interface.to_coords(uv)
+        return Reading(f"gripper_{idx}", "gripper", s.reading, self.interface.to_coords(s.truth_uv))
+
+    def _read_target(self) -> Reading:
+        top = (self.target.center[0], self.target.center[1], self.target.top_z_m)
+        truth = self.oracle.project(top)
+        if self.misread is not None:
+            uv = self.noise.read(
+                f"object:{self.misread[0]}", "object", self.oracle.project(self.misread[1])
+            )
+        else:
+            uv = self.noise.read("object:target", "object", truth)
+        self.target_reading = self.interface.to_coords(uv)
+        return Reading("target", "object", self.target_reading, self.interface.to_coords(truth))
+
+    def _read_height(self) -> Reading:
+        self.height = self.noise.height(self.target.top_z_m)
+        return Reading("height", "height", (self.height,), (self.target.top_z_m,))
+
+    # ------------------------------------------------------------------ the cell's arithmetic
+    def _jacobian(self, upto: int) -> np.ndarray:
+        idx = [i for i, s in enumerate(self.sightings) if s.reading is not None and i < upto]
+        xs = [self.sightings[i].position for i in idx]
+        us = [self.sightings[i].reading for i in idx]
+        if self.style.estimator == "diff":
+            return fit_jacobian(xs, us)
+        return fit_affine(xs, us)[:, :3]
+
+    def _error_at(self, idx: int) -> np.ndarray:
+        jac = self._jacobian(idx + 1 if self.style.refit else 4)
+        s = self.sightings[idx]
+        goal = xy_under(jac, s.position, s.reading, self.target_reading, self.height)
+        return goal - np.asarray(s.position[:2])
+
+    # ------------------------------------------------------------------ turns
+    def _probe_plan(self) -> None:
+        """Working height, first offset and three probe steps the arm can reach (privileged check)."""
+        start = np.asarray(self.oracle.tool(self.arm))
+        inward = -1.0 if self.arm == "left" else 1.0
+        ty = self.target.center[1]
+        for shrink in (1.0, 0.8, 0.6, 0.45):
+            rng = self.rng
+            h = self.params["work_h_m"]
+            off = (_grid(rng.uniform(0.0, 0.05)), _grid(inward * rng.uniform(0.0, 0.06)), h)
+            p = np.array([start[0] + off[0], start[1] + off[1], h])
+            points, steps = [tuple(p)], []
+            for axis in self.params["axes"]:
+                if axis == "x":
+                    size = rng.uniform(0.08, 0.14) * shrink * (1 if p[0] < 0.28 else -1)
+                    step = (_grid(size), 0.0, 0.0)
+                elif axis == "y":
+                    sign = 1.0 if ty > p[1] else -1.0
+                    step = (0.0, _grid(sign * rng.uniform(0.08, 0.14) * shrink), 0.0)
+                else:
+                    size = rng.uniform(0.04, 0.06) * shrink
+                    sign = 1.0 if p[2] + size <= 0.165 else -1.0
+                    step = (0.0, 0.0, _grid(sign * size))
+                p = p + np.asarray(step)
+                points.append(tuple(p))
+                steps.append(step)
+            if self._reachable(points, 0.0):
+                break
+        self.probe = {"offset": off, "steps": steps}
+
+    def _turn_probe1(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        self._probe_plan()
+        t = self._read_target()
+        step = self.probe["steps"][0]
+        axis = self.params["axes"][0]
+        side = "left" if self.target.center[1] > 0 else "right"
+        plan = self.say.first(
+            self.designator,
+            self._coords(self.target_reading),
+            self.arm,
+            side,
+            self.params["work_h_m"],
+            self.say.step_words(axis, sum(step)),
+        )
+        off = self.probe["offset"]
+        cell = self.writer.probe_first(r, t, to_h=(off[0], off[1], off[2]), step=step, yaw=self.yaw)
+        self.phase = "probe2"
+        return plan, cell
+
+    def _turn_probe2(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        g0, g1 = self._read_gripper(0), self._read_gripper(1)
+        (sb, sc), (ab, ac) = self.probe["steps"][1:], self.params["axes"][1:]
+        plan = self.say.second(
+            self.arm,
+            self._coords(g0.value),
+            self._coords(g1.value),
+            self.say.step_words(ab, sum(sb)),
+            self.say.step_words(ac, sum(sc)),
+        )
+        cell = self.writer.probe_second(r, g0, g1, sb, sc)
+        self.phase = "go"
+        return plan, cell
+
+    def _turn_go(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        g2, g3 = self._read_gripper(2), self._read_gripper(3)
+        target = None
+        if self.rng.random() < self.config.reread_target_prob:
+            first = np.asarray(self.target_reading, float)
+            target = self._read_target()
+            self.target_reading = tuple((first + np.asarray(target.value, float)) / 2)
+        height = self._read_height()
+        new_yaw = None
+        if self.rung in ("touch", "grasp_lift") and not self.interface.position_only_moves:
+            new_yaw = self._grasp_yaw()
+            if new_yaw != self.yaw:
+                self.yaw = new_yaw
+        self.hover = self.height + self.params["above_m"]
+        plan = self.say.go(
+            self.arm,
+            self._coords(g2.value),
+            self._coords(g3.value),
+            self.designator,
+            self.height,
+            self.params["above_m"],
+            self._coords(target.value) if target else None,
+            self.style.estimator,
+        )
+        cell = self.writer.go_hover(r, g2, g3, height, target, self.params["above_m"], new_yaw)
+        self.phase = "check"
+        return plan, cell
+
+    def _close_action(self) -> tuple[str, str, str]:
+        """(cell body on a small error, plan words, next phase) for this stage and rung.
+
+        High above the object the parallax term depends on the map's least certain
+        column, so the first small error only brings the gripper down to just above
+        the object's top; the rung's own action follows a second check from there.
+        """
+        h = self.height
+        if self.stage == "hover":
+            z = h + self.params["servo_above_m"]
+            body = self.writer.descend_block(fmt(z), then_close=False)
+            return body, f"lower to {z * 100:.1f} cm and check again from close by", "servo"
+        if self.rung == "reach_above":
+            msg = f"The {self.arm} gripper hovers above {self.designator}; last measured error under tolerance."
+            body = self.writer.descend_block(self.writer.n["hover"], then_close=False)
+            return (
+                body + f"\ndone({msg!r})",
+                "rise straight up to the hover height and call done()",
+                "end",
+            )
+        if self.rung == "reach":
+            z = max(0.015, h + float(self.rng.choice([-0.01, -0.005, 0.0])))
+            body = self.writer.descend_block(fmt(z), then_close=False)
+            return body, f"descend to {z * 100:.1f} cm", "low"
+        z = max(0.012, h * 0.5)
+        body = self.writer.descend_block(fmt(z), then_close=True)
+        return body, f"descend to {z * 100:.1f} cm and close the fingers", "grasp"
+
+    def _tol(self) -> float:
+        return self.params["tol_hover_m"] if self.stage == "hover" else self.params["tol_m"]
+
+    def _z_expr(self) -> str:
+        """Height a correction keeps: the hover height, or just above the object's top."""
+        if self.stage == "hover":
+            return self.writer.n["hover"]
+        return fmt(self.height + self.params["servo_above_m"])
+
+    def _read_offset(self, idx: int) -> Reading | None:
+        """Target minus gripper in one image, when they are close enough to judge together."""
+        top = (self.target.center[0], self.target.center[1], self.target.top_z_m)
+        t = np.asarray(self.oracle.project(top))
+        truth = t - np.asarray(self.sightings[idx].truth_uv)
+        if self.misread is not None or np.hypot(*truth) > self.config.noise.offset_max_px:
+            return None
+        noisy = self.noise.read_offset(tuple(truth))
+        h, w = self.interface.image_size
+        k = (1.0, 1.0) if self.interface.coords == "pixel" else (1000.0 / w, 1000.0 / h)
+        value = (round(noisy[0] * k[0]), round(noisy[1] * k[1]))
+        self.offset = value
+        return Reading(
+            f"offset_{idx}", "offset", value, (round(truth[0] * k[0]), round(truth[1] * k[1]))
+        )
+
+    def _turn_check(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        idx = len(self.sightings) - 1
+        rel = self._read_offset(idx)
+        if rel is not None:
+            return self._check_relative(idx, rel, r)
+        g = self._read_gripper(idx)
+        target = None
+        misread_fix = None
+        if self.misread is not None:
+            misread_fix = "a different object"
+            self.misread = None
+            target = self._read_target()
+            self.events.append("misread_corrected")
+        err = self._error_at(idx)
+        body, words, nxt = self._close_action()
+        plan = self.say.check(
+            self._coords(g.value),
+            self._tol(),
+            words,
+            self._coords(target.value) if target else None,
+            self.designator,
+            misread_fix,
+        )
+        cell = self.writer.check(
+            r,
+            idx,
+            g,
+            target,
+            self._tol(),
+            body,
+            self._z_expr(),
+            self.params["gain"],
+            self.style.refit,
+        )
+        self._advance(err, nxt)
+        return plan, cell
+
+    def _check_relative(self, idx: int, rel: Reading, r: Readings) -> tuple[str, str]:
+        jac = self._jacobian(4)
+        z = self.sightings[idx].position[2]
+        d = np.asarray(rel.value, float) - jac[:, 2] * (self.height - z)
+        err = np.linalg.solve(jac[:, :2], d)
+        body, words, nxt = self._close_action()
+        plan = self.say.check_offset(
+            self._offset_words(rel.value), self.designator, self._tol(), words
+        )
+        cell = self.writer.check(
+            r,
+            idx,
+            None,
+            None,
+            self._tol(),
+            body,
+            self._z_expr(),
+            self.params["gain"],
+            False,
+            rel=rel,
+        )
+        self._advance(err, nxt)
+        return plan, cell
+
+    def _offset_words(self, v: tuple[int, int]) -> str:
+        unit = "px" if self.interface.coords == "pixel" else "grid units"
+        horiz = f"{abs(v[0])} {unit} {'right of' if v[0] > 0 else 'left of'}"
+        vert = f"{abs(v[1])} {unit} {'below' if v[1] > 0 else 'above'}"
+        return f"{horiz} and {vert} the gripper tip, i.e. ({v[0]}, {v[1]})"
+
+    def _advance(self, err: np.ndarray, nxt: str) -> None:
+        if float(np.hypot(*err)) < self._tol():
+            if nxt == "servo":
+                self.stage = "servo"
+            else:
+                self.phase = nxt
+        else:
+            self.counts["corrections"] += 1
+            if self.counts["corrections"] > _MAX_CORRECTIONS:
+                self.phase = "stop"
+
+    def _turn_low(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """Down at the object and the rung not met: correct horizontally at this height."""
+        self.counts["low"] += 1
+        if self.counts["low"] > 2:
+            return self._honest_stop("Two corrections at the object did not complete the rung.")
+        idx = len(self.sightings) - 1
+        rel = self._read_offset(idx)
+        g = None if rel is not None else self._read_gripper(idx)
+        z = self.sightings[idx].position[2]
+        seen = self._offset_words(rel.value) if rel is not None else self._coords(g.value)
+        plan = self.say.low(seen, "the position")
+        body = (
+            "print('within tolerance at this height; trying 1 cm lower')\n"
+            + self.writer.descend_block(fmt(max(0.012, z - 0.01)), then_close=self.rung == "touch")
+        )
+        cell = self.writer.check(
+            r,
+            idx,
+            g,
+            None,
+            self.params["tol_m"],
+            body,
+            fmt(z),
+            self.params["gain"],
+            self.style.refit and rel is None,
+            rel=rel,
+        )
+        return plan, cell
+
+    def _turn_grasp(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
+        if gap > _EMPTY_GAP_M and self.rung == "touch":
+            return self._honest_stop("The fingers closed on something but no touch was detected.")
+        if gap > _EMPTY_GAP_M:
+            self.phase = "lifted"
+            return self.say.lift(gap * 1000, self.params["lift_m"]), self.writer.lift(
+                self.params["lift_m"]
+            )
+        return self._regrasp(gap)
+
+    def _turn_lifted(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
+        if gap > _EMPTY_GAP_M:
+            return self._honest_stop("It is held but the lift did not complete the rung.")
+        return self._regrasp(gap)
+
+    def _regrasp(self, gap_m: float) -> tuple[str, str]:
+        self.counts["grasps"] += 1
+        if self.counts["grasps"] > 2:
+            return self._honest_stop("Two grasps closed on nothing.")
+        self.events.append("regrasp")
+        self.phase = "check"
+        return self.say.missed(gap_m * 1000), self.writer.regrasp(self.params["above_m"])
+
+    def _turn_unreachable(self, obs: Observation) -> tuple[str, str]:
+        self.counts["unreachable"] += 1
+        self.events.append("unreachable")
+        if self.counts["unreachable"] > 2:
+            return self._honest_stop("The goal stayed out of reach after shorter steps.")
+        n = self.writer.n
+        p = f"{n['log']}[-1]"
+        lines = [f"p = {p}"]
+        lines += self.writer._guarded(
+            self.writer.move(f"((p[0] + gx) / 2, (p[1] + gy) / 2, {n['hover']})")
+        )
+        lines += self.writer._log_view(None)
+        lines.append(self.writer._print_log())
+        return self.say.unreachable(), "\n".join(lines) + "\n"
+
+    def _turn_stop(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        return self._honest_stop(
+            "The error did not settle below the tolerance after several corrections."
+        )
+
+    def _honest_stop(self, reason: str) -> tuple[str, str]:
+        self.events.append("honest_stop")
+        self.phase = "end"
+        msg = f"Not completed: {reason}"
+        return self.say.stop(reason), self.writer.stop(msg)
+
+
+def _orients(yaw: float) -> list[tuple[float, float, float, float]]:
+    """The orientations a cell's ``go`` tries, in order (see ``CellWriter._go_def``)."""
+    return [
+        top_down(yaw),
+        top_down(yaw + math.pi),
+        quat_from_axes(approach=(0.5, 0, -0.87), closing=(0, 1, 0)),
+        quat_from_axes(approach=(0.71, 0, -0.71), closing=(0, 1, 0)),
+    ]
+
+
+def _grid(v: float) -> float:
+    """Round to the 5 mm grid every teacher constant uses."""
+    return round(float(v) * 200.0) / 200.0

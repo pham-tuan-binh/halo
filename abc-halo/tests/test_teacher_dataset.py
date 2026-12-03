@@ -1,0 +1,90 @@
+"""Teacher demonstrations use the training split only and never meet the held-out suite."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+def _teacher_module():
+    spec = importlib.util.spec_from_file_location(
+        "make_teacher_dataset", _SCRIPTS / "make_teacher_dataset.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _draw(**overrides):
+    m = _teacher_module()
+    args = argparse.Namespace(
+        generator_seed=0,
+        episodes=600,
+        seed_range=m.TRAIN_SEEDS,
+        rungs="reach_above=0.35,reach=0.35,touch=0.15,grasp_lift=0.15",
+        perturbations="none=0.2,mild=0.4,strong=0.4",
+    )
+    for k, v in overrides.items():
+        setattr(args, k, v)
+    return m._draw(args)
+
+
+def _suite(tmp_path: Path, split: str) -> list[dict]:
+    out = tmp_path / split
+    subprocess.run(
+        [
+            sys.executable,
+            str(_SCRIPTS / "make_dataset.py"),
+            "--out",
+            str(out),
+            "--splits",
+            split,
+            "--heldout-rows",
+            "400",
+            "--eval-rows",
+            "200",
+            "--rung-mix",
+            "reach_above=0.3,reach=0.3,touch=0.2,grasp_lift=0.1,full=0.1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return [json.loads(line) for line in (out / f"{split}.jsonl").read_text().splitlines()]
+
+
+def test_demonstrations_share_no_task_seed_pair_with_the_heldout_or_eval_suites(tmp_path):
+    demos = _draw()
+    pairs = {(d["task"], d["seed"]) for d in demos}
+    for split in ("heldout", "eval"):
+        suite = {(r["task"], r["seed"]) for r in _suite(tmp_path, split)}
+        assert suite and not pairs & suite, split
+    assert max(d["seed"] for d in demos) < 10_000
+    assert not {d["perturbation"] for d in demos} & {"heldout"}
+    assert not any(
+        d["task"].startswith(("sort_lego", "dish_rack", "spell_bair", "spell_xdof", "spell_agi"))
+        for d in demos
+    )
+
+
+def test_draw_is_deterministic_and_balanced_over_families():
+    a, b = _draw(), _draw()
+    assert a == b
+    fams = {}
+    for d in a:
+        fams[d["family"]] = fams.get(d["family"], 0) + 1
+    assert max(fams.values()) - min(fams.values()) <= 1
+
+
+def test_draw_refuses_seeds_outside_the_train_split_and_the_heldout_band():
+    with pytest.raises(ValueError):
+        _draw(seed_range=(9_000, 12_000))
+    with pytest.raises(ValueError):
+        _draw(perturbations="mild=0.5,heldout=0.5")

@@ -1,0 +1,298 @@
+"""SFT rows for the ``abc_code`` Halo environment, in the exact prompts it sends at rollout time.
+
+Each recorded episode (``episode.json`` with its images) is replayed through
+``abc_halo.environment.AbcCodeEnvironment`` itself: a stand-in for ``AbcCodeEnv``
+serves the recorded observations, and the environment's own ``reset``/``step``
+build the system prompt, the user turns, the budget lines and the image-history
+view. Row ``k`` is the request the environment would send before turn ``k``
+(``EnvStep.observation``, i.e. ``observation_view`` of the trajectory) followed
+by the recorded assistant reply, so training and rollout prompts cannot drift
+apart. The environment is built from the same ``environment_kwargs`` and
+``max_turns`` as the GRPO config that will continue from the warm start.
+
+Rows follow Halo's SFT-VLM format (``agent-docs/data/dataset-formats.md``): one
+conversation column holding OpenAI-style messages whose image parts are
+``{"type": "image", "image": <path>}``, stored as a JSON string. The last
+message of every row is the assistant turn being taught. Halo's VLM collator
+trains every assistant turn of a row (``train_on_last_assistant_only`` is
+refused on the VLM path), so the earlier assistant turns of row ``k`` are trained
+again there; ``manifest.json`` reports that repetition.
+
+Needs Halo importable (``abc-halo/.venv-halo`` or the Halo image).
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import shutil
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from abc_harness.contract import ImageRef, Observation, RobotState
+from PIL import Image
+
+_DATA_URL = "data:image/png;base64,"
+# Qwen3.5 vision tokens: one per 32x32 block after 2x2 merging of 16 px patches.
+_PIXELS_PER_IMAGE_TOKEN = 32 * 32
+_CHARS_PER_TOKEN = 4
+
+
+def _array_key(array: np.ndarray) -> str:
+    return hashlib.sha256(np.ascontiguousarray(array).tobytes()).hexdigest()
+
+
+def _observation(record: dict[str, Any], run_dir: Path) -> Observation:
+    images = []
+    for im in record.get("images") or []:
+        array = np.asarray(Image.open(run_dir / im["path"]).convert("RGB"))
+        images.append(
+            ImageRef(
+                camera=im["camera"],
+                label=im.get("label", ""),
+                time_s=float(im.get("time_s", 0.0)),
+                path=im["path"],
+                array=array,
+                meta=im.get("meta") or {},
+            )
+        )
+    return Observation(
+        instruction=record["instruction"],
+        turn=int(record["turn"]),
+        feedback=record.get("feedback", ""),
+        images=images,
+        robot_state=RobotState.from_dict(record["robot_state"]),
+        turns_remaining=int(record["turns_remaining"]),
+        physics_steps_remaining=int(record["physics_steps_remaining"]),
+        sdk_description=record.get("sdk_description", ""),
+        cell_status=record.get("cell_status"),
+    )
+
+
+@dataclass
+class _Config:
+    sdk_profile: str
+
+
+class ReplayEnv:
+    """Serves one recorded episode where ``AbcCodeEnvironment`` expects an ``AbcCodeEnv``."""
+
+    def __init__(self, run_dir: Path, episode: dict[str, Any]) -> None:
+        self.run_dir = run_dir
+        self.episode = episode
+        self.config = _Config((episode.get("env_config") or {}).get("sdk_profile", "minimal"))
+        self.turn = 0
+        self.images: dict[str, str] = {}
+
+    def _obs(self, record: dict[str, Any]) -> Observation:
+        obs = _observation(record, self.run_dir)
+        for im in obs.images:
+            self.images[_array_key(im.array)] = im.path
+        return obs
+
+    def reset(self, task: str, seed: int, limits: Any) -> tuple[Observation, dict[str, Any]]:
+        ep = self.episode
+        if task != ep["task"] or int(seed) != int(ep["seed"]):
+            raise ValueError(f"Expected {ep['task']!r} seed {ep['seed']}, got {task!r} seed {seed}")
+        reset = ep["reset"]["observation"]
+        obs = self._obs({**reset, "sdk_description": ep.get("sdk_description", "")})
+        info = {
+            "scene_config": ep.get("scene_config") or {},
+            "backend_info": ep.get("backend_info") or {},
+            "reset_reward": float(((ep.get("final") or {}).get("reset_reward")) or 0.0),
+        }
+        return obs, info
+
+    def step(self, code: str) -> tuple[Observation, float, bool, bool, dict[str, Any]]:
+        rec = self.episode["turns"][self.turn]
+        if code.strip() != rec["input_cell"].strip():
+            raise ValueError(f"Replayed cell {self.turn + 1} differs from the recorded one")
+        self.turn += 1
+        info = {"terminal_reason": rec.get("terminal_reason")}
+        if rec.get("terminated") or rec.get("truncated"):
+            info["final"] = self.episode.get("final") or {}
+            info["diagnostics"] = {}
+        return (
+            self._obs(rec["observation_after"]),
+            float(rec.get("reward") or 0.0),
+            bool(rec.get("terminated")),
+            bool(rec.get("truncated")),
+            info,
+        )
+
+    def budgets(self) -> dict[str, Any]:
+        b = self.episode["turns"][max(0, self.turn - 1)].get("budgets") or {}
+        return {"physics_steps_remaining": b.get("physics_steps_remaining", 0), **b}
+
+    def end_episode(self) -> dict[str, Any]:
+        return {"final": self.episode.get("final") or {}, "terminal_reason": "truncated"}
+
+    def close(self) -> None:
+        pass
+
+
+def build_replay_environment(
+    environment_kwargs: dict[str, Any], max_turns: int, run_dir: Path, episode: dict
+):
+    """``AbcCodeEnvironment`` (same kwargs as the GRPO config) whose episode is the recording."""
+    from abc_halo import environment as halo_env  # noqa: PLC0415  (needs Halo)
+
+    from abc_rl.tasks import get_task  # noqa: PLC0415
+
+    class _Replaying(halo_env.AbcCodeEnvironment):
+        def _open_episode(self, ctx, executor):
+            env = ReplayEnv(run_dir, episode)
+            spec = get_task(str(ctx["task"]))
+            obs, info = env.reset(spec.name, int(ctx["seed"]), None)
+            dt = float(info["backend_info"].get("physics_dt_s") or 0.002)
+            return (
+                halo_env._Episode(env=env, executor=executor, task=spec, physics_dt_s=dt),
+                obs,
+                info,
+            )
+
+    return _Replaying(**{**environment_kwargs, "max_turns": max_turns})
+
+
+def _parts(content: Any, images: dict[str, str], prefix: str) -> tuple[Any, list[str]]:
+    """OpenAI ``image_url`` data URIs -> Halo ``{"type": "image", "image": path}`` parts."""
+    if isinstance(content, str):
+        return content, []
+    out, used = [], []
+    for part in content:
+        if part.get("type") != "image_url":
+            out.append({"type": "text", "text": part["text"]})
+            continue
+        url = part["image_url"]["url"]
+        if not url.startswith(_DATA_URL):
+            raise ValueError(f"Expected a PNG data URI, got {url[:40]!r}")
+        array = np.asarray(
+            Image.open(io.BytesIO(base64.b64decode(url[len(_DATA_URL) :]))).convert("RGB")
+        )
+        rel = images.get(_array_key(array))
+        if rel is None:
+            raise ValueError("An image in the prompt is not one of the episode's recorded images")
+        out.append({"type": "image", "image": f"{prefix}/{rel}"})
+        used.append(rel)
+    return out, used
+
+
+def episode_rows(
+    run_dir: str | Path,
+    *,
+    environment_kwargs: dict[str, Any],
+    max_turns: int,
+    image_prefix: str,
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """One row per assistant turn of a recorded teacher episode; returns rows and image paths used."""
+    run_dir = Path(run_dir)
+    episode = json.loads((run_dir / "episode.json").read_text())
+    env = build_replay_environment(environment_kwargs, max_turns, run_dir, episode)
+    ctx = {
+        "task": episode["task"],
+        "seed": episode["seed"],
+        "perturbation": (episode.get("options") or {}).get("perturbation"),
+        "sdk_profile": env.sdk_profile,
+    }
+    replay = env  # the stand-in's image index lives on the episode's env object
+    ids, steps = env.reset([episode["instruction"]], [ctx])
+    eid, step = ids[0], steps[0]
+    rows, used_all = [], set()
+    try:
+        for k, turn in enumerate(episode["turns"]):
+            reply = (turn.get("policy_output") or {}).get("raw_text")
+            if not reply:
+                raise ValueError(f"Turn {turn['turn']} of {run_dir} has no recorded reply")
+            images = replay._abc_episodes[replay._trajectories[eid].info["abc_episode"]].env.images
+            messages, used = [], []
+            for m in step.observation:
+                content, u = _parts(m["content"], images, image_prefix)
+                messages.append({"role": m["role"], "content": content})
+                used += u
+            messages.append({"role": "assistant", "content": reply})
+            used_all |= set(used)
+            n_images = sum(
+                1
+                for m in messages
+                if not isinstance(m["content"], str)
+                for p in m["content"]
+                if p["type"] == "image"
+            )
+            chars = sum(
+                len(m["content"])
+                if isinstance(m["content"], str)
+                else sum(len(p.get("text", "")) for p in m["content"])
+                for m in messages
+            )
+            h, w = environment_kwargs.get("image_size", (480, 640))
+            rows.append(
+                {
+                    "messages": json.dumps(messages),
+                    "id": f"{run_dir.name}-t{k + 1:02d}",
+                    "episode": run_dir.name,
+                    "task": episode["task"],
+                    "seed": int(episode["seed"]),
+                    "turn": k + 1,
+                    "n_assistant": sum(m["role"] == "assistant" for m in messages),
+                    "n_images": n_images,
+                    "tokens_est": chars // _CHARS_PER_TOKEN
+                    + n_images * h * w // _PIXELS_PER_IMAGE_TOKEN,
+                }
+            )
+            if k + 1 < len(episode["turns"]):
+                step = env.step([eid], [reply])[0]
+    finally:
+        env.cleanup([eid])
+        env.close()
+    return rows, used_all
+
+
+def write_rows(
+    run_dirs: Sequence[str | Path],
+    out_dir: str | Path,
+    *,
+    environment_kwargs: dict[str, Any],
+    max_turns: int,
+    file_name: str = "train.jsonl",
+) -> dict[str, Any]:
+    """Write ``<out_dir>/<file_name>`` and copy every referenced image under ``<out_dir>/images``."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stats = {"episodes": 0, "rows": 0, "images": 0, "tokens_est": [], "assistant_turns_in_rows": 0}
+    with open(out_dir / file_name, "w") as f:
+        for run_dir in run_dirs:
+            run_dir = Path(run_dir)
+            prefix = f"images/{run_dir.name}"
+            rows, used = episode_rows(
+                run_dir,
+                environment_kwargs=environment_kwargs,
+                max_turns=max_turns,
+                image_prefix=prefix,
+            )
+            for rel in used:
+                target = out_dir / prefix / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(run_dir / rel, target)
+            for row in rows:
+                f.write(json.dumps(row) + "\n")
+                stats["tokens_est"].append(row["tokens_est"])
+                stats["assistant_turns_in_rows"] += row["n_assistant"]
+            stats["episodes"] += 1
+            stats["rows"] += len(rows)
+            stats["images"] += len(used)
+    tokens = stats.pop("tokens_est")
+    stats["tokens_est"] = {
+        "total": int(sum(tokens)),
+        "max_row": int(max(tokens, default=0)),
+        "mean_row": int(round(sum(tokens) / len(tokens))) if tokens else 0,
+    }
+    # Each row trains all its assistant turns; distinct turns = rows.
+    stats["assistant_turn_repetition"] = round(
+        stats["assistant_turns_in_rows"] / max(1, stats["rows"]), 3
+    )
+    return stats

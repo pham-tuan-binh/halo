@@ -1,0 +1,224 @@
+"""Plan text: the few sentences before each cell, varied in wording and in order.
+
+Every sentence states only what a student could know: its readings, the logged
+tool positions, the printed results of earlier cells, the robot state and its
+own choices. Variation is in structure (which sentences, in what order) as well
+as in wording.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+
+_AXIS_WORDS = {
+    "x": ("forward", "away from the robot", "along +x"),
+    "-x": ("back toward the robot", "toward the bases", "along -x"),
+    "y": ("to the robot's left", "along +y", "left"),
+    "-y": ("to the robot's right", "along -y", "right"),
+    "z": ("up", "higher", "along +z"),
+    "-z": ("down", "lower", "along -z"),
+}
+
+
+class Phrases:
+    """Seeded phrase choices for one episode."""
+
+    def __init__(self, rng: np.random.Generator) -> None:
+        self.rng = rng
+
+    def pick(self, options: Sequence[str]) -> str:
+        return str(options[int(self.rng.integers(len(options)))])
+
+    def join(self, *groups: Sequence[str], shuffle_from: int = 1) -> str:
+        """Sentences in order, the ones from ``shuffle_from`` on in a random order."""
+        head = [g for g in groups[:shuffle_from] if g]
+        tail = [g for g in groups[shuffle_from:] if g]
+        order = self.rng.permutation(len(tail)) if len(tail) > 1 else range(len(tail))
+        return " ".join([*head, *[tail[i] for i in order]])
+
+    def step_words(self, axis: str, size_m: float) -> str:
+        sign = "-" if size_m < 0 else ""
+        word = self.pick(_AXIS_WORDS[sign + axis])
+        return f"{abs(size_m) * 100:.0f} cm {word}"
+
+    # ------------------------------------------------------------------ turns
+    def first(self, designator: str, at: str, arm: str, side: str, h_m: float, step: str) -> str:
+        see = self.pick(
+            [
+                f"In the top view {designator} is at about {at}.",
+                f"I can see {designator} near {at} in the first image.",
+                f"{designator[0].upper() + designator[1:]} sits at roughly {at} in the top view.",
+            ]
+        )
+        arm_s = self.pick(
+            [
+                f"It is on the {side} side, so I use the {arm} arm.",
+                f"The {arm} arm is the closer one.",
+                f"I will work with the {arm} gripper; the target is on its side.",
+            ]
+        )
+        method = self.pick(
+            [
+                "The camera is uncalibrated, so first I measure how the image moves when the gripper moves by known amounts.",
+                "No calibration is given: I will learn the image-to-workspace relation from the gripper's own motion.",
+                "Before moving to it I need the mapping from image positions to workspace positions, so I probe with the gripper.",
+            ]
+        )
+        cell = self.pick(
+            [
+                f"This cell lowers the gripper to {h_m * 100:.0f} cm (image A), then moves it {step}; the top view after the cell shows the second pose.",
+                f"Lower to {h_m * 100:.0f} cm and show the view (A), then step {step} and let the automatic top view show it.",
+                f"First the gripper goes down to {h_m * 100:.0f} cm with a picture (A), then {step}; every pose is logged from robot.state().",
+            ]
+        )
+        order = self.pick(["sam", "msa", "sma"])
+        parts = {"s": see, "a": arm_s, "m": method}
+        return " ".join([parts[k] for k in order] + [cell])
+
+    def second(self, arm: str, a: str, b: str, step_b: str, step_c: str) -> str:
+        read = self.pick(
+            [
+                f"In image A the {arm} gripper is at {a}; in the latest top view it is at {b}.",
+                f"The gripper reads {a} in image A and {b} in the newest view.",
+                f"Sightings so far: {a} (image A) and {b} (latest view).",
+            ]
+        )
+        cell = self.pick(
+            [
+                f"Two more steps, {step_b} (image B) and {step_c}, so all three directions are covered.",
+                f"Next I move {step_b}, show image B, then {step_c}; with that the map has x, y and z.",
+                f"To fit a full map I still need two directions: {step_b} and then {step_c}.",
+            ]
+        )
+        return self.join(read, cell)
+
+    def go(
+        self,
+        arm: str,
+        c: str,
+        d: str,
+        designator: str,
+        height_m: float,
+        above_m: float,
+        target_at: str | None,
+        estimator: str,
+    ) -> str:
+        read = self.pick(
+            [
+                f"Image B shows the gripper at {c} and the latest view at {d}.",
+                f"The gripper is at {c} in image B and at {d} now.",
+            ]
+        )
+        reread = (
+            f" {designator[0].upper() + designator[1:]} is at {target_at} in this view; I use the mean of this and my first reading."
+            if target_at
+            else ""
+        )
+        height = self.pick(
+            [
+                f"It looks about {height_m * 100:.1f} cm tall.",
+                f"From its size and shading I judge its top at about {height_m * 100:.1f} cm.",
+                f"I estimate its height at {height_m * 100:.1f} cm.",
+            ]
+        )
+        fit = (
+            "A least-squares fit of image position against the four logged positions gives"
+            if estimator == "affine"
+            else "The image differences between the four sightings give"
+        )
+        cell = self.pick(
+            [
+                f"{fit} how the image changes per metre in x, y and z, which also corrects for the parallax between the gripper's height and the object's. Then I go {above_m * 100:.1f} cm above its top.",
+                f"{fit} the local map (height included). I convert the target reading to a workspace point at the object's height and move {above_m * 100:.1f} cm above it.",
+            ]
+        )
+        return self.join(read + reread, height, cell)
+
+    def check(
+        self,
+        at: str,
+        tol_m: float,
+        on_close: str,
+        target_at: str | None,
+        designator: str,
+        misread_fix: str | None,
+    ) -> str:
+        read = self.pick(
+            [
+                f"In the latest view the gripper is at {at}.",
+                f"The gripper now reads {at}.",
+                f"Gripper in the newest image: {at}.",
+            ]
+        )
+        fix = ""
+        if misread_fix:
+            fix = (
+                f" The gripper is over {misread_fix}, not {designator}: I picked the wrong object."
+                f" {designator[0].upper() + designator[1:]} is at {target_at}."
+            )
+        elif target_at:
+            fix = f" {designator[0].upper() + designator[1:]} reads {target_at} in this view."
+        rule = self.pick(
+            [
+                f"The cell turns the offset into centimetres with the map; under {tol_m * 100:.1f} cm I {on_close}, otherwise I step by the correction and look again.",
+                f"If the remaining error is below {tol_m * 100:.1f} cm I {on_close}; if not, I correct and check once more.",
+                f"Compute the error from the map: small enough (< {tol_m * 100:.1f} cm) means I {on_close}; larger means one more correction.",
+            ]
+        )
+        return self.join(read + fix, rule)
+
+    def check_offset(self, offset: str, designator: str, tol_m: float, on_close: str) -> str:
+        read = self.pick(
+            [
+                f"In the latest view {designator} is {offset}.",
+                f"Gripper and target are close in the image now: the target sits {offset}.",
+                f"Reading the target against the gripper in this view: {offset}.",
+            ]
+        )
+        rule = self.pick(
+            [
+                f"The map turns that offset into centimetres (the height column takes out the parallax); under {tol_m * 100:.1f} cm I {on_close}, otherwise I step by it.",
+                f"Converted with the map, if the error is below {tol_m * 100:.1f} cm I {on_close}; if not, one more correction.",
+            ]
+        )
+        return f"{read} {rule}"
+
+    def unreachable(self) -> str:
+        return self.pick(
+            [
+                "That goal was out of reach in one move. I take a shorter step, halfway toward it, and look again.",
+                "The motion was rejected as unreachable, so nothing moved. A half step toward the goal first, then I re-check.",
+            ]
+        )
+
+    def low(self, at: str, kind: str) -> str:
+        head = self.pick(
+            [
+                "The episode did not end, so the rung is not met yet.",
+                "No completion was detected after that motion.",
+            ]
+        )
+        return f"{head} In the latest view: {at}. I recompute the horizontal error at this height and adjust {kind}."
+
+    def lift(self, gap_mm: float, dz_m: float) -> str:
+        return self.pick(
+            [
+                f"The fingers stopped {gap_mm:.1f} mm apart, so something is between them. Lift {dz_m * 100:.0f} cm and check the gap again.",
+                f"Finger gap {gap_mm:.1f} mm: the object is held. I lift by {dz_m * 100:.0f} cm.",
+            ]
+        )
+
+    def missed(self, gap_mm: float) -> str:
+        return self.pick(
+            [
+                f"The fingers closed to {gap_mm:.1f} mm, so they hold nothing. Open, go back up and look again.",
+                f"Gap {gap_mm:.1f} mm means a miss. I re-open, rise to the hover height and re-check the position.",
+            ]
+        )
+
+    def stop(self, reason: str) -> str:
+        return self.pick(
+            [f"{reason} I stop and report it honestly.", f"{reason} I end the episode and say so."]
+        )
