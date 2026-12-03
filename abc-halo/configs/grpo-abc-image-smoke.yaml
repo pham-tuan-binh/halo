@@ -5,9 +5,9 @@
 # Each frame is 640x480 = 20x15 merged patches = 300 image tokens on Qwen3.5 (32 px), at most 2 frames per prompt.
 #
 # Serve (GPU 1), no tool parser (the environment reads the python block out of the text); the --limit-mm-per-prompt
-# spelling is unvalidated on vLLM 0.32:
+# flag is accepted by vLLM 0.32 (limit_mm_per_prompt {'image': 2}):
 #   VLLM_MODEL=Qwen/Qwen3.5-2B VLLM_CUDA_DEVICES=1 VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER=qwen3 \
-#   VLLM_EXTRA_ARGS="--chat-template /jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja --max-model-len 32768 --limit-mm-per-prompt.image 2" \
+#   VLLM_EXTRA_ARGS="--chat-template /jinja-templates/qwen3/qwen3.5-native.jinja --max-model-len 32768 --limit-mm-per-prompt.image 2" \
 #     docker compose -f docker-compose.vllm.yml up -d vllm-server
 # Train (GPU 0), from the checkout root inside the training image:
 #   bash abc-halo/scripts/install_runtime.sh
@@ -16,7 +16,7 @@
 
 # --- Model ---
 model_name_or_path: Qwen/Qwen3.5-2B
-chat_template: jinja-templates/qwen3/qwen3.5-reasoning-effort.jinja  # serve with the same file
+chat_template: jinja-templates/qwen3/qwen3.5-native.jinja  # renders image_url parts; the reasoning-effort template is text-only (400 on images). Serve with the same file
 force_chat_template: true
 attn_implementation: flash_attention_2
 
