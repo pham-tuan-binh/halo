@@ -69,6 +69,8 @@ class Message:
     routing_mask: str | None = None
     routing_prompt_tokens: int | None = None
     prompt_token_ids: list[int] | None = None
+    # The ids of the images the turn's request carried, in prompt order (``image_parts.request_image_ids``).
+    prompt_image_ids: tuple[str, ...] | None = None
     thinking_cap: int | None = None
     reasoning_tokens: int | None = None
     # The turn flags behind ``untrainable``: cut by the engine, every call refused or unknown, ended on nothing.
@@ -157,6 +159,8 @@ class Trajectory:
     # The level the rollout stamps, so a re-render states what the model ran under and the reasoning terms read the
     # level's budget and price.
     reasoning_effort: str | None = None
+    # Each image observation's bytes once, by id, after ``compact_trajectory_images``; empty for a text episode.
+    images: dict[str, bytes] = field(default_factory=dict)
 
     _assistant_count: int = field(default=0, repr=False)
 

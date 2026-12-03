@@ -22,6 +22,7 @@ from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
 
 from halo.environments.environment_base import EnvironmentBase
 from halo.environments.episodes.episode_keys import CONTEXT_OVERFLOW_KEY
+from halo.environments.episodes.image_parts import compact_trajectory_images
 from halo.environments.episodes.reasoning_effort import EpisodeEffort, bind_episode_effort
 from halo.environments.registry import EnvironmentSpec, RegisteredEnvironment, build_environment, resolve_environment
 from halo.environments.rollout_config import RolloutConfig
@@ -310,6 +311,8 @@ class EnvironmentActor:
         )
         traj = played.trajectory
         episode_metrics = env.rollout_metrics(traj)
+        # Each image once, as bytes: the record crosses Ray, the TP broadcast and the prefetch queue per episode.
+        compact_trajectory_images(traj)
         episode_metrics["episode/context_overflow"] = float(played.lost_turn is not None)
         if played.lost_turn is not None:
             traj.info[CONTEXT_OVERFLOW_KEY] = True

@@ -19,6 +19,7 @@ from halo.environments.episodes.episode_keys import (
     SANDBOX_FAULT_KEY,
 )
 from halo.environments.episodes.episode_scoring import REWARD_PENDING_KEY, EpisodeGrade, EpisodeScoringMixin
+from halo.environments.episodes.image_parts import keep_last_images
 from halo.environments.episodes.messages import EnvStep, Message, StepOutcome, Trajectory, engine_view
 from halo.environments.episodes.reasoning_effort import REASONING_BUDGET_KEY, REASONING_PRICE_KEY, EffortProfilesMixin
 from halo.environments.episodes.turn_recovery import (
@@ -58,6 +59,9 @@ class EnvironmentBase(ToolCallAccountingMixin, TurnRecoveryMixin, EffortProfiles
     # only per-turn training rows render what the engine saw.
     rewrites_history_in_view: bool = False
 
+    # The image parts the view keeps, the last ones; ``None`` keeps every one.
+    max_prompt_images: int | None = None
+
     def __init__(
         self,
         max_turns: int | None = None,
@@ -71,12 +75,14 @@ class EnvironmentBase(ToolCallAccountingMixin, TurnRecoveryMixin, EffortProfiles
         tool_error_penalty: float | None = None,
         tool_reward_cap: float | None = None,
         reward_terms: Sequence[RewardTerm | Mapping[str, Any]] | None = None,
+        max_prompt_images: int | None = None,
         **kwargs,
     ):
         """Every knob is a YAML ``environment_kwargs`` key. ``max_length_cutoff_recoveries``: unproductive turns an
         episode may recover from (``None`` = all in budget). ``reasoning_effort``: ``low``/``medium``/``high``,
         ``"random"`` (one draw per episode) or ``None``. ``carry_reasoning``: send the last assistant turn's reasoning
-        back to the engine. ``reward_terms``: ``None`` is the env's own grade at weight 1.
+        back to the engine. ``reward_terms``: ``None`` is the env's own grade at weight 1. ``max_prompt_images``: the
+        view keeps only the last that many image parts (``None`` = all), which rewrites earlier turns.
 
         Any other keyword raises: the registry forwards the whole ``env_config``, so an unbound key is a typo or a knob
         of another ``env_type``.
@@ -96,6 +102,10 @@ class EnvironmentBase(ToolCallAccountingMixin, TurnRecoveryMixin, EffortProfiles
         self._init_tool_pricing(tool_success_reward, tool_error_penalty, tool_reward_cap)
         self._init_effort_profiles(reasoning_effort, reasoning_effort_profiles)
         self._init_rewards(reward_terms)
+        require_int(type(self).__name__, ge=1, **present(max_prompt_images=max_prompt_images))
+        self.max_prompt_images = max_prompt_images
+        if max_prompt_images is not None:
+            self.rewrites_history_in_view = True
         if kwargs:
             raise TypeError(
                 f"{type(self).__name__} got unexpected environment option(s) {sorted(kwargs)}. Every "
@@ -189,7 +199,8 @@ class EnvironmentBase(ToolCallAccountingMixin, TurnRecoveryMixin, EffortProfiles
 
     def observation_view(self, messages: Sequence[Message]) -> list[Message]:
         """What the engine reads for the turn after ``messages``; the trainer's per-turn re-render reads the same."""
-        return engine_view(messages, self.carry_reasoning)
+        view = engine_view(messages, self.carry_reasoning)
+        return view if self.max_prompt_images is None else keep_last_images(view, self.max_prompt_images)
 
     def rollout_metrics(self, trajectory: Trajectory) -> dict[str, float]:
         """Per-episode metrics the trainer means, by full path: ``outcome/*`` (added by task envs), ``episode/*``,
@@ -311,6 +322,7 @@ class EnvironmentBase(ToolCallAccountingMixin, TurnRecoveryMixin, EffortProfiles
                 routing_mask=ctx.get("routing_mask"),
                 routing_prompt_tokens=ctx.get("routing_prompt_tokens"),
                 prompt_token_ids=ctx.get("prompt_token_ids"),
+                prompt_image_ids=ctx.get("prompt_image_ids"),
                 thinking_cap=ctx.get("thinking_cap"),
                 reasoning_tokens=ctx.get("reasoning_tokens"),
                 # An engine abort is a cut turn too: the fragment must never train as a natural stop.

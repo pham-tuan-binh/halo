@@ -14,6 +14,7 @@ import backoff
 from halo.environments.environment_base import AsyncEnvironmentBase, EnvironmentBase
 from halo.environments.episodes.candidate_logprobs import CandidateLogprobs
 from halo.environments.episodes.episode_keys import EPISODE_ERROR_KEY, LAST_TURN_KEY
+from halo.environments.episodes.image_parts import request_image_ids
 from halo.environments.episodes.messages import EnvStep, Trajectory
 from halo.environments.episodes.reasoning_effort import EpisodeEffort
 from halo.environments.rollout_config import RolloutConfig
@@ -33,6 +34,7 @@ _TURN_STAMPS = (
     "token_logprobs",
     "candidates",
     "prompt_token_ids",
+    "prompt_image_ids",
     "routing_mask",
     "routing_prompt_tokens",
     "thinking_cap",
@@ -186,9 +188,10 @@ def step_context_from_generation(
     thinking_cap: int | None = None,
     reasoning_end_token_id: int | None = None,
     last_turn: bool = False,
+    prompt_image_ids: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """The context an ``env.step`` receives, stamped from one turn's generation; ``last_turn`` when the output budget
-    affords no further turn."""
+    affords no further turn, ``prompt_image_ids`` the images its request carried."""
     step_ctx = {key: value for key, value in (context or {}).items() if key not in _TURN_STAMPS}
     step_ctx["finish_reason"] = gen.finish_reason
     if last_turn:
@@ -216,6 +219,8 @@ def step_context_from_generation(
         step_ctx["routing_prompt_tokens"] = gen.routing_prompt_tokens
     if captured and gen.prompt_token_ids:
         step_ctx["prompt_token_ids"] = gen.prompt_token_ids
+    if prompt_image_ids:
+        step_ctx["prompt_image_ids"] = prompt_image_ids
     if thinking_cap is not None:
         step_ctx["thinking_cap"] = thinking_cap
     reasoning_tokens = sampled_reasoning_tokens(gen.token_ids, reasoning_end_token_id)
@@ -318,6 +323,7 @@ async def play_episode(
                 thinking_cap=effort.thinking_cap,
                 reasoning_end_token_id=rollout.reasoning_end_token_id,
                 last_turn=effort.turn_caps(generated) is None,
+                prompt_image_ids=request_image_ids(step.observation),
             )
             step = (await episode.step([eid], [gen.text], [step_ctx]))[0]
         trajectory = step.trajectory
