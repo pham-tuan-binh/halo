@@ -21,7 +21,7 @@ from pathlib import Path
 def _load(dirs: list[Path]) -> list[dict]:
     out = []
     for d in dirs:
-        for path in sorted(d.glob("episodes.*.jsonl")):
+        for path in sorted(d.glob("episodes*.jsonl")):
             out += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     return out
 
@@ -61,7 +61,8 @@ def main() -> None:
     if args.rows:
         for line in args.rows.read_text().splitlines():
             r = json.loads(line)
-            release[r["id"]] = bool((r.get("reset") or {}).get("release_success"))
+            if r.get("reset"):
+                release[r["id"]] = bool(r["reset"]["release_success"])
     by_bin: dict[str, list[dict]] = collections.defaultdict(list)
     by_bin_task: dict[str, list[dict]] = collections.defaultdict(list)
     for e in episodes:
