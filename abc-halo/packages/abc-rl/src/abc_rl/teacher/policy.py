@@ -396,24 +396,36 @@ class TeacherPolicy:
             z = h + self.params["servo_above_m"]
             self.derived.append(z)
             body = self.writer.descend_block(fmt(z), then_close=False)
-            return body, f"lower to {z * 100:.1f} cm and check again from close by", "servo"
+            return (
+                body,
+                f"take out the small remaining error while lowering to {z * 100:.1f} cm, then check again from close by",
+                "servo",
+            )
         if self.rung == "reach_above":
             msg = f"The {self.arm} gripper hovers above {self.designator}; last measured error under tolerance."
             body = self.writer.descend_block(self.writer.n["hover"], then_close=False)
             return (
                 body + f"\ndone({msg!r})",
-                "rise straight up to the hover height and call done()",
+                "take out the remaining error at the hover height and call done()",
                 "end",
             )
         if self.rung == "reach":
             z = max(0.015, h + float(self.rng.choice([-0.01, -0.005, 0.0])))
             self.derived.append(z)
             body = self.writer.descend_block(fmt(z), then_close=False)
-            return body, f"descend to {z * 100:.1f} cm", "low"
+            return (
+                body,
+                f"descend to {z * 100:.1f} cm, correcting the small remaining error on the way",
+                "low",
+            )
         z = max(0.012, h * 0.5)
         self.derived.append(z)
         body = self.writer.descend_block(fmt(z), then_close=True)
-        return body, f"descend to {z * 100:.1f} cm and close the fingers", "grasp"
+        return (
+            body,
+            f"descend to {z * 100:.1f} cm , taking out the small remaining error, and close the fingers",
+            "grasp",
+        )
 
     def _tol(self) -> float:
         return self.params["tol_hover_m"] if self.stage == "hover" else self.params["tol_m"]

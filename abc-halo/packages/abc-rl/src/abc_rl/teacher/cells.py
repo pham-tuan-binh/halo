@@ -480,10 +480,11 @@ class CellWriter:
         return r.fill("\n".join(lines)) + "\n"
 
     def descend_block(self, z_expr: str, *, then_close: bool) -> str:
-        """Body for ``on_close``: go down to ``z_expr`` at the current xy (and close)."""
+        """Body for ``on_close`` (``err`` is in scope): go to ``z_expr`` at the corrected xy (and close)."""
         n = self.n
+        # Within tolerance is not zero: take the remaining small error out on the way down.
         lines = [f"p = {n['log']}[-1]"]
-        lines += self._guarded(self.move(f"(p[0], p[1], {z_expr})"))
+        lines += self._guarded(self.move(f"(p[0] + err[0], p[1] + err[1], {z_expr})"))
         if then_close:
             lines.append("robot.gripper(**{ARM: 0.0})")
         lines += self._log_view(None)
