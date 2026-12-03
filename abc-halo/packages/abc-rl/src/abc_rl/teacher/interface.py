@@ -39,6 +39,11 @@ class Interface:
         h, w = self.image_size
         return round(u * 1000.0 / w), round(v * 1000.0 / h)
 
+    @property
+    def one_cell_probe(self) -> bool:
+        """Three images per observation fit the whole probe in one cell."""
+        return self.max_images_per_observation >= 3
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -57,6 +62,7 @@ INTERFACES: dict[str, Interface] = {
         coords="grid1000",
         coords_phrase="(x, y) on the image's 0-1000 grid",
         position_only_moves=True,
+        max_images_per_observation=3,
     ),
 }
 

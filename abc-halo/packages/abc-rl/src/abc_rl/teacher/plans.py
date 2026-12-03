@@ -77,6 +77,35 @@ class Phrases:
         parts = {"s": see, "a": arm_s, "m": method}
         return " ".join([parts[k] for k in order] + [cell])
 
+    def first_one_cell(
+        self,
+        designator: str,
+        at: str,
+        arm: str,
+        side: str,
+        home: str,
+        h_m: float,
+        steps: list[str],
+    ) -> str:
+        see = self.pick(
+            [
+                f"In the top view {designator} is at about {at}, and the {arm} gripper at {home}.",
+                f"I read {designator} at {at}; the {arm} gripper sits at {home} in the same image.",
+            ]
+        )
+        arm_s = f"The target is on the {side} side, so the {arm} arm does the work."
+        method = self.pick(
+            [
+                "The camera is uncalibrated: I measure the image-to-workspace map from the gripper's own moves.",
+                "No calibration is given, so one probe cell first: known moves, one image after each.",
+            ]
+        )
+        cell = (
+            f"Down to {h_m * 100:.0f} cm (image A), {steps[0]} (image B), then {steps[1]}; with the start pose "
+            "that is four sightings at two heights, enough for a map in x, y and z."
+        )
+        return " ".join([see, arm_s, method, cell])
+
     def second(self, arm: str, a: str, b: str, step_b: str, step_c: str) -> str:
         read = self.pick(
             [
@@ -97,18 +126,22 @@ class Phrases:
     def go(
         self,
         arm: str,
-        c: str,
-        d: str,
+        seen: list[str],
         designator: str,
         height_m: float,
         above_m: float,
         target_at: str | None,
         estimator: str,
     ) -> str:
+        labels = ["image A", "image B", "the latest view"][-len(seen) :]
         read = self.pick(
             [
-                f"Image B shows the gripper at {c} and the latest view at {d}.",
-                f"The gripper is at {c} in image B and at {d} now.",
+                "The gripper reads "
+                + ", ".join(f"{s} in {lab}" for s, lab in zip(seen, labels, strict=True))
+                + ".",
+                "Gripper sightings: "
+                + "; ".join(f"{lab} {s}" for s, lab in zip(seen, labels, strict=True))
+                + ".",
             ]
         )
         reread = (

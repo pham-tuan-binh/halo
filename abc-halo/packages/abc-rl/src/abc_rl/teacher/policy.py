@@ -96,6 +96,10 @@ class TeacherPolicy:
         self.renders: list[dict[str, Any]] = []
         self._hook_renders()
         self.sightings: list[_Sighting] = []
+        if self.interface.one_cell_probe:
+            # The first image already shows the gripper at its start pose: sighting 0.
+            home = self.oracle.tool(self.arm)
+            self.sightings.append(_Sighting(home, self.oracle.project(home)))
         self.phase = "probe1"
         self.stage = "hover"
         self.events: list[str] = []
@@ -281,6 +285,8 @@ class TeacherPolicy:
     def _turn_probe1(self, obs: Observation, r: Readings) -> tuple[str, str]:
         self._probe_plan()
         t = self._read_target()
+        if self.interface.one_cell_probe:
+            return self._probe_one_cell(t, r)
         step = self.probe["steps"][0]
         axis = self.params["axes"][0]
         side = "left" if self.target.center[1] > 0 else "right"
@@ -295,6 +301,28 @@ class TeacherPolicy:
         off = self.probe["offset"]
         cell = self.writer.probe_first(r, t, to_h=(off[0], off[1], off[2]), step=step, yaw=self.yaw)
         self.phase = "probe2"
+        return plan, cell
+
+    def _probe_one_cell(self, t: Reading, r: Readings) -> tuple[str, str]:
+        home = self._read_gripper(0)
+        flat = [
+            (a, st)
+            for a, st in zip(self.params["axes"], self.probe["steps"], strict=True)
+            if a != "z"
+        ]
+        side = "left" if self.target.center[1] > 0 else "right"
+        plan = self.say.first_one_cell(
+            self.designator,
+            self._coords(self.target_reading),
+            self.arm,
+            side,
+            self._coords(home.value),
+            self.params["work_h_m"],
+            [self.say.step_words(a, sum(st)) for a, st in flat],
+        )
+        off = self.probe["offset"]
+        cell = self.writer.probe_fast(r, t, home, (off[0], off[1], off[2]), [st for _, st in flat])
+        self.phase = "go"
         return plan, cell
 
     def _turn_probe2(self, obs: Observation, r: Readings) -> tuple[str, str]:
@@ -312,7 +340,8 @@ class TeacherPolicy:
         return plan, cell
 
     def _turn_go(self, obs: Observation, r: Readings) -> tuple[str, str]:
-        g2, g3 = self._read_gripper(2), self._read_gripper(3)
+        first = 1 if self.interface.one_cell_probe else 2
+        grips = {i: self._read_gripper(i) for i in range(first, 4)}
         target = None
         if self.rng.random() < self.config.reread_target_prob:
             first = np.asarray(self.target_reading, float)
@@ -320,22 +349,21 @@ class TeacherPolicy:
             self.target_reading = tuple((first + np.asarray(target.value, float)) / 2)
         height = self._read_height()
         new_yaw = None
-        if self.rung in ("touch", "grasp_lift") and not self.interface.position_only_moves:
+        if self.rung in ("touch", "grasp_lift"):
             new_yaw = self._grasp_yaw()
             if new_yaw != self.yaw:
                 self.yaw = new_yaw
         self.hover = self.height + self.params["above_m"]
         plan = self.say.go(
             self.arm,
-            self._coords(g2.value),
-            self._coords(g3.value),
+            [self._coords(g.value) for _, g in sorted(grips.items())],
             self.designator,
             self.height,
             self.params["above_m"],
             self._coords(target.value) if target else None,
             self.style.estimator,
         )
-        cell = self.writer.go_hover(r, g2, g3, height, target, self.params["above_m"], new_yaw)
+        cell = self.writer.go_hover(r, grips, height, target, self.params["above_m"], new_yaw)
         self.phase = "check"
         return plan, cell
 

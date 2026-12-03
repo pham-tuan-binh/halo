@@ -160,7 +160,7 @@ class CellWriter:
         n = self.n
         lines = [
             f"ARM = {self.arm!r}",
-            f"YAW = {_yaw(yaw)}",
+            f"YAW = {'None' if self.i.position_only_moves and yaw == 0 else _yaw(yaw)}",
             f"{n['log']} = []",
             f"{n['pix']} = {{}}",
         ]
@@ -183,6 +183,11 @@ class CellWriter:
             return [
                 f"def {go}(p, grip=None):",
                 "    extra = {} if grip is None else {ARM + '_gripper': grip}",
+                "    if YAW is not None:  # a chosen finger direction, if the arm can hold it there",
+                "        try:",
+                "            return robot.move(**{ARM: Pose(tuple(p), top_down(YAW))}, **extra)",
+                "        except UnreachableError:",
+                "            pass",
                 "    return robot.move(**{ARM: tuple(p)}, **extra)",
             ]
         orients = [
@@ -269,6 +274,41 @@ class CellWriter:
         lines.append(self._print_log())
         return r.fill("\n".join(lines)) + "\n"
 
+    def probe_fast(
+        self,
+        r: Readings,
+        target: Reading,
+        home: Reading,
+        to_h: tuple[float, float, float],
+        steps: list[tuple[float, float, float]],
+    ) -> str:
+        """One probe cell: the home pose (seen in the first image) is sighting 0; lower to
+        working height (image A, 1), step (image B, 2), step again (automatic view, 3)."""
+        n = self.n
+        lines = []
+        if self.s.comments:
+            lines.append(
+                "# Probe: log the pose of every image, then fit the map from them next turn."
+            )
+        lines += self._helpers(0.0)
+        lines.append(f"{n['target']} = {r.slot(target)}")
+        lines += self._log_view(None)
+        lines.append(
+            f"{n['pix']}[0] = {r.slot(home)}  # gripper in the first image, at its start pose"
+        )
+        lines.append(f"s = {n['log']}[0]")
+        dx, dy, z = to_h
+        lines.append(self.move(f"({_plus('s[0]', dx)}, {_plus('s[1]', dy)}, {fmt(z)})", grip="1.0"))
+        lines += self._log_view("A")
+        lines.append(f"p = {n['log']}[-1]")
+        lines.append(self.move(_offset("p", steps[0])))
+        lines += self._log_view("B")
+        lines.append(f"p = {n['log']}[-1]")
+        lines.append(self.move(_offset("p", steps[1])))
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return r.fill("\n".join(lines)) + "\n"
+
     def probe_second(
         self,
         r: Readings,
@@ -295,8 +335,7 @@ class CellWriter:
     def go_hover(
         self,
         r: Readings,
-        g2: Reading,
-        g3: Reading,
+        grips: dict[int, Reading],
         height: Reading,
         target: Reading | None,
         above_m: float,
@@ -307,7 +346,7 @@ class CellWriter:
         lines = []
         if self.s.comments:
             lines.append("# Fit the image map from the four sightings, then go above the target.")
-        lines += [f"{n['pix']}[2] = {r.slot(g2)}", f"{n['pix']}[3] = {r.slot(g3)}"]
+        lines += [f"{n['pix']}[{i}] = {r.slot(g)}" for i, g in sorted(grips.items())]
         if target is not None:
             lines.append(
                 f"{n['target']} = tuple((np.asarray({n['target']}, float) + {r.slot(target)}) / 2)"

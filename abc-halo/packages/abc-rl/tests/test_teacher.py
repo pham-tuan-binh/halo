@@ -73,8 +73,7 @@ def test_every_cell_style_compiles(seed):
             w.probe_second(Readings(), g(0), g(1), (0.0, 0.1, 0.0), (0.0, 0.0, 0.05)),
             w.go_hover(
                 Readings(),
-                g(2),
-                g(3),
+                {2: g(2), 3: g(3)},
                 Reading("h", "height", (0.05,), (0.05,)),
                 g(8),
                 0.075,
@@ -92,6 +91,9 @@ def test_every_cell_style_compiles(seed):
                 1.0,
                 False,
                 rel=Reading("o", "offset", (12, -4), (10, -3)),
+            ),
+            w.probe_fast(
+                Readings(), g(9), g(0), (0.0, -0.02, 0.11), [(0.1, 0.0, 0.0), (0.0, 0.1, 0.0)]
             ),
             w.lift(0.1),
             w.regrasp(0.07),
