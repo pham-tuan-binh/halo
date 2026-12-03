@@ -12,7 +12,7 @@ This folder is a uv workspace. The copies of `abc-harness` and `abc-rl` under
 Upstream ABC stays outside the repository and is fetched by a script.
 
 Contents: Layout · Quickstart on CPU · Halo mapping · SDK profiles ·
-Perturbations · Task catalogue · Rungs · Dataset · Training · Evaluation ·
+Estimated depth · Perturbations · Task catalogue · Rungs · Dataset · Training · Evaluation ·
 What is validated · Runtime on the Halo image · Limitations
 
 ## Layout
@@ -63,7 +63,7 @@ uv pip install --python .venv-halo/bin/python --no-deps -e .. -e packages/abc-ha
 | --- | --- |
 | `environment_type` | `abc_code`, registered by importing `abc_halo.environment` |
 | class | `AbcCodeEnvironment(AsyncEnvironmentBase)`, `DEFAULT_MAX_TURNS = 12` |
-| dataset row | `prompt` + `task`, `seed`, `perturbation`, `sdk_profile`, `max_physics_steps` (`context_fields`) |
+| dataset row | `prompt` + `task`, `seed`, `perturbation`, `sdk_profile`, `depth_source`, `max_physics_steps` (`context_fields`) |
 | `_reset_single_async` | builds an `AbcCodeEnv` (task, seed, perturbation, SDK profile, limits) on the episode's own worker thread; system turn = rules + SDK description; first user turn = instruction, robot state, budgets |
 | assistant turn | a short plan and one ```python block; extraction rules of `abc_rl.policies.text.extract_code` |
 | `_step_single_async` | runs the block as one cell (`AbcCodeEnv.step`); the feedback is the next user turn. No tool calls, so the server runs without a tool parser |
@@ -77,8 +77,9 @@ uv pip install --python .venv-halo/bin/python --no-deps -e .. -e packages/abc-ha
 `environment_kwargs`: `observation` (`text` or `image`), `sdk_profile`
 (default `minimal`), `perturbation` (default `none`), `sandbox`
 (`subprocess`), `image_size` (480x640), `max_images_per_observation` (2),
-`image_history_turns` (2), `enable_depth`, `backend` (`fake` for CPU tests).
-A row's `sdk_profile` and `perturbation` override the defaults.
+`image_history_turns` (2), `enable_depth`, `depth_source` (`estimated`),
+`backend` (`fake` for CPU tests). A row's `sdk_profile`, `perturbation` and
+`depth_source` override the defaults.
 
 Observation modes are one `environment_kwargs` key:
 
@@ -103,6 +104,7 @@ because Halo's driver cleans up only episodes whose reset returned.
 | --- | --- | --- |
 | `full` | every SDK name, `annotate`, `Frame`, `robot.info()` | RGB, depth, intrinsics, `cam_to_workspace`, `pixel_to_world`/`deproject`/`project` |
 | `minimal` | `robot.state/look/move/move_waypoints/gripper/wait/home`, `show`, `done`, `Pose` and orientation helpers, SDK exceptions, `np`, `math` | `CameraImage`: `.rgb`, `.width`, `.height`, `.camera`, `.time_s` |
+| `minimal_depth` | as `minimal` | as `minimal`, plus `.depth` with `look(camera, depth=True)`: estimated metres, no calibration (next section) |
 
 The parent process enforces the profile: `info` and depth are refused and no
 calibration crosses into the cell. The `minimal` SDK description states that
@@ -111,6 +113,53 @@ measuring the pixel-to-workspace mapping by moving a gripper. It also leaves
 out the workspace bounds and backend notes. Training uses `minimal`; scripted
 controllers and the `full` description (pinned byte for byte by a test) are
 unchanged.
+
+## Estimated depth
+
+On a real robot a monocular depth model can give depth from the RGB image, so the
+`minimal_depth` profile adds that to `minimal`: `robot.look(camera, depth=True).depth`
+is an H x W float32 map in metres along the viewing axis. Camera intrinsics and pose
+stay hidden. The SDK text is the same whatever the source: the map is an estimate,
+noisy, smoothed at edges, may miss thin parts, and its scale and offset can be wrong
+and change from image to image.
+
+The source is a per-row setting (`depth_source`, or `EnvConfig.depth_source`):
+
+| Source | What `depth` is | Cost per look | Ground truth reachable |
+| --- | --- | --- | --- |
+| `sim` | the simulator's depth buffer | one depth render | yes (it is the buffer) |
+| `sim_noisy` | that buffer degraded by `abc_rl.depth.sources.NoiseModel`, fitted to the estimator, seeded per episode | one depth render and the degradation | degraded only |
+| `estimated` | Depth Anything V2 Metric-Indoor Small on the RGB frame | the model; no depth render | no: the server never asks the backend for depth, and the provider sees only the RGB array |
+
+`scene_config["depth_source"]` records the source in every episode (`none` for
+profiles without provider depth; for `estimated` the Hub repo, revision and image
+processor; for `sim_noisy` the seed and noise parameters).
+
+The estimator (`abc_rl/depth/estimator.py`) is
+`depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf` at `8078d68a`: 24.8M
+parameters, 99 MB, ungated, Apache-2.0, image processor pinned to the torchvision
+backend. It needs torch, torchvision and transformers, which the Halo image has; on
+the CPU uv environment, `uv sync --extra depth` (abc-rl's `depth` extra) adds them.
+It loads once per process and is shared by the episodes of that actor
+(`ABC_DEPTH_DEVICE`, `ABC_DEPTH_THREADS`).
+
+In our scenes its raw output is far off scale (the top view about 2.8 times too far,
+wrist views 5 to 7 times), after a per-frame scale and shift the top camera is within
+5-6 % on the table and 8-10 % on objects, the frame as a whole is flatter than the
+scene (arms and walls most) while objects stand out of the table more than they
+should, and its scale changes by a median factor of 1.28 between frames of one
+episode on the top camera. Perturbations do not change these numbers. One look costs
+0.35 s on 8 CPU threads (1.7 s on 1) and the model 0.6-0.9 GB of RSS per actor
+process; a GPU has not been measured.
+
+The scripted `minimal` reach reference with depth added (objects and their heights
+from the depth map mapped onto the fitted table plane) solves, over 88 episodes per
+source (`reach_above` and `reach`, `mild` and `strong`, the same seeds): 21 without
+depth, 31 with `sim`, 9 with `sim_noisy`, 7 with `estimated`. Exact depth helps;
+the estimate, read as heights, makes things worse; `sim_noisy` predicts the estimated
+outcome where `sim` overstates it. Train on `sim_noisy` (never on `sim` alone) and
+evaluate on `estimated`. Measurements, images, the fitted `sim_noisy` model and the
+rung test are in `baseline-sample/depth/README.md`.
 
 ## Perturbations
 
