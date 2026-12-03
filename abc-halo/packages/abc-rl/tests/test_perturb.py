@@ -105,6 +105,8 @@ def _episode(perturbation, task="handover", seed=5):
     with AbcCodeEnv(_sim_config(perturbation)) as env:
         _, info = env.reset(task, seed)
         fields = _model_fields(env)
+        state = env.backend.get_state()
+        fields["home_joints"] = np.array([*state.left.joints, *state.right.joints])
         rgb = env.backend.render("top").rgb.copy()
         record = info["scene_config"]["perturbation"]
     return fields, rgb, record
@@ -142,6 +144,7 @@ def test_restore_writes_back_every_model_value():
         assert "render" not in vars(env.backend)
     for name in before:
         assert np.array_equal(before[name], after[name]), name
+    # (the home pose is backend state, not a model edit: restore leaves it to the next reset)
 
 
 @pytest.mark.slow

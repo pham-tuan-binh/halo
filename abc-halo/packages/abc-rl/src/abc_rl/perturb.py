@@ -69,8 +69,7 @@ class PerturbationConfig:
     image_jpeg_quality: tuple[int, int] | None = None
     friction_scale: Range = (1.0, 1.0)
     mass_scale: Range = (1.0, 1.0)
-    #: Home-pose joint noise (rad) for joints 1-3 and 4-6; needs the backend's
-    #: ``set_home_joints`` hook (requested from the backend owner, not yet there).
+    #: Home-pose joint noise (rad) for joints 1-3 and 4-6, via ``AbcBackend.set_home_joints``.
     home_joint_rad: Range = (0.0, 0.0)
 
     @property
@@ -116,6 +115,7 @@ _STRONG = PerturbationConfig(
     image_jpeg_quality=(60, 95),
     friction_scale=(0.7, 1.3),
     mass_scale=(0.8, 1.25),
+    home_joint_rad=(0.05, 0.1),
 )
 
 #: Ranges from docs/abc_task_survey.md section 7; ``mild`` is its stage-1 camera band.
@@ -142,6 +142,7 @@ PRESETS: dict[str, PerturbationConfig] = {
         image_noise_sigma=2.0,
         friction_scale=(0.85, 1.15),
         mass_scale=(0.9, 1.1),
+        home_joint_rad=(0.02, 0.04),
     ),
     "strong": _STRONG,
     # Held-out band: camera jitter 1.5x the training range.
@@ -226,9 +227,13 @@ def apply_perturbation(
     import mujoco  # lazy: a fake-backend episode never imports MuJoCo
 
     rng = perturbation_rng(task, seed, config.name)
+    # First: the backend re-runs its reset settle from the new home pose.
+    home = _jitter_home(backend, rng, config.home_joint_rad)
     model, data = backend.sim.model, backend.sim.data
     edits = _ModelEdits(model, applied)
     rec = applied.record
+    if home is not None:
+        rec["home_joint_noise_rad"] = home
 
     rec["top_camera"] = _jitter_camera(
         edits,
@@ -252,24 +257,32 @@ def apply_perturbation(
     rec["lights"] = _perturb_lights(edits, rng, config)
     rec["surfaces"] = _recolour_surfaces(edits, rng, config, avoid_task_hues)
     rec["objects"] = _scale_object_physics(edits, rng, config)
-    lo, hi = config.home_joint_rad
-    if lo or hi:
-        set_home = getattr(backend, "set_home_joints", None)
-        if set_home is None:
-            raise NotImplementedError(
-                "home_joint_rad needs AbcBackend.set_home_joints, which this backend does not have"
-            )
-        noise = {
-            arm: rng.uniform(-1, 1, 6) * np.array([lo] * 3 + [hi] * 3) for arm in ("left", "right")
-        }
-        set_home(noise)
-        rec["home_joint_noise_rad"] = {a: v.tolist() for a, v in noise.items()}
     mujoco.mj_forward(model, data)
     if config.changes_images:
         image_seed = int(rng.integers(2**63))
         rec["image_seed"] = image_seed
         _wrap_render(backend, config, image_seed, applied)
     return applied
+
+
+_HOME_ATTEMPTS = 8
+
+
+def _jitter_home(backend: Any, rng: np.random.Generator, ranges: Range) -> dict[str, Any] | None:
+    """Offset the home joints by ``±ranges`` (joints 1-3, 4-6); an offset that puts an arm in
+    contact is redrawn, and after ``_HOME_ATTEMPTS`` refusals the nominal pose stays."""
+    lo, hi = ranges
+    if not (lo or hi):
+        return None
+    scale = np.array([lo] * 3 + [hi] * 3)
+    for attempt in range(_HOME_ATTEMPTS):
+        noise = {arm: rng.uniform(-1.0, 1.0, 6) * scale for arm in ("left", "right")}
+        try:
+            backend.set_home_joints(noise)
+        except ValueError:
+            continue
+        return {"attempt": attempt, **{arm: v.tolist() for arm, v in noise.items()}}
+    return {"attempt": _HOME_ATTEMPTS, "rejected": True}
 
 
 class _ModelEdits:
