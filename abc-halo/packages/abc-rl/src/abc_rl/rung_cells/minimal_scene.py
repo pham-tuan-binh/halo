@@ -22,10 +22,14 @@ OBJECT_Z_M = 0.04  # assumed height of a blob's centroid above the table
 ASSUMED_HEIGHT_M = 0.055  # no height is measured; goals assume a low object
 
 
-def calibrate():
-    """Park, take the empty background, probe the grasp point at known poses, fit the camera."""
+def calibrate(depth=False):
+    """Park, take the empty background, probe the grasp point at known poses, fit the camera.
+
+    With ``depth`` (minimal_depth profile) the background view's depth map is returned too.
+    """
     park_arms()
-    background = rgb()
+    view = robot.look("top", depth=True) if depth else robot.look("top")
+    background = view.rgb.astype(int)
     X, uv = [], []
     for x, y, z in PROBES_LEFT:
         targets = {"left": Pose((x, y, z), top_down(0.0)), "right": Pose((x, -y, z), top_down(0.0))}
@@ -44,7 +48,7 @@ def calibrate():
         f"calibrated probes={len(X)} kept={kept} residual_px={residual:.1f} "
         f"camera_m={np.round(cam['C'], 3)} f_px={cam['f']:.0f}"
     )
-    return cam, background
+    return (cam, background, view.depth) if depth else (cam, background)
 
 
 def table_pixels(cam, shape):

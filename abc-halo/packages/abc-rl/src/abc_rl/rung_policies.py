@@ -3,7 +3,8 @@
 Blind policies send fixed cells that never look at a camera; they bound what a
 rung pays for motion that ignores the scene (Q17). Reference policies prove a
 rung is achievable through the public SDK and measure its ceiling: ``full``
-uses depth and calibration, ``minimal`` uses only RGB images and tool poses.
+uses depth and calibration, ``minimal`` uses only RGB images and tool poses,
+``minimal_depth`` adds the profile's estimated depth map to ``minimal``.
 """
 
 from __future__ import annotations
@@ -156,20 +157,23 @@ def parse_instruction(text: str) -> tuple[str, dict[str, dict[str, str] | None]]
 
 
 class ReferencePolicy:
-    """Scripted reference for reach_above, reach, reach_both (both profiles) and
+    """Scripted reference for reach_above, reach, reach_both (every profile) and
     grasp_lift (``full`` only). It reads only the instruction, images and tool poses
-    (plus depth and calibration under ``full``), never simulator state."""
+    (plus depth and calibration under ``full``, estimated depth under
+    ``minimal_depth``), never simulator state."""
 
     def __init__(self, *, profile: str) -> None:
-        if profile not in ("full", "minimal"):
-            raise ValueError(f"Expected profile in ['full', 'minimal'], got {profile!r}")
+        if profile not in ("full", "minimal", "minimal_depth"):
+            raise ValueError(
+                f"Expected profile in ['full', 'minimal', 'minimal_depth'], got {profile!r}"
+            )
         self.profile = profile
         self.name = f"reference:{profile}"
         self._cells: list[str] = []
 
     def reset(self, observation: Observation) -> None:
         parsed = parse_instruction(observation.instruction)
-        if parsed is None or (parsed[0] == "grasp_lift" and self.profile == "minimal"):
+        if parsed is None or (parsed[0] == "grasp_lift" and self.profile != "full"):
             self._cells = ['done("reference: rung not covered")\n']
             return
         rung, targets = parsed
@@ -190,6 +194,9 @@ class ReferencePolicy:
                 _rung_cell("minimal_scene") + _rung_cell("resolve"),
             ]
             act = spec + _MINIMAL_ACT
+            if self.profile == "minimal_depth":
+                helpers.append(_rung_cell("minimal_depth"))
+                act = spec + _MINIMAL_DEPTH_ACT
         self._cells = [*helpers, act, "done()\n"]
 
     def act(self, observation: Observation) -> str | None:
@@ -230,3 +237,8 @@ for key, obj in picked.items():
     except UnreachableError as e:
         print("unreachable", arm, e)
 """
+
+_MINIMAL_DEPTH_ACT = """cam, background, est = calibrate(depth=True)
+objects = find_objects_depth(cam, background, est)
+print("objects", [(tuple(round(c, 3) for c in o["center"]), round(o["height_m"], 3), o["receptacle"]) for o in objects])
+""" + _MINIMAL_ACT.split("\n", 3)[3]

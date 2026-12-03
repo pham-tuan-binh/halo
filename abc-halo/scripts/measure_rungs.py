@@ -118,6 +118,7 @@ def reference(args: argparse.Namespace) -> None:
         EnvConfig(
             sdk_profile=args.policy,
             enable_depth=args.policy == "full",
+            depth_source=args.depth_source,
             record_video=False,
             sandbox="subprocess",
             perturbation=args.perturbation,
@@ -142,13 +143,14 @@ def reference(args: argparse.Namespace) -> None:
                 final = env.end_episode().get("final", {})
                 break
             obs, _, _, _, info = env.step(code)
-            log.append(obs.feedback[-600:])
+            log.append(obs.feedback if args.keep_feedback else obs.feedback[-600:])
             final = info.get("final", final)
         native = final.get("settled_native") or {}
         row = {
             "mode": "reference",
             "policy": args.policy,
             "perturbation": args.perturbation,
+            "depth_source": args.depth_source if args.policy == "minimal_depth" else None,
             "scene": args.scene,
             "family": task.family,
             "rung": args.rung,
@@ -180,7 +182,8 @@ def summarize(args: argparse.Namespace) -> None:
     groups: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
     for line in open(args.out):
         row = json.loads(line)
-        key = (row["mode"], row["policy"], row.get("perturbation", ""), row["scene"], row["rung"])
+        policy = row["policy"] + (f"/{row['depth_source']}" if row.get("depth_source") else "")
+        key = (row["mode"], policy, row.get("perturbation", ""), row["scene"], row["rung"])
         groups[key].append(row)
     for key, rows in sorted(groups.items()):
         objective = sum(float(r["objective"] or 0.0) for r in rows) / len(rows)
@@ -203,7 +206,8 @@ def main() -> None:
     r = sub.add_parser("reference")
     r.add_argument("--scene", required=True, choices=sorted(RUNG_LADDERS))
     r.add_argument("--rung", required=True)
-    r.add_argument("--policy", choices=["full", "minimal"], required=True)
+    r.add_argument("--policy", choices=["full", "minimal", "minimal_depth"], required=True)
+    r.add_argument("--depth-source", default="estimated", choices=["sim", "sim_noisy", "estimated"])
     r.add_argument("--seeds", default="0-9")
     r.add_argument("--perturbation", default="none")
     r.add_argument("--keep-feedback", action="store_true")
