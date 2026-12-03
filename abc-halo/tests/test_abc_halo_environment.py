@@ -261,6 +261,17 @@ def test_image_mode_attaches_sized_png_parts(isolated_registry):
     env.cleanup([eid])
 
 
+def test_image_mode_replaces_a_sliver_image_with_a_note(isolated_registry):
+    env = _env(observation="image")
+    eid, _ = _reset(env)
+    step = _step(env, eid, _reply("show(robot.look('top').rgb[:3], 'rows')"))
+    parts = step.observation[-1]["content"]
+    texts = [p["text"] for p in parts if p["type"] == "text"]
+    assert "[image: camera image, rows: not shown, 80x3 px; show() images at least 32 px on each side]" in texts
+    assert [_png_size(p["image_url"]["url"]) for p in parts if p["type"] == "image_url"] == [(80, 60)]
+    env.cleanup([eid])
+
+
 def test_image_history_keeps_only_the_latest_frames(isolated_registry):
     env = _env(observation="image", image_history_turns=1)
     assert env.rewrites_history_in_view

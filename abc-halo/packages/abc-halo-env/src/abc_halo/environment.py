@@ -64,6 +64,10 @@ CELL_STATUSES = ("ok", "error", "unreachable", "timeout", "budget_exhausted", "r
 _EPISODE_KEY = "abc_episode"
 _OUTCOME_KEY = "abc_outcome"
 _CLOSE_TIMEOUT_S = 60.0
+#: Qwen-VL processors refuse an image with a side under one merged patch or an aspect ratio over 200, and the
+#: server answers that request 400, which ends the episode as an error.
+_MIN_IMAGE_SIDE_PX = 32
+_MAX_IMAGE_ASPECT = 200
 
 
 @dataclass
@@ -455,6 +459,16 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
         for image in chosen:
             label = f", {image.label}" if image.label else ""
+            height, width = image.array.shape[:2]
+            if min(height, width) < _MIN_IMAGE_SIDE_PX or max(height, width) > _MAX_IMAGE_ASPECT * min(height, width):
+                parts.append(
+                    {
+                        "type": "text",
+                        "text": f"[image: camera {image.camera}{label}: not shown, {width}x{height} px; "
+                        f"show() images at least {_MIN_IMAGE_SIDE_PX} px on each side]",
+                    }
+                )
+                continue
             parts.append({"type": "text", "text": f"[image: camera {image.camera}{label}]"})
             parts.append({"type": "image_url", "image_url": {"url": _png_data_uri(image.array)}})
         return parts
