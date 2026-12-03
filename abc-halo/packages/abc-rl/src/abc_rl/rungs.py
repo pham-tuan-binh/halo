@@ -224,6 +224,7 @@ class RungScorer:
             if target not in reset.objects:
                 raise ValueError(f"Target {target!r} not among objects {sorted(reset.objects)}")
         self._radius_m: dict[str, float] = {}
+        self._reset_distance_m: dict[str, float] = {}
 
     @property
     def _segment_rung(self) -> str:
@@ -238,6 +239,7 @@ class RungScorer:
                 self._radius_m[key] = float(
                     np.clip(d, 2 * self.th.reach_tol_m, self.th.reach_falloff_m)
                 )
+                self._reset_distance_m[key] = d
             dist[key] = d
             terms[key] = falloff(d, self.th.reach_tol_m, self._radius_m[key]) ** 2
         return dist, terms
@@ -251,6 +253,17 @@ class RungScorer:
         if rung in ("reach_above", "reach", "reach_both", "touch"):
             dist, terms = self._reach_terms(state)
             metrics["tool_distance_m"] = {k: round(v, 4) for k, v in dist.items()}
+            metrics["reset_tool_distance_m"] = {
+                k: round(v, 4) for k, v in self._reset_distance_m.items()
+            }
+            metrics["target_box_m"] = {
+                k: [
+                    [round(v, 4) for v in state.objects[n].lo],
+                    [round(v, 4) for v in state.objects[n].hi],
+                ]
+                for k, n in self.plan.targets.items()
+            }
+            metrics["tools_m"] = {a: [round(float(v), 4) for v in state.tools[a]] for a in ARMS}
             within = all(d <= th.reach_tol_m for d in dist.values())
             reach = float(np.mean(list(terms.values())))
             if rung == "touch":

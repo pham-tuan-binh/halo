@@ -156,6 +156,7 @@ def abc_backend_factory(
 ) -> RobotBackend:
     """Real ABC-Sim backend for ``task`` and ``seed``."""
     from abc_rl.backend import AbcBackend  # lazy: mujoco and abc_sim are heavy imports
+    from abc_rl.backend.core import FINGER_MARKER_RGBA
 
     backend = AbcBackend(
         task=task.abc_task,
@@ -165,6 +166,8 @@ def abc_backend_factory(
         physics_budget=limits.max_physics_steps,
         randomization=resolve_randomization(task, options) or None,
     )
+    if get_profile(config.sdk_profile).finger_markers:
+        backend.paint_fingers(FINGER_MARKER_RGBA)
     if getattr(task, "rung", None) is not None:
         from abc_rl.rung_scene import install_rung  # lazy: only rung tasks need it
 
@@ -305,6 +308,13 @@ def _jsonable(x: Any) -> Any:
     if hasattr(x, "to_dict"):
         return _jsonable(x.to_dict())
     return repr(x)
+
+
+def _motion_warnings(message: str) -> list[str]:
+    """The warning sentences of a successful motion's message (blocked arm, object in the
+    fingers); the leading "Executed ..." sentence and planning notes are dropped."""
+    keys = ("away from its commanded pose", "something is between the fingers")
+    return ["WARNING: " + s.strip() for s in message.split(". ") if any(k in s for k in keys)]
 
 
 def normalized_improvement(final_reward: float, reset_reward: float) -> float:
@@ -835,6 +845,7 @@ class AbcCodeEnv:
     def _feedback(self, cell: CellResult, cell_steps: int, reason: str | None) -> str:
         """Model-visible feedback, built only from the CellResult and budgets."""
         lim = self.limits
+        warnings_shown = get_profile(self.config.sdk_profile).motion_warnings
         lines = [f"Cell {self._turn} status: {cell.status}"]
         if cell.done_requested:
             lines.append(f"done() called{': ' + cell.done_message if cell.done_message else ''}")
@@ -860,6 +871,8 @@ class AbcCodeEnv:
                 parts.append(f"grippers L {m.state.left.gripper:.2f} R {m.state.right.gripper:.2f}")
                 if m.status != "ok" and m.message and m.message not in (cell.error or ""):
                     parts.append(m.message)
+                elif m.status == "ok" and warnings_shown:
+                    parts.extend(_motion_warnings(m.message))
                 lines.append(" | ".join(parts))
         lines.append(f"physics steps this cell: {cell_steps}")
         lines.append(

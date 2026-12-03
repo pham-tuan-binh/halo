@@ -1,0 +1,119 @@
+# Robot SDK (Python)
+
+You control a bimanual robot (two arms, `left` and `right`, each with a parallel
+gripper) by writing Python cells. Each cell runs in a persistent interpreter:
+variables and helper functions you define stay available in later cells, unless
+a timeout or crash restarts the interpreter and clears them. After each cell you
+get its `print()` output, its error, and the images it passed to `show()`.
+`np` (numpy) and `math` are preloaded. Allowed imports: math, cmath, numpy,
+itertools, functools, collections, dataclasses, typing, random, statistics,
+json, re, time, copy, heapq, bisect, fractions. Not available: cv2, scipy,
+skimage, PIL, matplotlib, torch, traceback, files, network, `open`,
+`eval`/`exec`, `time.sleep` (use `robot.wait`).
+
+## Frames and units
+- Workspace frame W, metres, right-handed: +x forward (away from the robot bases,
+  across the table), +y to the robot's left (the left arm is at +y), +z up.
+  z = 0 is the table surface; x = 0 is the line through the two arm bases;
+  y = 0 is midway between them.
+- Positions are plain (x, y, z) tuples of floats: add numbers to them
+  (`(x + 0.05, y, z)`); `.offset()` exists only on Pose objects.
+- The grasp point (the tool position) is the point centred between the finger
+  pads; robot.state() reports it exactly for each arm. In the images, the left
+  gripper's two fingers are magenta and the right gripper's are cyan; the grasp
+  point is between the lower ends of the two coloured fingers.
+- Gripper opening: 0.0 = fully closed, 1.0 = fully open.
+
+## Images and image coordinates
+- robot.look(camera="top") -> CameraImage with .rgb (H x W x 3 uint8 array),
+  .width, .height, .camera, .time_s. Cameras: "top" and "left_wrist",
+  "right_wrist" (on each wrist, looking at the fingers). The top camera is
+  mounted above and behind the arm bases, looking forward and down, so in the
+  top image +x (forward) points roughly up and +y (the robot's left) roughly
+  left. How many image units a centimetre is, and the exact directions, must
+  be measured.
+- Image coordinates are (x, y) on a 0-1000 scale of the image, whatever its
+  pixel size: x = 0 at the left edge and 1000 at the right edge, y = 0 at the
+  top edge and 1000 at the bottom edge.
+- Read positions from the images by eye and write them as numbers, for
+  example "the bowl is at (612, 455)". This is more reliable than thresholding
+  the array with numpy, which picks up the arms, shadows and table edges. In a
+  .rgb array, pixel column = x * width / 1000 and row = y * height / 1000.
+- The cameras are uncalibrated: their exact pose and field of view differ
+  between episodes, and no camera parameters are provided. How image
+  positions map to workspace positions has to be measured by moving a gripper
+  (next section).
+- show(image, label="") attaches an image to this cell's result; you see it
+  after the cell. Use at most two per cell: you see three images per turn, the
+  shown ones first and then the top view after the cell, added automatically.
+
+## Finding a workspace position from the image
+Measure the mapping with a gripper, near where you need it:
+1. Read the target's image position from the top image.
+2. In one cell, move a gripper to a known point at a safe height near the
+   target, then by a known step along x, then along y (e.g. 5 cm each), and
+   show(robot.look("top"), ...) after each move: you see all three positions.
+3. Read where the grasp point (between the coloured fingertips) appears in each
+   image.
+   The image shift per metre along x and along y is your local mapping; it
+   holds near that height.
+4. Solve for the workspace step that brings the grasp point onto the target in
+   the image and make the whole step in one move. Look, read both positions
+   again, and correct.
+5. Points higher above the table appear shifted in the top image compared with
+   the table point straight below them, more the higher they are (several cm
+   at 10 cm up). Do the final alignment with the grasp point 2-3 cm above the
+   object's top, then change only z: x and y stay exact.
+
+## Motion (simulated time passes; costs physics steps)
+- robot.move(left=None, right=None, left_gripper=None, right_gripper=None,
+  duration=None). `left`/`right` are an (x, y, z) position or a Pose; None
+  holds that arm. Both arms arrive together. Given only a position, the robot
+  chooses the gripper orientation itself: pointing straight down where it can,
+  tilted forward where straight down cannot reach. Pass a Pose to fix the
+  orientation: Pose((x, y, z), top_down(yaw)) points straight down with the
+  fingers closing along W y (yaw=0) or W x (yaw=math.pi/2).
+- robot.move_waypoints([{"left": .., "right": .., "left_gripper": ..,
+  "right_gripper": .., "duration": ..}, ...]): several waypoints as one motion.
+- robot.reachable(arm, position) -> bool: whether `arm` can move there; plans
+  only, nothing moves and no time passes.
+- robot.gripper(left=None, right=None): grippers only. robot.wait(seconds):
+  hold still. robot.home(): both arms to the start pose, grippers open.
+- An unreachable target raises UnreachableError before anything moves; str(e)
+  says why. Catch it: `try: robot.move(left=p) except UnreachableError as e:
+  print(e)`.
+- done(message="") ends the episode after this cell. Call it only after you
+  have checked the result in the image.
+
+## Limits
+- Cell length <= 12000 characters; printed output is truncated to
+  4000 characters; compute time per cell <= 20 s.
+
+## Example (made-up numbers)
+Cell 1, probe the mapping near the target:
+```python
+robot.move(left=(0.30, 0.10, 0.12))             # a known point
+show(robot.look("top"), "left at (0.30, 0.10, 0.12)")
+robot.move(left=(0.35, 0.10, 0.12))             # +5 cm in x
+show(robot.look("top"), "left at (0.35, 0.10, 0.12)")
+robot.move(left=(0.35, 0.15, 0.12))             # +5 cm in y; the top view after the cell shows it
+```
+Cell 2, after reading the grasp point at (420, 610), (424, 540) and (354, 538)
+in the three images and the target at (380, 470):
+```python
+p0, px, py = np.array([420, 610]), np.array([424, 540]), np.array([354, 538])
+J = np.column_stack([(px - p0) / 0.05, (py - px) / 0.05])  # image units per metre of x, y
+dx, dy = np.linalg.solve(J, np.array([380, 470]) - py)     # workspace step to the target
+x, y, z = robot.state().left.pose.position
+robot.move(left=(x + dx, y + dy, z))
+show(robot.look("top"), "after the step")
+print(round(dx, 3), round(dy, 3))
+```
+
+## This robot
+- Arm bases: left at (0, +0.31, 0), right at (0, -0.31, 0), on the table edge at x = 0. The table top spans x 0.05 to 0.645 and y -0.65 to +0.65; its surface is z = 0.
+- Start (home) pose: both grasp points about 0.35 m up in front of their bases, near (0.20, +0.31, 0.35) for the left arm and (0.16, -0.29, 0.37) for the right, fingers pointing forward (+x).
+- Reach: each arm covers the table on its own side and up to about 0.2 m past the centre line y = 0. Use the left arm for targets at y > 0 and the right arm for y < 0. Near the table nothing is reachable beyond about x = 0.6.
+- Pointing straight down works up to about x = 0.45 and 0.12 m above the table; higher or farther out the robot tilts the gripper forward. The grasp point needs z >= 0.
+- Objects on the table are 2 to 12 cm tall. A grasp point 0.15 m above the table clears them; to hover over an object, go about 5 cm above its top.
+- Max tool speed 0.25 m/s; gripper max opening 96 mm.

@@ -59,6 +59,26 @@ _BLOCKED_ROT_RAD = math.radians(5.0)
 # reach z <= 0.15 m and x <= 0.5 m.
 _WORKSPACE_BOUNDS_M = {"x": (0.05, 0.60), "y": (-0.60, 0.60), "z": (0.0, 0.40)}
 _TABLE_EXTENT_W_M = {"x": (0.05, 0.645), "y": (-0.65, 0.65)}
+#: Finger colours of profiles with ``finger_markers``: magenta left, cyan right, both at
+#: least 40 degrees of hue from every colour a task names (``perturb._TASK_HUES_DEG``).
+FINGER_MARKER_RGBA = {"left": (1.0, 0.1, 0.75, 1.0), "right": (0.0, 0.85, 0.95, 1.0)}
+#: Robot facts for profiles without calibration (``minimal_v2``): mounting, reach and
+#: heights, nothing about the cameras. Reach measured with ``check`` and the
+#: ``abc_harness.orientation`` candidates on a 0.1 m grid at z 0.03 / 0.10 / 0.20.
+OPERATOR_NOTES = (
+    "Arm bases: left at (0, +0.31, 0), right at (0, -0.31, 0), on the table edge at x = 0. "
+    "The table top spans x 0.05 to 0.645 and y -0.65 to +0.65; its surface is z = 0.",
+    "Start (home) pose: both grasp points about 0.35 m up in front of their bases, near "
+    "(0.20, +0.31, 0.35) for the left arm and (0.16, -0.29, 0.37) for the right, "
+    "fingers pointing forward (+x).",
+    "Reach: each arm covers the table on its own side and up to about 0.2 m past the "
+    "centre line y = 0. Use the left arm for targets at y > 0 and the right arm for y < 0. "
+    "Near the table nothing is reachable beyond about x = 0.6.",
+    "Pointing straight down works up to about x = 0.45 and 0.12 m above the table; higher "
+    "or farther out the robot tilts the gripper forward. The grasp point needs z >= 0.",
+    "Objects on the table are 2 to 12 cm tall. A grasp point 0.15 m above the table clears "
+    "them; to hover over an object, go about 5 cm above its top.",
+)
 
 
 def _fmt(v) -> str:
@@ -98,6 +118,7 @@ class AbcBackend:
         self.on_control_step = on_control_step
         self._randomization_request = randomization
         self._closed = False
+        self._painted: list[tuple[int, int, np.ndarray]] = []  # (geom, matid, rgba) to restore
         self._over = False
         self._idle_canvas = None
         self._reset_kept_model = False
@@ -306,11 +327,36 @@ class AbcBackend:
         """Mark the episode over; later ``execute`` calls step nothing."""
         self._over = True
 
+    def paint_fingers(self, rgba: dict[str, Sequence[float]]) -> None:
+        """Colour the finger meshes of each arm in ``rgba`` (arm -> RGBA in 0..1).
+
+        A marker a real gripper can carry: it changes how the fingers look in every
+        camera and nothing else. Undone at ``close`` so a pooled simulator stays clean.
+        """
+        m = self._env.model
+        for arm, colour in rgba.items():
+            if arm not in ARMS:
+                raise ValueError(f"Expected arm in {list(ARMS)}, got {arm!r}")
+            fingers = {
+                mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, f"{arm}_link_{side}_finger")
+                for side in ("left", "right")
+            }
+            for g in range(m.ngeom):
+                # Group 2 holds the visual meshes; collision geoms are not rendered.
+                if m.geom_bodyid[g] in fingers and m.geom_group[g] == 2:
+                    self._painted.append((g, int(m.geom_matid[g]), m.geom_rgba[g].copy()))
+                    m.geom_matid[g] = -1
+                    m.geom_rgba[g] = np.asarray(colour, dtype=float)
+
     def close(self) -> None:
         """Free the renderer; the simulator goes back to the process pool when reuse is on."""
         if self._closed:
             return
         self._closed = True
+        m = self._env.model
+        for g, matid, rgba in reversed(self._painted):
+            m.geom_matid[g], m.geom_rgba[g] = matid, rgba
+        self._painted.clear()
         if self.profile.reuse_env and fast.pool.capacity > 0:
             dirty = model_fingerprint(self._env.model) != self._model_fingerprint
             # Keep the render context (0.1-0.5 GB) only for tasks whose reset keeps the model.
@@ -462,6 +508,7 @@ class AbcBackend:
                 "table_extent_W": {k: list(v) for k, v in _TABLE_EXTENT_W_M.items()},
                 "final_hold_s": _FINAL_HOLD_S,
                 "min_tool_z_m": _MIN_TOOL_Z_M,
+                "operator_notes": list(OPERATOR_NOTES),
             },
         )
 
