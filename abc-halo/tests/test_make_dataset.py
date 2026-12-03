@@ -91,3 +91,15 @@ def test_heldout_rows_refuse_an_aided_profile(tmp_path):
         tmp_path / "eval", "--splits", "train", "eval", "--eval-sdk-profile", "minimal_v2"
     )
     assert {r["sdk_profile"] for r in aided_eval["eval"]} == {"minimal_v2"}
+
+
+def test_sdk_profile_mix_assigns_train_profiles_in_exact_proportion(tmp_path):
+    args = ("--splits", "train", "--train-rows", "40", "--generator-seed", "3")
+    mixed = _make(
+        tmp_path / "a", *args, "--sdk-profile-mix", "minimal_v2=0.25,minimal_v2_unaided=0.75"
+    )
+    profiles = [r["sdk_profile"] for r in mixed["train"]]
+    assert profiles.count("minimal_v2") == 10 and profiles.count("minimal_v2_unaided") == 30
+    plain = _make(tmp_path / "b", *args)
+    strip = [{k: v for k, v in r.items() if k != "sdk_profile"} for r in mixed["train"]]
+    assert strip == [{k: v for k, v in r.items() if k != "sdk_profile"} for r in plain["train"]]

@@ -296,7 +296,28 @@ def build_rows(args: argparse.Namespace) -> dict[str, list[dict[str, Any]]]:
             )
     for split_rows in rows.values():
         rng.shuffle(split_rows)
+    if getattr(args, "sdk_profile_mix", "") and "train" in rows:
+        _mix_profiles(rows["train"], args.sdk_profile_mix, args.generator_seed)
     return rows
+
+
+def _mix_profiles(train_rows: list[dict[str, Any]], text: str, seed: int) -> None:
+    """Give train rows profiles in the exact proportions of ``text`` (e.g. an aided and an
+    unaided profile for a curriculum), assigned by a permutation of their own seed."""
+    mix = _parse_mix(text)
+    unknown = sorted(set(mix) - set(PROFILES))
+    if unknown:
+        raise ValueError(f"Expected --sdk-profile-mix names in {sorted(PROFILES)}, got {unknown}")
+    total, n = sum(mix.values()), len(train_rows)
+    counts = {name: int(n * w / total) for name, w in mix.items()}
+    by_remainder = sorted(mix, key=lambda k: n * mix[k] / total - counts[k], reverse=True)
+    for name in by_remainder[: n - sum(counts.values())]:
+        counts[name] += 1
+    order = list(range(n))
+    random.Random(f"sdk-profile-mix-{seed}").shuffle(order)
+    names = [name for name, c in counts.items() for _ in range(c)]
+    for i, name in zip(order, names, strict=True):
+        train_rows[i]["sdk_profile"] = name
 
 
 def _git_revision() -> str | None:
@@ -364,6 +385,12 @@ def main() -> None:
     p.add_argument("--eval-perturbation", default="mild")
     p.add_argument(
         "--sdk-profile", default="minimal", choices=sorted(PROFILES), help="Train rows' profile."
+    )
+    p.add_argument(
+        "--sdk-profile-mix",
+        default="",
+        help="Train rows' profiles in proportion, e.g. 'minimal_v2=0.5,minimal_v2_unaided=0.5' "
+        "(a curriculum anneals the aided share); overrides --sdk-profile for train rows.",
     )
     p.add_argument(
         "--eval-sdk-profile",
