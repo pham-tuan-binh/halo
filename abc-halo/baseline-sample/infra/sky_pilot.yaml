@@ -11,8 +11,14 @@ name: abc-pilot
 
 resources:
   infra: gcp
-  instance_type: a2-highgpu-2g    # 2x A100 40 GB, 24 vCPU, 170 GB RAM (the first runs used g2-standard-32, 1x L4)
-  accelerators: A100:2
+  # The first runs used g2-standard-32 (1x L4). Any shape with >= 16 vCPU and room for a 9B model; cheapest first.
+  any_of:
+    - instance_type: a2-highgpu-2g   # 2x A100 40 GB, 24 vCPU, 170 GB RAM
+      accelerators: A100:2
+    - instance_type: a2-ultragpu-2g  # 2x A100 80 GB, 24 vCPU, 340 GB RAM
+      accelerators: A100-80GB:2
+    - instance_type: a3-highgpu-1g   # 1x H100 80 GB, 26 vCPU, 234 GB RAM
+      accelerators: H100:1
   disk_size: 200
   use_spot: false
 
@@ -35,7 +41,9 @@ setup: |
   uv sync --frozen
   # Model server.
   uv venv --python 3.12 --seed ~/vllm-env || true
-  uv pip install --python ~/vllm-env/bin/python "vllm==0.34.0" --torch-backend=auto
+  # vLLM 0.34.0 pins numpy 2.4.6 but needs mistral-common >= 1.13, which caps numpy < 2.4: override to vLLM's pin.
+  echo "numpy==2.4.6" > ~/vllm-overrides.txt
+  uv pip install --python ~/vllm-env/bin/python "vllm==0.34.0" --torch-backend=auto --override ~/vllm-overrides.txt
   uv pip install --python ~/vllm-env/bin/python -U "huggingface_hub[hf_xet]"
   # Halo's eval loop on CPU torch (as abc-halo/.venv-halo on the dev host).
   uv venv --python 3.12 ~/halo-env || true

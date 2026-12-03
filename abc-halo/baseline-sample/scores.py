@@ -6,8 +6,8 @@ and ``rollouts/results/*/episodes.jsonl``; writes ``scores.json`` and ``scores.m
 
     python baseline-sample/scores.py
 
-Rank: trainability tier first (fits < fits with LoRA < needs a smoke test < marginal < does not fit),
-then mean objective over valid image-mode episodes, then the probe's share of objects within 20 px.
+Rank: trainability bucket first (fits, fits with LoRA or needs one smoke test < marginal < does not fit),
+then capability: the probe's share of objects within 20 px, then the best image-mode mean objective.
 """
 
 from __future__ import annotations
@@ -111,7 +111,9 @@ def build() -> list[dict[str, Any]]:
             }
         return rows[hub_id]
 
-    for path in sorted((HERE / "probe/results").glob("*/summary.json")):
+    # Hub checkpoints served by us (hub_*) last, so they win over an API provider's numbers.
+    paths = sorted((HERE / "probe/results").glob("*/summary.json"), key=lambda q: (q.parent.name.startswith("hub_"), q.parent.name))
+    for path in paths:
         summary = json.loads(path.read_text())
         hub_id = summary.get("hub_id") or hub.get(summary["model"], summary["model"])
         e = entry(hub_id)
@@ -156,10 +158,12 @@ def build() -> list[dict[str, Any]]:
     for e in rows.values():
         e["served_by"] = sorted(e["served_by"])
         image = [s for k, s in (e.get("rollouts") or {}).items() if k.startswith("image:")]
+        tier = _tier(e["trainable_2xH100"])
+        bucket = 0 if tier <= 2 else tier - 2  # fits / LoRA / smoke test, then marginal, then does not fit
         e["rank_key"] = [
-            _tier(e["trainable_2xH100"]),
-            -(max((s["objective"] or 0.0) for s in image) if image else -1.0),
+            bucket,
             -((e.get("probe") or {}).get("obj_within20") or 0.0),
+            -(max((s["objective"] or 0.0) for s in image) if image else 0.0),
         ]
         out.append(e)
     out.sort(key=lambda e: e["rank_key"])
@@ -171,7 +175,7 @@ def build() -> list[dict[str, Any]]:
 def markdown(rows: list[dict[str, Any]]) -> str:
     head = (
         "| rank | model (Hub id) | track | trainable on 2x H100 | probe obj median px | probe obj within 20 px | "
-        "probe gripper within 20 px | rollouts (obs: valid eps, valid-cell rate, objective, success, signal) | "
+        "probe gripper within 20 px | rollouts (run: valid eps, valid-cell rate, objective, success, signal) | "
         "tokens out/turn | cost/episode USD |"
     )
     lines = [head, "|" + "---|" * 10]

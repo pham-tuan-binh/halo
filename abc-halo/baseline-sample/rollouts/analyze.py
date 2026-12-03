@@ -38,7 +38,9 @@ def load(paths: list[Path]) -> list[dict[str, Any]]:
         file = path / "episodes.jsonl" if path.is_dir() else path
         for line in file.read_text().splitlines():
             if line.strip():
-                rows.append({**json.loads(line), "_run": str(path)})
+                e = json.loads(line)
+                family, _, rung = e["task"].partition(".")
+                rows.append({**e, "_run": str(path), "family": family, "rung": rung or "full"})
     return rows
 
 
@@ -144,7 +146,8 @@ def main() -> None:
     buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for e in episodes:
         buckets[" / ".join(str(e.get(k)) for k in args.by)].append(e)
-        buckets[" / ".join(str(e.get(k)) if k != "task" else "ALL" for k in args.by)].append(e)
+        if "task" in args.by:
+            buckets[" / ".join(str(e.get(k)) if k != "task" else "ALL" for k in args.by)].append(e)
     summary = {k: summarise(v) for k, v in sorted(buckets.items())}
     print(table(summary, tuple(args.columns)))
     if args.json:

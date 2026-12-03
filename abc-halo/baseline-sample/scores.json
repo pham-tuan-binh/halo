@@ -1,0 +1,668 @@
+[
+ {
+  "hub_id": "google/gemma-4-26B-A4B-it",
+  "track": "ft-gemma",
+  "trainable_2xH100": "plausible with LoRA, needs one smoke test",
+  "env_grpo_in_halo": "validated (ep1, ep2, LoRA ep1; 4 train + 4 serve GPUs)",
+  "served_by": [
+   "probe: parasail bf16",
+   "rollouts: CoreWeave, Parasail, PrimeIntellect"
+  ],
+  "probe": {
+   "format": "qwen_yx",
+   "obj_median_px": 4.1,
+   "obj_within20": 0.771,
+   "obj_hit": 0.75,
+   "grip_median_px": 25.1,
+   "grip_within20": 0.155,
+   "lr_correct": 0.883,
+   "far_correct": 0.746,
+   "image_tokens": 268
+  },
+  "probe_320x240_obj_within20": 0.368,
+  "rollouts": {
+   "image:or-image-gemma-4-26b": {
+    "episodes": 111,
+    "valid": 111,
+    "valid_cell_rate": 0.841,
+    "objective": 0.011,
+    "success": 0.009,
+    "nonzero": 0.027,
+    "signal": 0.125,
+    "groups": 24,
+    "tokens_out_per_turn": 878.464,
+    "tokens_per_episode": 16010.135,
+    "cost_usd_per_episode": 0.01,
+    "per_task": {
+     "bottle_placement": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach": {
+      "n": 17,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover": {
+      "n": 15,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.grasp_lift": {
+      "n": 21,
+      "objective": 0.048,
+      "success": 0.048,
+      "signal": 0.25
+     },
+     "handover.reach": {
+      "n": 22,
+      "objective": 0.004,
+      "success": 0.0,
+      "signal": 0.25
+     },
+     "handover.reach_above": {
+      "n": 20,
+      "objective": 0.004,
+      "success": 0.0,
+      "signal": 0.25
+     }
+    }
+   }
+  },
+  "rank_key": [
+   0,
+   -0.771,
+   -0.011
+  ],
+  "rank": 1
+ },
+ {
+  "hub_id": "Qwen/Qwen3.6-27B",
+  "track": "ft-hf",
+  "trainable_2xH100": "unknown; treat as Qwen3.8-27B",
+  "env_grpo_in_halo": "not in Halo's docs",
+  "served_by": [
+   "probe: deepinfra fp8"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 5.8,
+   "obj_within20": 0.684,
+   "obj_hit": 0.688,
+   "grip_median_px": 22.1,
+   "grip_within20": 0.371,
+   "lr_correct": 0.818,
+   "far_correct": 0.946,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.146,
+  "rank_key": [
+   0,
+   -0.684,
+   -0.0
+  ],
+  "rank": 2
+ },
+ {
+  "hub_id": "Qwen/Qwen3.5-9B",
+  "track": "ft-hf",
+  "trainable_2xH100": "fits with LoRA only",
+  "env_grpo_in_halo": "admitted by code, no recipe",
+  "served_by": [
+   "probe: parasail bf16",
+   "probe: vLLM on A100 (Hub weights) bf16",
+   "rollouts: DeepInfra, Parasail, PrimeIntellect",
+   "rollouts: Parasail, PrimeIntellect"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 11.0,
+   "obj_within20": 0.663,
+   "obj_hit": 0.601,
+   "grip_median_px": 19.7,
+   "grip_within20": 0.51,
+   "lr_correct": 0.866,
+   "far_correct": 0.907,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.128,
+  "rollouts": {
+   "image:or-image-qwen3.5-9b": {
+    "episodes": 192,
+    "valid": 192,
+    "valid_cell_rate": 0.641,
+    "objective": 0.007,
+    "success": 0.0,
+    "nonzero": 0.021,
+    "signal": 0.125,
+    "groups": 24,
+    "tokens_out_per_turn": 846.446,
+    "tokens_per_episode": 17425.917,
+    "cost_usd_per_episode": 0.013,
+    "per_task": {
+     "bottle_placement": {
+      "n": 32,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach": {
+      "n": 32,
+      "objective": 0.03,
+      "success": 0.0,
+      "signal": 0.25
+     },
+     "handover": {
+      "n": 32,
+      "objective": 0.013,
+      "success": 0.0,
+      "signal": 0.25
+     },
+     "handover.grasp_lift": {
+      "n": 32,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach": {
+      "n": 32,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.25
+     },
+     "handover.reach_above": {
+      "n": 32,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
+   },
+   "image:or-q5-image-qwen3.5-9b": {
+    "episodes": 129,
+    "valid": 129,
+    "valid_cell_rate": 0.578,
+    "objective": 0.006,
+    "success": 0.0,
+    "nonzero": 0.039,
+    "signal": 0.208,
+    "groups": 24,
+    "tokens_out_per_turn": 960.679,
+    "tokens_per_episode": 17129.279,
+    "cost_usd_per_episode": 0.012,
+    "per_task": {
+     "grab_from_clutter.reach": {
+      "n": 62,
+      "objective": 0.002,
+      "success": 0.0,
+      "signal": 0.167
+     },
+     "handover.reach_above": {
+      "n": 67,
+      "objective": 0.01,
+      "success": 0.0,
+      "signal": 0.25
+     }
+    }
+   }
+  },
+  "rank_key": [
+   0,
+   -0.663,
+   -0.007
+  ],
+  "rank": 3
+ },
+ {
+  "hub_id": "Qwen/Qwen3-VL-8B-Instruct",
+  "track": "ft-hf",
+  "trainable_2xH100": "plausible, one smoke test (LoRA)",
+  "env_grpo_in_halo": "admitted by code, never run",
+  "served_by": [
+   "probe: parasail bf16",
+   "probe: vLLM on A100 (Hub weights) bf16",
+   "rollouts: local vLLM 0.34 bf16 on L4"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 8.9,
+   "obj_within20": 0.628,
+   "obj_hit": 0.608,
+   "grip_median_px": 21.4,
+   "grip_within20": 0.442,
+   "lr_correct": 0.846,
+   "far_correct": 0.871,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.236,
+  "rollouts": {
+   "image:reach-image-qwen3-vl-8b-instruct": {
+    "episodes": 160,
+    "valid": 160,
+    "valid_cell_rate": 0.469,
+    "objective": 0.001,
+    "success": 0.0,
+    "nonzero": 0.006,
+    "signal": 0.05,
+    "groups": 20,
+    "tokens_out_per_turn": 815.988,
+    "tokens_per_episode": 14812.083,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "bottle_placement.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "bottle_placement.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "grab_from_clutter.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "put_relative.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "spell.reach": {
+      "n": 16,
+      "objective": 0.009,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "spell.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
+   }
+  },
+  "rank_key": [
+   0,
+   -0.628,
+   -0.001
+  ],
+  "rank": 4
+ },
+ {
+  "hub_id": "Qwen/Qwen3.8-27B",
+  "track": "ft-hf",
+  "trainable_2xH100": "plausible with LoRA only, needs one smoke test",
+  "env_grpo_in_halo": "admitted by code; no recipe, no GPU run",
+  "served_by": [
+   "probe: deepinfra fp8"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 7.8,
+   "obj_within20": 0.618,
+   "obj_hit": 0.625,
+   "grip_median_px": 24.6,
+   "grip_within20": 0.234,
+   "lr_correct": 0.781,
+   "far_correct": 0.9,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.323,
+  "rank_key": [
+   0,
+   -0.618,
+   -0.0
+  ],
+  "rank": 5
+ },
+ {
+  "hub_id": "Qwen/Qwen3.5-2B",
+  "track": "ft-hf",
+  "trainable_2xH100": "fits",
+  "env_grpo_in_halo": "admitted by code, no recipe; a GRPO run is mentioned",
+  "served_by": [
+   "probe: local vLLM bf16",
+   "rollouts: local vLLM 0.34 bf16 on L4"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 45.7,
+   "obj_within20": 0.205,
+   "obj_hit": 0.201,
+   "grip_median_px": 82.4,
+   "grip_within20": 0.013,
+   "lr_correct": 0.733,
+   "far_correct": 0.15,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.073,
+  "rollouts": {
+   "text:core3-text-qwen3.5-2b-c32": {
+    "episodes": 48,
+    "valid": 48,
+    "valid_cell_rate": 0.217,
+    "objective": 0.0,
+    "success": 0.0,
+    "nonzero": 0.0,
+    "signal": 0.0,
+    "groups": 6,
+    "tokens_out_per_turn": 1397.835,
+    "tokens_per_episode": 14983.396,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "grab_from_clutter.reach": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
+   }
+  },
+  "rank_key": [
+   0,
+   -0.205,
+   -0.0
+  ],
+  "rank": 6
+ },
+ {
+  "hub_id": "Qwen/Qwen3.5-4B",
+  "track": "ft-hf",
+  "trainable_2xH100": "fits",
+  "env_grpo_in_halo": "admitted by code, no recipe",
+  "served_by": [
+   "probe: local vLLM bf16",
+   "rollouts: local vLLM 0.34 bf16 on L4"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 45.2,
+   "obj_within20": 0.184,
+   "obj_hit": 0.201,
+   "grip_median_px": 28.6,
+   "grip_within20": 0.317,
+   "lr_correct": 0.802,
+   "far_correct": 0.282,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.042,
+  "rollouts": {
+   "text:core3-text-qwen3.5-4b": {
+    "episodes": 48,
+    "valid": 48,
+    "valid_cell_rate": 0.632,
+    "objective": 0.029,
+    "success": 0.0,
+    "nonzero": 0.042,
+    "signal": 0.167,
+    "groups": 6,
+    "tokens_out_per_turn": 1414.888,
+    "tokens_per_episode": 16518.375,
+    "cost_usd_per_episode": null,
+    "per_task": {
+     "grab_from_clutter.reach": {
+      "n": 16,
+      "objective": 0.087,
+      "success": 0.0,
+      "signal": 0.5
+     },
+     "handover": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     },
+     "handover.reach_above": {
+      "n": 16,
+      "objective": 0.0,
+      "success": 0.0,
+      "signal": 0.0
+     }
+    }
+   }
+  },
+  "rank_key": [
+   0,
+   -0.184,
+   -0.0
+  ],
+  "rank": 7
+ },
+ {
+  "hub_id": "mistralai/Ministral-3-3B-Instruct-2512",
+  "track": "ft-mistral",
+  "trainable_2xH100": "plausible, needs one smoke test",
+  "env_grpo_in_halo": "admitted by code, no run; full-weight push test passed; adapter sync refused",
+  "served_by": [
+   "probe: mistral unknown"
+  ],
+  "probe": {
+   "format": "neutral",
+   "obj_median_px": 117.1,
+   "obj_within20": 0.045,
+   "obj_hit": 0.069,
+   "grip_median_px": 191.8,
+   "grip_within20": 0.0,
+   "lr_correct": 0.668,
+   "far_correct": 0.475,
+   "image_tokens": 432
+  },
+  "probe_320x240_obj_within20": 0.035,
+  "rank_key": [
+   0,
+   -0.045,
+   -0.0
+  ],
+  "rank": 8
+ },
+ {
+  "hub_id": "mistralai/Ministral-3-8B-Instruct-2512",
+  "track": "ft-mistral",
+  "trainable_2xH100": "plausible with LoRA, needs one smoke test",
+  "env_grpo_in_halo": "admitted by code, no run",
+  "served_by": [
+   "probe: mistral unknown"
+  ],
+  "probe": {
+   "format": "neutral",
+   "obj_median_px": 105.1,
+   "obj_within20": 0.035,
+   "obj_hit": 0.056,
+   "grip_median_px": 203.9,
+   "grip_within20": 0.0,
+   "lr_correct": 0.676,
+   "far_correct": 0.911,
+   "image_tokens": 432
+  },
+  "probe_320x240_obj_within20": 0.01,
+  "rank_key": [
+   0,
+   -0.035,
+   -0.0
+  ],
+  "rank": 9
+ },
+ {
+  "hub_id": "Qwen/Qwen3.5-35B-A3B",
+  "track": "ft-hf",
+  "trainable_2xH100": "marginal: needs one smoke test",
+  "env_grpo_in_halo": "validated (LoRA ep1, ep2 recipes on 4 train + 4 serve GPUs)",
+  "served_by": [
+   "probe: deepinfra fp8"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 5.1,
+   "obj_within20": 0.712,
+   "obj_hit": 0.698,
+   "grip_median_px": 20.1,
+   "grip_within20": 0.492,
+   "lr_correct": 0.874,
+   "far_correct": 0.907,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.184,
+  "rank_key": [
+   1,
+   -0.712,
+   -0.0
+  ],
+  "rank": 10
+ },
+ {
+  "hub_id": "Qwen/Qwen3.6-35B-A3B",
+  "track": "ft-hf",
+  "trainable_2xH100": "marginal: needs one smoke test",
+  "env_grpo_in_halo": "validated with recipes (reference GRPO model)",
+  "served_by": [
+   "probe: coreweave fp8"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 4.9,
+   "obj_within20": 0.691,
+   "obj_hit": 0.684,
+   "grip_median_px": 21.7,
+   "grip_within20": 0.393,
+   "lr_correct": 0.818,
+   "far_correct": 0.9,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.177,
+  "rank_key": [
+   1,
+   -0.691,
+   -0.0
+  ],
+  "rank": 11
+ },
+ {
+  "hub_id": "meta-models/Muse-Glimmer-30B",
+  "track": "ft-meta",
+  "trainable_2xH100": "marginal: needs one smoke test",
+  "env_grpo_in_halo": "not validated: 2-step recipe scored every episode 0",
+  "served_by": [
+   "probe: deepinfra bf16"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 48.7,
+   "obj_within20": 0.073,
+   "obj_hit": 0.132,
+   "grip_median_px": 29.7,
+   "grip_within20": 0.302,
+   "lr_correct": 0.785,
+   "far_correct": 0.9,
+   "image_tokens": 393
+  },
+  "probe_320x240_obj_within20": 0.017,
+  "rank_key": [
+   1,
+   -0.073,
+   -0.0
+  ],
+  "rank": 12
+ },
+ {
+  "hub_id": "Qwen/Qwen3.8-Flash-Next",
+  "track": "ft-hf",
+  "trainable_2xH100": "does not fit",
+  "env_grpo_in_halo": "experimental; recipe config-checked only, EP8 + a separate server node",
+  "served_by": [
+   "probe: alibaba unknown"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 5.7,
+   "obj_within20": 0.604,
+   "obj_hit": 0.604,
+   "grip_median_px": 25.2,
+   "grip_within20": 0.251,
+   "lr_correct": 0.81,
+   "far_correct": 0.854,
+   "image_tokens": 302
+  },
+  "probe_320x240_obj_within20": 0.066,
+  "rank_key": [
+   2,
+   -0.604,
+   -0.0
+  ],
+  "rank": 13
+ },
+ {
+  "hub_id": "thinkingmachines/Inkling-2-Mini",
+  "track": "ft-inkling",
+  "trainable_2xH100": "does not fit (no environmental GRPO path)",
+  "env_grpo_in_halo": "refused: spec lists no adapter-sync backend, no engine serves it",
+  "served_by": [
+   "probe: deepinfra fp4"
+  ],
+  "probe": {
+   "format": "qwen",
+   "obj_median_px": 44.2,
+   "obj_within20": 0.25,
+   "obj_hit": 0.26,
+   "grip_median_px": 29.2,
+   "grip_within20": 0.287,
+   "lr_correct": 0.765,
+   "far_correct": 0.914,
+   "image_tokens": 195
+  },
+  "probe_320x240_obj_within20": 0.069,
+  "rank_key": [
+   2,
+   -0.25,
+   -0.0
+  ],
+  "rank": 14
+ }
+]
