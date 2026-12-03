@@ -140,6 +140,57 @@ class AbcBackend:
         qpos_bytes = np.asarray(d.qpos, dtype=np.float64).tobytes()
         self._initial_state_hash = hashlib.sha256(qpos_bytes).hexdigest()[:16]
 
+    def set_home_joints(self, offsets_rad: dict[str, Sequence[float]]) -> None:
+        """Offset the home joint angles of some arms, then settle again; runner side, before any motion.
+
+        The arm is placed at ``home + offset`` (clipped to the joint limits), becomes the
+        new home and commanded pose, and the scene settles for the reset settle time
+        without charge. Raises ``ValueError`` and changes nothing if the offset pose
+        touches anything outside the arm itself.
+        """
+        if self._closed or self.physics_steps or self._over:
+            raise RuntimeError("Expected a backend straight after reset, got one that has moved")
+        m, d = self._env.model, self._env.data
+        targets = {}
+        for arm, offset in offsets_rad.items():
+            if arm not in ARMS:
+                raise ValueError(f"Expected arm in {ARMS}, got {arm!r}")
+            offset = np.asarray(offset, dtype=float).reshape(6)
+            targets[arm] = np.clip(self._home[arm] + offset, self.kin.lo[arm], self.kin.hi[arm])
+        if not targets:
+            return
+        saved_qpos, saved_qvel = d.qpos.copy(), d.qvel.copy()
+        for arm, q in targets.items():
+            d.qpos[self.kin.qadr[arm]] = q
+            d.qvel[self.kin.dofadr[arm]] = 0.0
+        mujoco.mj_forward(m, d)
+        touching = [arm for arm in targets if self._arm_touches_scene(arm)]
+        if touching:
+            d.qpos[:], d.qvel[:] = saved_qpos, saved_qvel
+            mujoco.mj_forward(m, d)
+            raise ValueError(
+                f"Expected home offsets that keep the arms clear, got contact for {touching}"
+            )
+        for arm, q in targets.items():
+            self._home[arm] = q.copy()
+            self._cmd_q[arm] = q.copy()
+            self._bias[arm] = np.zeros(6)
+        self.unbudgeted_physics_steps = 0
+        self._settle_reset()
+
+    def _arm_touches_scene(self, arm: str) -> bool:
+        m, d = self._env.model, self._env.data
+        root = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, f"{arm}_arm")
+        in_arm = np.zeros(m.nbody, dtype=bool)
+        for b in range(m.nbody):  # parents precede children in MuJoCo's body order
+            in_arm[b] = b == root or (b > 0 and in_arm[m.body_parentid[b]])
+        for i in range(d.ncon):
+            g1, g2 = int(d.contact.geom1[i]), int(d.contact.geom2[i])
+            a1, a2 = in_arm[m.geom_bodyid[g1]], in_arm[m.geom_bodyid[g2]]
+            if a1 != a2:
+                return True
+        return False
+
     def _acquire_env(self, abc_sim, spec, options: dict[str, Any] | None):
         """A simulator reset to this episode's seed: an idle one from the pool, else a new one.
 
