@@ -12,7 +12,7 @@ This folder is a uv workspace. The copies of `abc-harness` and `abc-rl` under
 Upstream ABC stays outside the repository and is fetched by a script.
 
 Contents: Layout · Quickstart on CPU · Halo mapping · SDK profiles ·
-Estimated depth · Perturbations · Task catalogue · Rungs · Dataset · Training · Evaluation ·
+Estimated depth · Perturbations · Task catalogue · Rungs · Diverse resets · Dataset · Training · Evaluation ·
 What is validated · Runtime on the Halo image · Limitations
 
 ## Layout
@@ -393,6 +393,86 @@ state (a precarious hold that survives 0.5 s counts); an object's orientation
 (upright is never checked); contacts with bins and boxes (they are not task
 objects, so pushing a bin is charged only through the objects it moves); and
 anything that happens and is undone between cell boundaries.
+
+## Diverse resets
+
+After OmniReset ("Emergent Dexterity via Diverse Resets and Large-Scale
+Reinforcement Learning", arXiv 2603.15789): instead of shaped rewards or a
+curriculum, episodes start from a spread of mid-task states built from the
+task's goal, under the task's one native reward. Here, with GRPO (episode
+returns, no critic) and a budget of thousands of episodes, the states act as
+sub-problems of graded difficulty, and the question is whether some of them put
+the base model inside the 20-80 % pass band. Results and the answer:
+`baseline-sample/resets/README.md`.
+
+| Path | What it holds |
+| --- | --- |
+| `abc_rl/backend/snapshot.py` | `capture_state` / `restore_state`: MuJoCo integration state, commanded targets, hold integrator, budget, evaluator latches; bound to (task, seed, physics hash after perturbation, settled reset) |
+| `abc_rl/resets/` | `scene.py` privileged edits (IK teleport, objects placed between open fingers and gripped with gravity off), `goals.py` per-family targets and release areas, `generate.py` builders and validation, `episode.py` the row record and its restore |
+| `scripts/make_reset_states.py` | states, dataset rows and yields for train scenes |
+| `baseline-sample/resets/` | study rows, contract, audit, analysis |
+
+```bash
+uv run pytest -m slow packages/abc-rl/tests/test_snapshot.py packages/abc-rl/tests/test_resets_sim.py   # 10 passed, ~7 s
+uv run pytest tests/test_reset_rows.py                                                                 # train-scene guard
+ABC_ROOT=... uv run python scripts/make_reset_states.py --out runs/resets/v1 --seeds 0-9 --per-type 3
+```
+
+Types (core families handover, bottles, clutter, relative; spell has none, its
+evaluator needs a whole word in a row):
+
+| Type | Start state | Difficulty |
+| --- | --- | --- |
+| `reaching` | objects as reset; both grippers at random reachable poses, open or closed | one bin |
+| `near_object` | the gripper on the target's side at its grasp point plus an offset, open (70 %) or closed | offset 1-5, 5-10, 10-25 cm |
+| `stable_grasp` | the target held and lifted at a random workspace pose (handover: by the giver, on its own side) | one bin (`carry`) |
+| `near_goal` | the target held above its release area, offset outward from 2 cm inside the area's edge (handover: the receiver holds it short of the far band); bottles: the other bottles already in the bin | offset 0-2, 2-8, 8-15 cm |
+
+Validation per state (each attempt starts from the scene's snapshot, at most 12
+attempts, deterministic from `SeedSequence((seed, crc32(task), crc32(type),
+index))`): no arm touches anything but the object it holds; every object and
+both tools stay within 1 cm through a 0.3 s settle; a held object is still held;
+nothing is lost or moving; the native evaluator does not report success; a
+no-op (0.5 s settle) does not succeed; outside `near_goal`, opening the gripper
+does not succeed either. The record keeps the native score at the state, the
+release outcome, the parameters and a ~2 KB snapshot. A row carries the record
+as `reset`; `AbcCodeEnv.reset` builds the scene as usual (backend, then the
+perturbation), restores it, and appends the record's one sentence
+(`Start: The right gripper is already holding a bottle in the air, near the
+bin.`) to the task instruction. The grade is the native evaluator's improvement
+over the restored state; rung scorers are not used. A state restored onto
+another seed, task or perturbation preset raises. States come only from train
+seeds (0-9,999), never from held-out tasks or the `heldout` band
+(`tests/test_reset_rows.py`).
+
+Yield, train seeds 0-9, `mild`, 3 states per type per scene (kept / tried;
+`baseline-sample/resets/yield-seeds0-9.json`):
+
+| Task | reaching | near_object | stable_grasp | near_goal |
+| --- | --- | --- | --- | --- |
+| handover | 18/21 | 18/21 | 18/21 | 18/21 |
+| bottle_placement | 29/30 | 30/30 | 30/30 | 5/30 |
+| bottle_throw | 29/30 | 30/30 | 30/30 | 22/30 |
+| grab_from_clutter | 30/30 | 28/30 | 24/30 | 16/30 |
+| put_relative | 30/30 | 30/30 | 15/30 | 15/30 |
+
+Handover loses the seeds whose object is still moving after reset. Bottle
+placement's near_goal fails filling the bin with the other 1-5 bottles;
+put_relative's in-air grasp fails on half its scenes; clutter keeps no 0-2 cm
+near_goal state (the box's acceptance volume already counts the held object).
+About 15-25 s per scene for all four types on one CPU core.
+
+Audit through the episode path (`baseline-sample/resets/audit/`, all 193
+near_goal and stable_grasp states): `done()` at once succeeds 0/193. Opening both
+grippers then `done()` succeeds on near_goal 0-2 cm (handover 5/6, bottle_throw
+3/3, put_relative 5/5, bottle_placement 0/1), on put_relative's wider bins (4/5,
+2/5: its acceptance cone is 24 cm long) and 1/8 clutter 2-8 cm; never from
+stable_grasp (0/117). A release-solvable state is a legitimate last step of the
+task but teaches nothing beyond opening the gripper; it is flagged in the record
+(`release_success`) and its share of a training mix should be capped. The
+native handover reward also pays partial credit for travel toward the far side,
+so a release that drops the object short of the band still earns improvement
+(mean 0.20 on the 2-8 cm bin).
 
 ## Dataset
 
