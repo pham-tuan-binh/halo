@@ -60,7 +60,14 @@ def repo_state() -> dict[str, Any]:
     """Commit of this repository and whether tracked files differ from it."""
     commit = _git("rev-parse", "HEAD", cwd=REPO_ROOT)
     dirty = _git("status", "--porcelain", "--untracked-files=no", cwd=REPO_ROOT)
-    return {"commit": commit, "dirty": bool(dirty) if dirty is not None else None}
+    files = [line[3:] for line in (dirty or "").splitlines()]
+    # A SkyPilot workdir sync drops tracked symlinks and tracked files .gitignore matches
+    # (.env.example, skills/checkpoints): they show here as deleted, nothing else changed.
+    return {
+        "commit": commit,
+        "dirty": bool(dirty) if dirty is not None else None,
+        "dirty_files": files[:30],
+    }
 
 
 def abc_state(abc_root: Path | None) -> dict[str, Any]:

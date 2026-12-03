@@ -18,6 +18,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import time
@@ -63,6 +64,12 @@ def _download_source(root: Path) -> None:
     print(f"source url={url} bytes={len(blob)} wall_s={time.monotonic() - t0:.1f}")
 
 
+def _assets_installed(root: Path) -> bool:
+    """Whether prepare.py already unpacked asset packages here (its marker directory is non-empty)."""
+    marker = root / "abc_sim" / "models" / "assets" / ".abc_sim_asset_packages"
+    return marker.is_dir() and any(marker.iterdir())
+
+
 def _tyro_stand_in() -> types.ModuleType:
     """Enough of ``tyro`` for ``prepare.py`` to import: its dataclass uses ``tyro.conf.arg``."""
     module = types.ModuleType("tyro")
@@ -88,14 +95,25 @@ def _prepare_assets(root: Path) -> int:
 def fetch(root: Path, *, assets: bool = True) -> None:
     stamp = root / _STAMP
     done = json.loads(stamp.read_text()) if stamp.exists() else {}
-    if done.get("commit") != ABC_COMMIT:
+    if not done and root.exists() and any(root.iterdir()):
+        # Never replace a directory this script did not create; a git checkout is used as it is.
+        if not (root / "abc_sim" / "__init__.py").is_file():
+            raise SystemExit(f"{root} exists and is not an ABC checkout; pass another --root")
+        head = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True
+        ).stdout.strip()
+        if head != ABC_COMMIT:
+            print(f"warning: {root} is at {head[:7] or 'unknown'}, the pin is {ABC_COMMIT[:7]}")
+        done = {"commit": head or None, "repository": "existing checkout", "assets": None}
+    elif done.get("commit") != ABC_COMMIT:
         _download_source(root)
         done = {"commit": ABC_COMMIT, "repository": ABC_REPOSITORY, "assets": None}
         stamp.write_text(json.dumps(done, indent=2) + "\n")
     if not assets:
         print(f"abc_root={root} commit={ABC_COMMIT[:7]} assets=skipped")
         return
-    if done.get("assets") == "sim":
+    existing = done["repository"] == "existing checkout"
+    if done.get("assets") == "sim" or (existing and _assets_installed(root)):
         print(f"abc_root={root} commit={ABC_COMMIT[:7]} assets=cached")
         return
     t0 = time.monotonic()
@@ -103,7 +121,8 @@ def fetch(root: Path, *, assets: bool = True) -> None:
     if failed:
         raise SystemExit(f"{failed} ABC asset packages failed to install under {root}")
     done["assets"] = "sim"
-    stamp.write_text(json.dumps(done, indent=2) + "\n")
+    if not existing:
+        stamp.write_text(json.dumps(done, indent=2) + "\n")
     print(f"abc_root={root} commit={ABC_COMMIT[:7]} assets=sim wall_s={time.monotonic() - t0:.1f}")
 
 

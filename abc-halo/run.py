@@ -163,16 +163,13 @@ def main() -> None:
         "smoke",
     )
     common(sub.add_parser("smoke-gpu", help="all --profile smoke-gpu (one small GPU)"), "smoke-gpu")
-    j = sub.add_parser(
-        "judged-eval", help="The manifest's one eval command (pipeline/judged_eval.py)"
-    )
-    j.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.add_parser("judged-eval", help="The manifest's one eval command (pipeline/judged_eval.py)")
 
-    args = p.parse_args()
-    if args.target == "judged-eval":
+    if len(sys.argv) > 1 and sys.argv[1] == "judged-eval":
         from pipeline import judged_eval  # noqa: PLC0415  only this target needs it
 
-        raise SystemExit(judged_eval.main(args.rest))
+        raise SystemExit(judged_eval.main(sys.argv[2:]))
+    args = p.parse_args()
     profile = load_profile(args.profile)
     apply_sets(profile, args.set)
     out_root = resolve_out(args.out, profile.get("name", args.profile))

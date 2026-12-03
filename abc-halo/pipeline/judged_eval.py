@@ -1,0 +1,453 @@
+"""The judged eval: score one model (base, or base + LoRA adapter) on the eval set and on fresh items.
+
+    python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --seed 1
+    python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --adapter <hf-repo> --seed 1
+    python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --seed 1 --base-url http://127.0.0.1:8000/v1
+
+From a Halo checkout root on a GPU host with Docker and the public Halo images
+(``whitehalo setup --with-vllm``). The host side serves the model with Halo's vLLM image
+(``docker-compose.vllm.yml``) and runs the episodes in a throwaway Halo training
+container; inside a Halo container (or with ``--inside``) it runs the episodes directly
+against ``--base-url``.
+
+Items: the fixed eval set (generator seed 0, eval split) and fresh items from generator
+seed ``--seed`` (eval and held-out splits), screened in the simulator, in the unaided
+deployment profile. Score: per-episode settled improvement over the reset state (mean
+reward) and the native success flag (success rate), under the frozen rollout contract
+(``--contract``). An episode the infrastructure lost is counted ``invalid``; the command
+fails when more than ``--max-invalid`` of them are.
+
+Nothing is installed into the image. What the image lacks is downloaded onto scratch and
+put on a search path: ABC and its assets (``fetch_abc.py``); MuJoCo and Gymnasium
+(``--deps download``: ``pip download`` of pinned wheels, unpacked, on ``PYTHONPATH``);
+our packages are used from the checkout (``PYTHONPATH``). Writes under
+``<scratch>/abc-judged/``, never inside the repository; uploads nothing; needs no token.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from pipeline.fetch_abc import fetch as fetch_abc
+from pipeline.record import ABC_HALO, REPO_ROOT, RunRecord, abc_state
+from pipeline.report import summarize_eval
+
+#: Wheels the Halo image lacks, pinned to what the CPU workspace runs (uv.lock).
+RUNTIME_WHEELS = ("mujoco==3.8.1", "gymnasium==1.4.0", "farama-notifications==0.0.6")
+HALO_IMAGE = "halo:hopper-1.3.0"
+EVAL_SET_SEED = 0
+CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
+DEFAULT_CONTRACT = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+DEFAULT_PROFILE = "minimal_v2"
+
+
+def _scratch() -> Path:
+    if os.environ.get("HALO_SCRATCH"):
+        return Path(os.environ["HALO_SCRATCH"])
+    if os.environ.get("HALO_DATA_ROOT"):
+        return Path(os.environ["HALO_DATA_ROOT"])
+    out = subprocess.run(
+        ["bash", str(ABC_HALO / "infra/sky/scratch.sh")], capture_output=True, text=True, check=True
+    )
+    return Path(out.stdout.strip())
+
+
+def _inside_halo_image() -> bool:
+    return Path("/workspace/scripts/training").is_dir() and shutil.which("halo") is not None
+
+
+def _slug(text: str) -> str:
+    return "".join(c if c.isalnum() or c in "-._" else "_" for c in text)
+
+
+# ----------------------------------------------------------------------------- inside
+
+
+def _ensure_deps(policy: str, dest: Path) -> list[str]:
+    """Search-path entries that make mujoco and gymnasium importable, per ``policy``."""
+    probe = subprocess.run([sys.executable, "-c", "import mujoco, gymnasium"], capture_output=True)
+    if probe.returncode == 0:
+        return []
+    if policy == "present":
+        raise SystemExit(
+            "mujoco/gymnasium are not importable and --deps present forbids fetching them; "
+            "use --deps download (pip download into scratch, no install)"
+        )
+    marker = dest / ".complete"
+    if not marker.exists():
+        wheels = dest.with_name(dest.name + "-wheels")
+        wheels.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "download",
+                "--quiet",
+                "--no-deps",
+                "--only-binary=:all:",
+                "--dest",
+                str(wheels),
+                *RUNTIME_WHEELS,
+            ],
+            check=True,
+        )
+        dest.mkdir(parents=True, exist_ok=True)
+        for wheel in sorted(wheels.glob("*.whl")):
+            # Unpacked, not zip-imported: mujoco's extension modules cannot load from a zip.
+            with zipfile.ZipFile(wheel) as zf:
+                zf.extractall(dest)
+        marker.write_text("\n".join(RUNTIME_WHEELS) + "\n")
+    return [str(dest)]
+
+
+def _python_path(extra: list[str]) -> str:
+    ours = [
+        str(ABC_HALO / "packages" / p / "src") for p in ("abc-harness", "abc-rl", "abc-halo-env")
+    ]
+    parts = [*ours, *extra, str(REPO_ROOT), os.environ.get("PYTHONPATH", "")]
+    return os.pathsep.join(p for p in parts if p)
+
+
+def _gl_backend(env: dict[str, str]) -> str:
+    """The GL backend a renderer actually works with here: egl, then osmesa (or MUJOCO_GL)."""
+    snippet = (
+        "from abc_halo.runtime import gl_available, select_gl_backend\n"
+        "print(select_gl_backend(), gl_available())\n"
+    )
+    candidates = [env["MUJOCO_GL"]] if env.get("MUJOCO_GL") else ["egl", "osmesa"]
+    for gl in candidates:
+        probe = subprocess.run(
+            [sys.executable, "-c", snippet],
+            env={**env, "MUJOCO_GL": gl, "PYOPENGL_PLATFORM": gl},
+            capture_output=True,
+            text=True,
+        )
+        if probe.returncode == 0 and probe.stdout.split()[-1] == "True":
+            return gl
+    raise SystemExit(
+        "No MuJoCo renderer works in this container: neither EGL (libEGL + the NVIDIA driver's "
+        "graphics capability) nor OSMesa (libOSMesa) loads. Image observations and robot.look "
+        "need one. See abc-halo/README.md, 'The judged eval and installs nothing'."
+    )
+
+
+def _run(argv: list[str], *, env: dict[str, str], log: Path, record: RunRecord) -> None:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    t0 = time.monotonic()
+    with open(log, "w") as f:
+        proc = subprocess.run(argv, cwd=REPO_ROOT, env=env, stdout=f, stderr=subprocess.STDOUT)
+    record.add_command(argv, returncode=proc.returncode, wall_s=time.monotonic() - t0, log=log)
+    if proc.returncode:
+        tail = "\n".join(log.read_text().splitlines()[-25:])
+        raise SystemExit(f"{argv[1]} exited {proc.returncode}; last lines of {log}:\n{tail}")
+
+
+def run_inside(args: argparse.Namespace) -> int:
+    scratch = _scratch()
+    out = Path(args.out).resolve()
+    if out == REPO_ROOT or REPO_ROOT in out.parents:
+        raise SystemExit(f"--out {out} is inside the repository; write outputs outside it")
+    model = {
+        "id": args.model,
+        "revision": args.revision,
+        "adapter": args.adapter,
+        "served_as": args.served,
+    }
+    record = RunRecord(
+        "judged-eval",
+        out,
+        config={k: v for k, v in vars(args).items() if k not in ("func",)},
+        pythons={"halo": sys.executable},
+        abc_root=scratch / "abc",
+        model=model,
+        seeds=[args.seed],
+    )
+    record.write()
+    status = 1
+    try:
+        t0 = time.monotonic()
+        abc_root = Path(args.abc_root or scratch / "abc")
+        fetch_abc(abc_root)
+        record.data["abc"] = abc_state(abc_root)
+        record.note(f"abc fetch wall_s={time.monotonic() - t0:.0f}")
+        t0 = time.monotonic()
+        extra = _ensure_deps(args.deps, scratch / "abc-pydeps")
+        record.note(f"deps policy={args.deps} paths={extra} wall_s={time.monotonic() - t0:.0f}")
+        env = {
+            **os.environ,
+            "PYTHONPATH": _python_path(extra),
+            "ABC_ROOT": str(abc_root),
+            "LP_NUM_THREADS": os.environ.get("LP_NUM_THREADS", "1"),
+        }
+        gl = _gl_backend(env)
+        env.update(MUJOCO_GL=gl, PYOPENGL_PLATFORM=gl)
+        record.data["gl"] = gl
+        record.note(f"gl={gl}")
+        parts = {
+            "eval": (EVAL_SET_SEED, "eval"),
+            "fresh-eval": (args.seed, "eval"),
+            "fresh-heldout": (args.seed, "heldout"),
+        }
+        items: dict[int, Path] = {}
+        for gen_seed in sorted({s for s, _ in parts.values()}):
+            d = out / f"items-g{gen_seed}"
+            if not (d / "manifest.json").exists():
+                _run(
+                    [
+                        sys.executable,
+                        str(ABC_HALO / "scripts/make_dataset.py"),
+                        "--out",
+                        str(d),
+                        "--splits",
+                        "eval",
+                        "heldout",
+                        "--generator-seed",
+                        str(gen_seed),
+                        "--eval-rows",
+                        str(args.rows),
+                        "--heldout-rows",
+                        str(args.rows),
+                        "--sdk-profile",
+                        args.sdk_profile,
+                        "--screen",
+                    ],
+                    env=env,
+                    log=out / "logs" / f"items-g{gen_seed}.log",
+                    record=record,
+                )
+            items[gen_seed] = d
+        for name, (gen_seed, split) in parts.items():
+            res = out / "results" / "model" / f"g{gen_seed}" / name
+            if (res / "results.json").exists():
+                continue
+            res.mkdir(parents=True, exist_ok=True)
+            _run(
+                [
+                    sys.executable,
+                    str(ABC_HALO / "eval_abc.py"),
+                    f"--training_config={ABC_HALO / args.contract}",
+                    "--env_type=abc_code",
+                    f"--dataset={items[gen_seed] / f'{split}.jsonl'}",
+                    "--context_fields",
+                    *CONTEXT_FIELDS,
+                    "--group_by=task",
+                    f"--base_url={args.base_url}",
+                    f"--model={args.served}",
+                    "--api_key=none",
+                    "--num_examples=0",
+                    "--num_samples=1",
+                    f"--env_kwargs={json.dumps({'observation': args.observation})}",
+                    f"--max_workers={args.workers}",
+                    f"--output_path={res / 'results.json'}",
+                    f"--save_trajectories={res / 'trajectories.jsonl'}",
+                ],
+                env=env,
+                log=out / "logs" / f"eval-{name}.log",
+                record=record,
+            )
+        summary = summarize_eval(out / "results")
+        # results/model/g<seed>/<part>: summarize_eval keys cells by role, then part, then seed.
+        cells = {
+            part: cell
+            for part, per_seed in summary["cells"]["model"].items()
+            for cell in per_seed.values()
+        }
+        n = sum(c["n"] for c in cells.values())
+        invalid = sum(c["invalid"] for c in cells.values())
+        succ = sum(c["success_rate"] * c["n"] for c in cells.values()) / n
+        reward = sum(c["mean_reward"] * c["n"] for c in cells.values()) / n
+        result = {
+            "model": model,
+            "seed": args.seed,
+            "parts": {
+                p: {k: c[k] for k in ("n", "invalid", "mean_reward", "success_rate")}
+                for p, c in cells.items()
+            },
+            "episodes": n,
+            "invalid": invalid,
+            "success_rate": round(succ, 4),
+            "mean_reward": round(reward, 4),
+            "gl": gl,
+            "contract": args.contract,
+            "sdk_profile": args.sdk_profile,
+        }
+        (out / "judged.json").write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result, indent=2))
+        print(
+            f"result metric=success_rate value={result['success_rate']} mean_reward={result['mean_reward']} "
+            f"episodes={n} invalid={invalid} seed={args.seed} out={out}"
+        )
+        status = 0 if invalid <= args.max_invalid * n else 2
+        if status:
+            record.note(
+                f"invalid {invalid}/{n} > {args.max_invalid:.0%}: infrastructure, not policy"
+            )
+    finally:
+        record.finish(status)
+    return status
+
+
+# ----------------------------------------------------------------------------- host
+
+
+def _wait_health(url: str, timeout_s: float) -> None:
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=5):
+                return
+        except (urllib.error.URLError, OSError):
+            if time.monotonic() > deadline:
+                raise SystemExit(
+                    f"the model server did not answer {url} within {timeout_s:.0f} s"
+                ) from None
+            time.sleep(5)
+
+
+def _compose(env: dict[str, str], *args: str) -> None:
+    subprocess.run(
+        ["docker", "compose", "-f", str(REPO_ROOT / "docker-compose.vllm.yml"), *args],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+    )
+
+
+def run_host(args: argparse.Namespace, rest: list[str]) -> int:
+    """Serve the model with Halo's vLLM image, run the inside half in a throwaway Halo container."""
+    scratch = _scratch()
+    scratch.mkdir(parents=True, exist_ok=True)
+    hf_home = os.environ.get("HF_HOME", str(scratch / "hf"))
+    served = args.served
+    server_env = {
+        **os.environ,
+        "HALO_SCRATCH": str(scratch),
+        "HF_HOME": hf_home,
+        "VLLM_MODEL": args.model,
+        "VLLM_CUDA_DEVICES": args.server_gpu,
+        "VLLM_TOOL_CALLING_FLAGS": "",
+        "VLLM_REASONING_PARSER": "qwen3",
+        "VLLM_GPU_MEM": args.server_mem,
+    }
+    extra = [
+        "--chat-template /jinja-templates/qwen3/qwen3.5-native.jinja",
+        f"--max-model-len {args.max_model_len}",
+        "--limit-mm-per-prompt.image 6",
+        f"--served-model-name {args.model}",
+    ]
+    if args.revision:
+        extra.append(f"--revision {args.revision}")
+    if args.adapter:
+        extra.append(f"--enable-lora --max-lora-rank 64 --lora-modules {served}={args.adapter}")
+    server_env["VLLM_EXTRA_ARGS"] = " ".join(extra)
+    started = False
+    if not args.base_url:
+        print(
+            f"judged_eval serve model={args.model} adapter={args.adapter} image=halo vllm",
+            flush=True,
+        )
+        _compose(server_env, "up", "-d", "vllm-server")
+        started = True
+        _wait_health("http://127.0.0.1:8000/health", args.server_timeout)
+    base_url = args.base_url or "http://127.0.0.1:8000/v1"
+    try:
+        argv = [
+            "docker",
+            "run",
+            "--rm",
+            "--gpus",
+            "all",
+            "--ipc=host",
+            "--shm-size=32g",
+            "--network",
+            "host",
+            # graphics: lets the NVIDIA runtime mount its EGL library when the host driver ships one.
+            "-e",
+            "NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics",
+            "-e",
+            f"HALO_SCRATCH={scratch}",
+            "-e",
+            f"HF_HOME={hf_home}",
+            "-e",
+            "HALO_IN_CONTAINER=1",
+            "-v",
+            f"{REPO_ROOT}:/workspace",
+            "-v",
+            f"{scratch}:{scratch}",
+            "-w",
+            "/workspace",
+            args.image,
+            "python",
+            "abc-halo/run.py",
+            "judged-eval",
+            "--inside",
+            f"--base-url={base_url}",
+            *rest,
+        ]
+        print("judged_eval run " + " ".join(argv), flush=True)
+        return subprocess.run(argv).returncode
+    finally:
+        if started and not args.keep_server:
+            _compose(server_env, "down", "vllm-server")
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="run.py judged-eval", description=__doc__.split("\n\n")[0])
+    p.add_argument("--model", required=True, help="Hub id of the base model.")
+    p.add_argument("--revision", default=None, help="Hub revision of the base model.")
+    p.add_argument(
+        "--adapter", default=None, help="LoRA adapter (Hub id or path) served beside the base."
+    )
+    p.add_argument("--seed", type=int, default=1, help="Generator seed of the fresh items.")
+    p.add_argument("--rows", type=int, default=24, help="Items per split and generator seed.")
+    p.add_argument(
+        "--contract", default=DEFAULT_CONTRACT, help="Training config fixing the rollout contract."
+    )
+    p.add_argument("--sdk-profile", default=DEFAULT_PROFILE)
+    p.add_argument("--observation", default="image", choices=["image", "text"])
+    p.add_argument("--workers", type=int, default=16, help="Concurrent episodes.")
+    p.add_argument("--deps", default="download", choices=["download", "present"])
+    p.add_argument(
+        "--max-invalid", type=float, default=0.05, help="Fail above this share of lost episodes."
+    )
+    p.add_argument(
+        "--base-url", default=None, help="An OpenAI-compatible server already serving the model."
+    )
+    p.add_argument("--out", default=None, help="Default <scratch>/abc-judged/<model>-s<seed>.")
+    p.add_argument("--abc-root", default=None)
+    p.add_argument(
+        "--inside", action="store_true", help="Run the episodes here (inside the Halo image)."
+    )
+    p.add_argument("--image", default=HALO_IMAGE)
+    p.add_argument("--server-gpu", default="0")
+    p.add_argument("--server-mem", default="0.80")
+    p.add_argument("--max-model-len", type=int, default=32768)
+    p.add_argument("--server-timeout", type=float, default=1200)
+    p.add_argument("--keep-server", action="store_true")
+    args = p.parse_args(argv)
+    args.served = "tuned" if args.adapter else args.model
+    if args.out is None:
+        tag = _slug(args.adapter or args.model)
+        args.out = str(_scratch() / "abc-judged" / f"{tag}-s{args.seed}")
+    return args
+
+
+def main(argv: list[str]) -> int:
+    args = parse(argv)
+    if args.inside or _inside_halo_image():
+        if not args.base_url:
+            raise SystemExit("inside a container the model must already be served: pass --base-url")
+        return run_inside(args)
+    rest = [a for a in argv if not a.startswith("--base-url")]
+    return run_host(args, rest)
