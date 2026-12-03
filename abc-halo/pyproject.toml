@@ -1,0 +1,40 @@
+[project]
+name = "abc-halo-workspace"
+version = "0.1.0"
+description = "ABC-Sim code-as-policy environment for Halo environmental GRPO: workspace root."
+requires-python = ">=3.11,<3.13"
+dependencies = ["abc-harness", "abc-rl[video]", "abc-halo-env"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.uv]
+package = false
+# The versions the Halo training image ships (halo-private/uv.lock), so CPU tests run what the actors run.
+constraint-dependencies = ["numpy==2.4.6", "pillow==13.0.0", "scipy==1.17.1"]
+
+[tool.uv.workspace]
+members = ["packages/abc-harness", "packages/abc-rl", "packages/abc-halo-env"]
+
+[tool.uv.sources]
+abc-harness = { workspace = true }
+abc-rl = { workspace = true }
+abc-halo-env = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["packages/abc-harness/tests", "packages/abc-rl/tests", "tests"]
+addopts = "-m 'not slow and not live'"
+markers = [
+    "slow: runs the ABC-Sim simulator (seconds to minutes)",
+    "live: calls a real model endpoint",
+    "halo: needs Halo importable (skipped otherwise)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [".abc", ".venv", "runs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]

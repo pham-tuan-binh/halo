@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --panel2: #f0f2f5; --text: #1b1f24; --muted: #5b6470; --border: #dde1e6;
+  --accent: #2f6feb; --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #c62828; --bad-bg: #ffe3e3; --warn: #9a6700; --warn-bg: #fff4c2;
+  --none: #c9ced6; --left: #2da44e; --right: #2f6feb; --both: #8250df; --support: #8c6d46; --air: #e8eaee;
+  --code-bg: #f6f8fa; --kw: #cf222e; --str: #0a3069; --com: #6e7781; --num: #0550ae; --fn: #8250df;
+  --shadow: 0 1px 2px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --text: #e6e9ee; --muted: #98a2ae; --border: #2c333d;
+  --accent: #6ea8ff; --ok: #56d364; --ok-bg: #12301b; --bad: #ff7b72; --bad-bg: #3b1515; --warn: #e3b341; --warn-bg: #3a2e0b;
+  --none: #3a414c; --left: #3fb950; --right: #58a6ff; --both: #bc8cff; --support: #b08d62; --air: #232831;
+  --code-bg: #12161c; --kw: #ff7b72; --str: #a5d6ff; --com: #8b949e; --num: #79c0ff; --fn: #d2a8ff; --shadow: none;
+}}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --text: #e6e9ee; --muted: #98a2ae; --border: #2c333d;
+  --accent: #6ea8ff; --ok: #56d364; --ok-bg: #12301b; --bad: #ff7b72; --bad-bg: #3b1515; --warn: #e3b341; --warn-bg: #3a2e0b;
+  --none: #3a414c; --left: #3fb950; --right: #58a6ff; --both: #bc8cff; --support: #b08d62; --air: #232831;
+  --code-bg: #12161c; --kw: #ff7b72; --str: #a5d6ff; --com: #8b949e; --num: #79c0ff; --fn: #d2a8ff; --shadow: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+a { color: var(--accent); }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 16px; }
+header.top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+h1 { font-size: 18px; margin: 0; font-weight: 650; }
+h2 { font-size: 15px; margin: 0 0 8px; font-weight: 650; }
+h3 { font-size: 13px; margin: 10px 0 6px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.sub { color: var(--muted); font-size: 13px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; box-shadow: var(--shadow); margin-bottom: 14px; min-width: 0; }
+.badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-weight: 600; font-size: 12.5px; border: 1px solid transparent; white-space: nowrap; }
+.badge.big { font-size: 15px; padding: 6px 14px; }
+.b-ok { background: var(--ok-bg); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.b-bad { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+.b-warn { background: var(--warn-bg); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.b-neutral { background: var(--panel2); color: var(--muted); border-color: var(--border); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.kpi { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.kpi .k { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+.kpi .v { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.instr { font-size: 14.5px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 980px) { .grid2 { grid-template-columns: 1fr; } }
+.video-box { background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; }
+.video-box video, .video-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.vctl { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.vctl button, .tog { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12.5px; }
+.vctl button:hover, .tog:hover { border-color: var(--accent); }
+.vctl input[type=range] { flex: 1; min-width: 120px; }
+svg.timeline { width: 100%; display: block; user-select: none; }
+svg.timeline text { fill: var(--muted); font-size: 10.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.turn { border-left: 4px solid var(--border); }
+.turn.st-ok { border-left-color: var(--left); }
+.turn.st-error, .turn.st-timeout, .turn.st-rejected { border-left-color: var(--bad); }
+.turn.st-unreachable, .turn.st-budget_exhausted { border-left-color: var(--warn); }
+.turn.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+.turn-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
+.turn-head .t { font-weight: 700; font-size: 15px; }
+.turn-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 1200px) { .turn-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .turn-cols > :nth-child(2) { grid-column: 1 / -1; order: -1; } }
+@media (max-width: 760px) { .turn-cols { grid-template-columns: 1fr; } }
+.imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+figure { margin: 0; background: var(--panel2); border-radius: 6px; overflow: hidden; }
+figure img { width: 100%; display: block; cursor: zoom-in; image-rendering: auto; }
+figcaption { font-size: 11.5px; padding: 3px 6px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+figcaption b { color: var(--text); font-weight: 600; }
+pre { margin: 0; padding: 10px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; overflow: auto; max-height: 420px; white-space: pre; }
+pre.wrap-text { white-space: pre-wrap; word-break: break-word; }
+.tok-kw { color: var(--kw); } .tok-str { color: var(--str); } .tok-com { color: var(--com); font-style: italic; } .tok-num { color: var(--num); } .tok-fn { color: var(--fn); }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+details { margin-top: 8px; }
+details > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.ev { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; background: var(--panel2); border-radius: 6px; padding: 2px 7px; margin: 2px 4px 2px 0; }
+.muted { color: var(--muted); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
+.lightbox img { max-width: 95vw; max-height: 92vh; }
+.lightbox.on { display: flex; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 12.5px; }
+.kv div:nth-child(odd) { color: var(--muted); }
+.verdict-line { font-size: 13px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="lightbox" id="lb"><img alt=""></div>
+<script id="data" type="application/json">/*__DATA__*/null</script>
+<script id="assets" type="application/json">/*__ASSETS__*/null</script>
+<script id="base" type="application/json">/*__BASE__*/null</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent) || {};
+const A = JSON.parse(document.getElementById("assets").textContent) || {};
+// Artifact paths are relative to the run directory; BASE re-roots them when the page lives elsewhere.
+const BASE = JSON.parse(document.getElementById("base").textContent) || "";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const src = (p) => (p && A[p]) || (p ? BASE + p : "");
+const fmt = (x, d = 3) => (x === null || x === undefined || x === "") ? "–" : (typeof x === "number" ? (Number.isInteger(x) ? String(x) : x.toFixed(d)) : String(x));
+const SVGNS = "http://www.w3.org/2000/svg";
+
+// ---------- theme ----------
+try { const t = localStorage.getItem("abc-replay-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+function toggleTheme() {
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("abc-replay-theme", next); } catch (e) {}
+  drawTimeline();
+}
+
+// ---------- python highlighter ----------
+const KW = new Set("False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(" "));
+function highlightPy(code) {
+  const re = /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b(\s*\()?/g;
+  let out = "", last = 0, m;
+  while ((m = re.exec(code))) {
+    out += esc(code.slice(last, m.index));
+    if (m[1]) out += `<span class="tok-com">${esc(m[1])}</span>`;
+    else if (m[2]) out += `<span class="tok-str">${esc(m[2])}</span>`;
+    else if (m[3]) out += `<span class="tok-num">${esc(m[3])}</span>`;
+    else if (m[4]) {
+      if (KW.has(m[4])) out += `<span class="tok-kw">${esc(m[4])}</span>` + esc(m[5] || "");
+      else if (m[5]) out += `<span class="tok-fn">${esc(m[4])}</span>` + esc(m[5]);
+      else out += esc(m[4]);
+    }
+    last = re.lastIndex;
+  }
+  return out + esc(code.slice(last));
+}
+
+// ---------- derived data ----------
+const S = D.summary || {};
+const F = D.final || {};
+const DG = D.diagnostics || {};
+const HV = DG.handover || null;
+const turns = D.turns || [];
+const video = D.video || {};
+const vframes = video.frames || [];
+const objNames = Object.keys(DG.objects || {});
+const mainObj = objNames[0];
+const reason = S.terminal_reason || D.terminal_reason || F.terminal_reason;
+const verdict = S.handover_verdict || DG.handover_verdict;
+const VERDICT_TEXT = {
+  completed: "In-air transfer with retention, placed on the far side",
+  transferred_not_placed: "Transferred in the air, but native scorer not satisfied",
+  transferred_via_table: "Giver put the object down, receiver picked it up: no in-air handover",
+  pushed_or_thrown: "Native success WITHOUT a real handover (pushed / thrown / slid)",
+  dropped_during_transfer: "Object fell during the transfer",
+  receiver_touched_only: "Receiving gripper touched but did not retain the object",
+  grasped_no_transfer: "Grasped, but the other arm never touched it",
+  never_grasped: "No gripper ever held the object",
+};
+const WARN_VERDICTS = ["pushed_or_thrown", "transferred_not_placed", "transferred_via_table"];
+function verdictClass(v) { return v === "completed" ? "b-ok" : WARN_VERDICTS.includes(v) ? "b-warn" : v ? "b-bad" : "b-neutral"; }
+const lostAtReset = Boolean(S.object_lost_at_reset || (D.scene_config || {}).object_lost_at_reset);
+const movingAtReset = Boolean((D.scene_config || {}).object_moving_at_reset);
+// Native success at the last cell boundary that did not survive the uncharged settle.
+const unsettled = reason === "success" && F.settled_success === false;
+function reasonClass(r) { return r === "success" ? "b-ok" : r === "infrastructure_failure" ? "b-warn" : "b-bad"; }
+
+const tEnd = Math.max(
+  ...turns.map((t) => (t.sim_t || [0, 0])[1]), ...(vframes.length ? [vframes[vframes.length - 1][2]] : [0]),
+  ...objNames.flatMap((n) => ((DG.objects[n].held_by || []).slice(-1).map((r) => r[1]))), 0.001);
+
+// ---------- layout ----------
+function header() {
+  const pol = (D.policy || {}).name || "?";
+  const success = reason === "success";
+  return `
+  <header class="top">
+    <div>
+      <h1>${esc(D.task)} · seed ${esc(D.seed)} · <span class="mono">${esc(pol)}</span></h1>
+      <div class="sub mono">${esc(D.run_id)} · ${esc(D.created || "")}</div>
+    </div>
+    <div class="row">
+      <span class="badge big ${unsettled ? "b-warn" : success ? "b-ok" : reasonClass(reason)}" ${unsettled ? 'title="Native success at the last cell boundary, lost during the settle that follows"' : ""}>${unsettled ? "SUCCESS, NOT AFTER SETTLE" : success ? "✓ SUCCESS" : "✗ " + esc((reason || "unfinished").toUpperCase().replace(/_/g, " "))}</span>
+      ${verdict ? `<span class="badge big ${verdictClass(verdict)}" title="${esc(VERDICT_TEXT[verdict] || "")}">handover: ${esc(verdict.replace(/_/g, " "))}</span>` : ""}
+      ${lostAtReset ? `<span class="badge big b-warn" title="Upstream launched the object at spawn; excluded from success rates">object lost at reset: not scored</span>` : ""}
+      ${movingAtReset && !lostAtReset ? `<span class="badge b-neutral" title="An object was still moving after the reset settle, so the first view shows it in motion">object moving at reset</span>` : ""}
+      <button class="tog" onclick="toggleTheme()" title="Toggle light/dark">◐ theme</button>
+    </div>
+  </header>`;
+}
+
+function kpis() {
+  const lim = D.limits || {};
+  const k = (label, v, title = "") => `<div class="kpi" title="${esc(title)}"><div class="k">${label}</div><div class="v">${v}</div></div>`;
+  return `<div class="kpis">
+    ${k("native reward (end)", fmt(S.native_reward ?? F.reward_at_end), "Native ABC evaluator after the last cell")}
+    ${k("settled reward", fmt(S.settled_reward ?? F.settled_reward), "After a " + fmt(F.settle_s, 2) + " s settle (not charged to the policy)")}
+    ${k("ever success", (S.ever_success ?? F.ever_success) ? "yes" : "no", "Native success at any control step")}
+    ${k("turns", `${fmt(S.turns)} / ${fmt(lim.max_turns)}`)}
+    ${k("physics steps", `${fmt(S.physics_steps)} / ${fmt(lim.max_physics_steps)}`)}
+    ${k("sim time", fmt(S.sim_time_s, 2) + " s")}
+    ${k("wall time", fmt(S.wall_time_s, 1) + " s")}
+    ${HV ? k("both-hold", HV.both_hold_s === undefined ? "–" : fmt(HV.both_hold_s, 2) + " s", "Time both grippers held the object at once") : ""}
+  </div>
+  ${verdict ? `<div class="verdict-line"><span class="muted">Diagnostics verdict (runner-side, from contacts):</span> <b>${esc(VERDICT_TEXT[verdict] || verdict)}</b>${HV && HV.giver ? ` · giver <b>${esc(HV.giver)}</b> → receiver <b>${esc(HV.receiver)}</b>${HV.start_side ? ` · start side ${esc(HV.start_side)}` : ""}` : ""}</div>` : ""}
+  ${S.error ? `<div class="verdict-line" style="color:var(--bad)">error: ${esc(S.error)}</div>` : ""}`;
+}
+
+function imgFig(im, extra = "") {
+  if (!im || !im.path) return "";
+  return `<figure><img loading="lazy" src="${esc(src(im.path))}" alt="${esc(im.camera)}" onclick="lb(this.src)">
+    <figcaption><b>${esc(im.camera)}</b><span>${esc(im.label || "")}${extra} · t=${fmt(im.time_s, 2)}s</span></figcaption></figure>`;
+}
+
+function motionTable(ms) {
+  if (!ms || !ms.length) return `<div class="muted">no motion</div>`;
+  const rows = ms.map((m, i) => {
+    const te = m.tracking_error || {};
+    const tes = Object.entries(te).map(([a, v]) => `${a[0].toUpperCase()} ${(1000 * (v.pos_m || 0)).toFixed(1)}mm`).join(" ");
+    const st = m.state || {};
+    const cls = m.status === "ok" ? "" : ` style="color:var(--${m.status === "unreachable" ? "warn" : "bad"})"`;
+    return `<tr><td>${i + 1}</td><td${cls}>${esc(m.status)}</td><td>${fmt(m.duration_s, 2)}s</td><td>${fmt(m.physics_steps)}</td><td>${fmt(m.waypoints_completed)}</td><td>${esc(tes)}</td>
+      <td>${fmt(st.left && st.left.gripper, 2)} / ${fmt(st.right && st.right.gripper, 2)}</td></tr>
+      ${m.status !== "ok" && m.message ? `<tr><td></td><td colspan="6" class="muted">${esc(m.message)}</td></tr>` : ""}`;
+  }).join("");
+  return `<table><tr><th>#</th><th>status</th><th>dur</th><th>steps</th><th>wp</th><th>track err</th><th>grip L/R</th></tr>${rows}</table>`;
+}
+
+function evChip(e) {
+  const icon = { first_grasp: "✊", lifted: "⬆", both_hold: "🤝", receiver_touched: "☝", giver_released: "✋", receiver_retained: "✔", receiver_relay_lift: "↻", dropped: "⬇", placed: "▣", object_lost: "✈" }[e.type] || "•";
+  const arm = e.arm ? ` ${e.arm}` : "";
+  const dur = e.duration_s !== undefined ? ` ${fmt(e.duration_s, 2)}s` : "";
+  return `<span class="ev" title="t=${fmt(e.t, 2)}s step ${e.step}">${icon} ${esc(e.type.replace(/_/g, " "))}${esc(arm)}${dur} <span class="muted">@${fmt(e.t, 2)}s</span></span>`;
+}
+
+function turnCard(t, i) {
+  const c = t.cell || {};
+  const po = t.policy_output || {};
+  const seen = t.seen || {};
+  const shown = c.images || [];
+  const after = (t.observation_after || {}).images || [];
+  const auto = after.slice(shown.length);
+  const st = c.status || "?";
+  const stCls = st === "ok" ? "b-ok" : (st === "unreachable" || st === "budget_exhausted") ? "b-warn" : "b-bad";
+  const reasoning = po.reasoning || po.thinking || "";
+  const raw = po.raw_text || "";
+  const usage = po.usage ? Object.entries(po.usage).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join(" ") : "";
+  const nd = t.native_during_cell || {};
+  return `
+  <section class="panel turn st-${esc(st)}" id="turn-${t.turn}" data-turn="${t.turn}">
+    <div class="turn-head">
+      <span class="t">Turn ${t.turn}</span>
+      <span class="badge ${stCls}">cell: ${esc(st)}</span>
+      <span class="badge ${t.reward >= 1 ? "b-ok" : "b-neutral"}" title="Native evaluator reward after this cell (max during cell ${fmt(nd.max_reward)})">reward ${fmt(t.reward)}</span>
+      ${t.terminal_reason ? `<span class="badge ${reasonClass(t.terminal_reason)}">ended: ${esc(t.terminal_reason)}</span>` : ""}
+      <span class="sub">sim ${fmt((t.sim_t || [])[0], 2)}–${fmt((t.sim_t || [])[1], 2)} s · ${fmt(t.physics_steps)} physics steps · cell wall ${fmt(t.wall_s, 2)} s${po.latency_s !== undefined ? ` · model ${fmt(po.latency_s, 2)} s` : ""}</span>
+      <button class="tog" onclick="seekTurn(${t.turn})">▶ video</button>
+    </div>
+    <div class="turn-cols">
+      <div>
+        <h3>What the agent saw</h3>
+        <div class="imgs">${(seen.images || []).map((im) => imgFig(im)).join("") || '<div class="muted">no images</div>'}</div>
+        ${seen.feedback ? `<details ${i < 1 ? "" : "open"}><summary>feedback text given to the agent</summary><pre class="wrap-text">${esc(seen.feedback)}</pre></details>` : `<div class="muted" style="margin-top:6px">${i === 0 ? "initial observation (instruction + SDK description)" : ""}</div>`}
+      </div>
+      <div>
+        <h3>Python executed</h3>
+        <pre class="code">${highlightPy(t.input_cell || "")}</pre>
+        ${reasoning ? `<details><summary>model reasoning</summary><pre class="wrap-text">${esc(reasoning)}</pre></details>` : ""}
+        ${raw && raw !== t.input_cell ? `<details><summary>raw model output${po.model ? " · " + esc(po.model) : ""}</summary><pre class="wrap-text">${esc(raw)}</pre></details>` : ""}
+        ${usage ? `<div class="sub mono" style="margin-top:4px">${esc(usage)}</div>` : ""}
+      </div>
+      <div>
+        <h3>What happened</h3>
+        ${c.stdout ? `<pre class="wrap-text" style="max-height:160px">${esc(c.stdout)}</pre>` : ""}
+        ${c.error ? `<pre class="wrap-text" style="max-height:200px;color:var(--bad)">${esc(c.error)}</pre>` : ""}
+        ${t.infrastructure_error ? `<div class="badge b-warn">infrastructure failure: not counted against the policy</div><pre class="wrap-text" style="max-height:200px">${esc(t.infrastructure_error)}</pre>` : ""}
+        ${c.done_requested ? `<div class="sub">done(${esc(c.done_message || "")})</div>` : ""}
+        <div style="margin-top:6px">${motionTable(c.motions)}</div>
+        ${(t.events || []).length ? `<div style="margin-top:6px">${t.events.map(evChip).join("")}</div>` : ""}
+        ${shown.length ? `<h3>show()n by the cell</h3><div class="imgs">${shown.map((im) => imgFig(im)).join("")}</div>` : ""}
+        ${auto.length ? `<h3>Views after the cell</h3><div class="imgs">${auto.map((im) => imgFig(im)).join("")}</div>` : ""}
+      </div>
+    </div>
+    <details><summary>native evaluator after this cell (runner-side, not shown to the agent)</summary>${kvTable(t.native)}</details>
+  </section>`;
+}
+
+function kvTable(o) {
+  if (!o || typeof o !== "object") return `<div class="muted">–</div>`;
+  return `<div class="kv mono">${Object.entries(o).map(([k, v]) => `<div>${esc(k)}</div><div>${esc(typeof v === "object" ? JSON.stringify(v) : fmt(v, 4))}</div>`).join("")}</div>`;
+}
+
+function render() {
+  const app = $("#app");
+  const hasVideo = video.n_frames > 0;
+  app.innerHTML = `
+    ${header()}
+    <div class="panel">${kpis()}</div>
+    <div class="panel"><h2>Instruction</h2><div class="instr">${esc(D.instruction)}</div>
+      <details><summary>SDK description shown at reset</summary><pre class="wrap-text">${esc(D.sdk_description || "")}</pre></details>
+      ${D.abc_instruction ? `<div class="sub" style="margin-top:4px">ABC native prompt: <span class="mono">${esc(D.abc_instruction)}</span></div>` : ""}
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>What the arms did <span class="sub">${hasVideo ? `third-person video · ${fmt(video.fps)} fps · ${video.n_frames} frames` : "no video recorded"}</span></h2>
+        <div class="video-box" id="vbox">${hasVideo ? (video.kind === "mp4" ? `<video id="vid" src="${esc(src(video.path))}" preload="auto" muted playsinline></video>` : `<img id="vimg" alt="frame">`) : '<span class="muted">no video</span>'}</div>
+        <div class="vctl">
+          <button onclick="playPause()" id="pp">▶ play</button>
+          <button onclick="stepFrame(-1)">◀ frame</button><button onclick="stepFrame(1)">frame ▶</button>
+          <select id="rate" class="tog" onchange="setRate(this.value)"><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>
+          <input type="range" id="scrub" min="0" max="${Math.max(0, (video.n_frames || 1) - 1)}" value="0" oninput="seekFrame(+this.value)">
+          <span class="mono sub" id="vtime">t=0.00s</span>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>How the evaluator scored it</h2>
+        <div id="scorebox"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Timeline <span class="sub">simulated time · click to seek</span></h2>
+      <svg class="timeline" id="tl" height="10"></svg>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--none)"></span>held by none</span>
+        <span><span class="sw" style="background:var(--left)"></span>left</span>
+        <span><span class="sw" style="background:var(--right)"></span>right</span>
+        <span><span class="sw" style="background:var(--both)"></span>both</span>
+        <span><span class="sw" style="background:var(--support)"></span>resting on support</span>
+        <span>▼ events · ● native reward after each cell</span>
+      </div>
+    </div>
+    ${turns.map(turnCard).join("")}
+    <div class="panel"><h2>Run details</h2>
+      <details><summary>final (terminal reason, instantaneous vs settled score)</summary>${kvTable(F)}</details>
+      <details><summary>diagnostics per object</summary>${objNames.map((n) => `<h3>${esc(n)}</h3>${kvTable(Object.fromEntries(Object.entries(DG.objects[n]).filter(([k]) => !["held_by", "support", "height", "events"].includes(k))))}`).join("")}
+        ${DG.thresholds ? `<h3>thresholds</h3>${kvTable(DG.thresholds)}` : ""}</details>
+      <details><summary>limits</summary>${kvTable(D.limits)}</details>
+      <details><summary>scene configuration</summary><pre class="wrap-text">${esc(JSON.stringify(D.scene_config, null, 1))}</pre></details>
+      <details><summary>dependency versions</summary>${kvTable(D.versions)}</details>
+      ${D.isolation ? `<details><summary>cell isolation</summary>${kvTable(D.isolation)}</details>` : ""}
+      <details><summary>env config / backend info</summary><pre class="wrap-text">${esc(JSON.stringify({ env_config: D.env_config, backend_info: D.backend_info }, null, 1))}</pre></details>
+      ${(D.notes || []).length ? `<details open><summary>notes</summary><pre class="wrap-text">${esc(JSON.stringify(D.notes, null, 1))}</pre></details>` : ""}
+    </div>`;
+  scoreBox();
+  drawTimeline();
+  initVideo();
+}
+
+function scoreBox() {
+  const finalNative = F.settled_native || (turns.length ? turns[turns.length - 1].native : (D.reset || {}).native) || {};
+  const perTurn = turns.map((t) => `<tr><td><a href="#turn-${t.turn}">${t.turn}</a></td><td>${esc((t.cell || {}).status)}</td><td>${fmt(t.reward)}</td><td>${fmt((t.native_during_cell || {}).max_reward)}</td><td>${(t.native || {}).success ? "✓" : ""}</td><td>${fmt((t.budgets || {}).physics_steps_used)}</td></tr>`).join("");
+  let hv = "";
+  if (HV) {
+    hv = `<h3>Handover contact verdict</h3>
+      <div class="row"><span class="badge ${verdictClass(HV.verdict)}">${esc(HV.verdict)}</span><span class="sub">${esc(VERDICT_TEXT[HV.verdict] || "")}</span></div>
+      <div style="margin-top:6px">${(HV.events || []).map(evChip).join("")}${(DG.objects[mainObj] || {}).events ? DG.objects[mainObj].events.map(evChip).join("") : ""}</div>
+      ${HV.verdict === "pushed_or_thrown" ? `<div class="verdict-line" style="color:var(--warn)">The native scorer only checks final y/z of the object; it awarded success without a gripper-to-gripper transfer.</div>` : ""}`;
+  }
+  let grasp = "";
+  if (DG.grasp) {
+    grasp = `<h3>Per-object grasp diagnostics</h3><table><tr><th>object</th><th>grasped</th><th>lifted</th><th>drops</th><th>in bin</th></tr>
+      ${Object.entries(DG.grasp.per_object || {}).map(([n, v]) => `<tr><td class="mono">${esc(n)}</td><td>${v.grasped ? "✓" : "–"}</td><td>${v.lifted ? "✓" : "–"}</td><td>${fmt(v.n_drops)}</td><td>${v.in_bin === null || v.in_bin === undefined ? "?" : v.in_bin ? "✓" : "–"}</td></tr>`).join("")}</table>`;
+  }
+  $("#scorebox").innerHTML = `
+    <div class="row"><span class="badge ${reasonClass(reason)}">terminal: ${esc(reason || "–")}</span>
+      <span class="badge ${F.success_at_end ? "b-ok" : "b-neutral"}">success at end: ${F.success_at_end ? "yes" : "no"}</span>
+      <span class="badge ${F.settled_success ? "b-ok" : "b-neutral"}">after settle: ${F.settled_success ? "yes" : "no"}</span>
+      <span class="badge ${F.ever_success ? "b-ok" : "b-neutral"}">ever: ${F.ever_success ? "yes" : "no"}</span></div>
+    <h3>Native reward per turn</h3>
+    <table><tr><th>turn</th><th>cell</th><th>reward</th><th>max in cell</th><th>success</th><th>steps used</th></tr>${perTurn}</table>
+    ${hv}${grasp}
+    <details><summary>final native metrics</summary>${kvTable(finalNative)}</details>`;
+}
+
+// ---------- timeline ----------
+let playheadT = 0;
+function drawTimeline() {
+  const svg = $("#tl");
+  if (!svg) return;
+  const W = svg.clientWidth || 900, padL = 92, padR = 12, plotW = Math.max(50, W - padL - padR);
+  const x = (t) => padL + (t / tEnd) * plotW;
+  const rows = [];
+  let y = 4;
+  const css = getComputedStyle(document.documentElement);
+  const col = (v) => css.getPropertyValue(v).trim();
+  let s = "";
+  const label = (txt, yy) => `<text x="4" y="${yy}" dominant-baseline="middle">${esc(txt)}</text>`;
+  // turns row
+  const tH = 18;
+  s += label("turns", y + tH / 2);
+  turns.forEach((t) => {
+    const [a, b] = t.sim_t || [0, 0];
+    const st = (t.cell || {}).status;
+    const c = st === "ok" ? col("--left") : (st === "unreachable" || st === "budget_exhausted") ? col("--warn") : col("--bad");
+    // Cells without motion take no simulated time; label only turns wide enough to read.
+    const wide = x(b) - x(a) >= 14;
+    s += `<g class="tturn" data-turn="${t.turn}" style="cursor:pointer"><title>turn ${t.turn}: ${esc(st)}, ${fmt(t.physics_steps)} physics steps</title><rect x="${x(a)}" y="${y}" width="${Math.max(2, x(b) - x(a) - 1)}" height="${tH}" rx="3" fill="${c}" fill-opacity="0.25" stroke="${c}"/>
+      ${wide ? `<text x="${x(a) + 4}" y="${y + tH / 2}" dominant-baseline="middle" style="fill:var(--text)">${t.turn}</text>` : ""}</g>`;
+  });
+  y += tH + 6;
+  objNames.forEach((n) => {
+    const o = DG.objects[n];
+    const short = n.replace(/_joint$/, "").replace(/^task_object$/, "object");
+    const hH = 16;
+    s += label(`${short} held`, y + hH / 2);
+    (o.held_by || []).forEach(([a, b, v]) => {
+      const c = { none: col("--none"), left: col("--left"), right: col("--right"), both: col("--both") }[v];
+      s += `<rect x="${x(a)}" y="${y}" width="${Math.max(1, x(b) - x(a) + plotW / tEnd * 0.034)}" height="${hH}" fill="${c}"><title>${esc(v)} ${fmt(a, 2)}–${fmt(b, 2)}s</title></rect>`;
+    });
+    y += hH + 2;
+    s += label(`${short} support`, y + 4);
+    (o.support || []).forEach(([a, b, v]) => {
+      s += `<rect x="${x(a)}" y="${y}" width="${Math.max(1, x(b) - x(a) + plotW / tEnd * 0.034)}" height="8" fill="${v ? col("--support") : col("--air")}"><title>${v ? "on support" : "airborne"} ${fmt(a, 2)}–${fmt(b, 2)}s</title></rect>`;
+    });
+    y += 12;
+    const hs = o.height || [];
+    if (hs.length > 1) {
+      const hH2 = 30, hmax = Math.max(0.05, ...hs.map((p) => p[1]));
+      s += label(`${short} height`, y + hH2 / 2);
+      const pts = hs.map(([t, h]) => `${x(t).toFixed(1)},${(y + hH2 - (h / hmax) * hH2).toFixed(1)}`).join(" ");
+      s += `<polyline points="${pts}" fill="none" stroke="${col("--accent")}" stroke-width="1.5"/>`;
+      s += `<text x="${padL + plotW - 2}" y="${y + 6}" text-anchor="end">max ${fmt(hmax, 3)} m</text>`;
+      y += hH2 + 4;
+    }
+  });
+  // events
+  const evs = [...((HV && HV.events) || []), ...objNames.flatMap((n) => DG.objects[n].events || [])];
+  if (evs.length) {
+    s += label("events", y + 8);
+    evs.forEach((e) => {
+      const c = e.type === "dropped" ? col("--bad") : e.type === "receiver_retained" || e.type === "placed" ? col("--ok") : col("--muted");
+      s += `<path d="M ${x(e.t) - 5} ${y} L ${x(e.t) + 5} ${y} L ${x(e.t)} ${y + 9} Z" fill="${c}"><title>${esc(e.type)} ${esc(e.arm || "")} @${fmt(e.t, 2)}s</title></path>`;
+    });
+    y += 14;
+  }
+  // reward row
+  const rH = 26;
+  s += label("native reward", y + rH / 2);
+  s += `<line x1="${padL}" x2="${padL + plotW}" y1="${y + rH}" y2="${y + rH}" stroke="${col("--border")}"/>`;
+  s += `<line x1="${padL}" x2="${padL + plotW}" y1="${y}" y2="${y}" stroke="${col("--border")}" stroke-dasharray="3 3"/>`;
+  // A cell that crashed the infrastructure has no score; plot nothing rather than 0.
+  turns.filter((t) => typeof t.reward === "number").forEach((t) => {
+    const tt = (t.sim_t || [0, 0])[1], r = Math.max(0, Math.min(1, t.reward));
+    s += `<circle cx="${x(tt)}" cy="${y + rH - r * rH}" r="4" fill="${(t.native || {}).success ? col("--ok") : col("--accent")}"><title>turn ${t.turn}: ${fmt(t.reward)}</title></circle>`;
+  });
+  y += rH + 6;
+  // axis
+  const step = tEnd > 60 ? 10 : tEnd > 20 ? 5 : tEnd > 8 ? 2 : 1;
+  for (let t = 0; t <= tEnd + 1e-6; t += step) s += `<text x="${x(t)}" y="${y + 8}" text-anchor="middle">${t}s</text><line x1="${x(t)}" x2="${x(t)}" y1="4" y2="${y}" stroke="${col("--border")}" stroke-opacity="0.5"/>`;
+  y += 14;
+  s += `<line id="ph" x1="${x(playheadT)}" x2="${x(playheadT)}" y1="0" y2="${y}" stroke="${col("--bad")}" stroke-width="2"/>`;
+  svg.setAttribute("height", y);
+  svg.setAttribute("viewBox", `0 0 ${W} ${y}`);
+  svg.innerHTML = s;
+  svg.onclick = (ev) => {
+    const g = ev.target.closest(".tturn");
+    if (g) { seekTurn(+g.dataset.turn); return; }
+    const r = svg.getBoundingClientRect();
+    const t = ((ev.clientX - r.left) * (W / r.width) - padL) / plotW * tEnd;
+    if (t >= 0) seekSimT(t);
+  };
+  svg._x = x;
+}
+function movePlayhead(t) {
+  playheadT = t;
+  const svg = $("#tl"), ph = $("#ph");
+  if (svg && ph && svg._x) { const xx = svg._x(t); ph.setAttribute("x1", xx); ph.setAttribute("x2", xx); }
+  $("#vtime") && ($("#vtime").textContent = `t=${t.toFixed(2)}s`);
+  const cur = turns.find((tt) => t >= (tt.sim_t || [0, 0])[0] - 1e-6 && t <= (tt.sim_t || [0, 0])[1] + 1e-6);
+  document.querySelectorAll(".turn.active").forEach((el) => el.classList.remove("active"));
+  if (cur) { const el = document.getElementById("turn-" + cur.turn); el && el.classList.add("active"); }
+}
+
+// ---------- video ----------
+let frameIdx = 0, playing = false, timer = null, rate = 1;
+const fps = video.fps || 10;
+function frameT(i) { const f = vframes[Math.max(0, Math.min(vframes.length - 1, i))]; return f ? f[2] : 0; }
+function initVideo() {
+  const v = $("#vid");
+  if (v) {
+    v.addEventListener("timeupdate", () => { frameIdx = Math.min(vframes.length - 1, Math.floor(v.currentTime * fps + 1e-3)); syncUI(); });
+    v.addEventListener("seeked", () => { frameIdx = Math.min(vframes.length - 1, Math.floor(v.currentTime * fps + 1e-3)); syncUI(); });
+    v.addEventListener("ended", () => { playing = false; $("#pp").textContent = "▶ play"; });
+  }
+  if ($("#vimg")) showFrame(0);
+  addEventListener("resize", () => drawTimeline());
+}
+function syncUI() { const sc = $("#scrub"); if (sc) sc.value = frameIdx; movePlayhead(frameT(frameIdx)); }
+function showFrame(i) {
+  frameIdx = Math.max(0, Math.min((video.n_frames || 1) - 1, i));
+  const img = $("#vimg");
+  if (img && video.frame_paths) img.src = src(video.frame_paths[frameIdx]);
+  const v = $("#vid");
+  if (v && Math.abs(v.currentTime - (frameIdx + 0.5) / fps) > 0.5 / fps) v.currentTime = (frameIdx + 0.5) / fps;
+  syncUI();
+}
+function seekFrame(i) { showFrame(i); }
+function stepFrame(d) { pause(); showFrame(frameIdx + d); }
+function seekSimT(t) {
+  let i = vframes.findIndex((f) => f[2] >= t - 1e-6);
+  if (i < 0) i = vframes.length - 1;
+  if (vframes.length) showFrame(i); else movePlayhead(t);
+}
+function seekTurn(n) {
+  const i = vframes.findIndex((f) => f[1] === n);
+  if (i >= 0) showFrame(i);
+  else { const t = turns.find((tt) => tt.turn === n); if (t) seekSimT((t.sim_t || [0])[0]); }
+  document.getElementById("turn-" + n)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#vbox")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function setRate(r) { rate = +r; const v = $("#vid"); if (v) v.playbackRate = rate; if (playing && !v) { pause(); play(); } }
+function play() {
+  playing = true; $("#pp").textContent = "❚❚ pause";
+  const v = $("#vid");
+  if (v) { v.playbackRate = rate; v.play(); return; }
+  timer = setInterval(() => { if (frameIdx >= (video.n_frames || 1) - 1) { pause(); return; } showFrame(frameIdx + 1); }, 1000 / (fps * rate));
+}
+function pause() { playing = false; const pp = $("#pp"); if (pp) pp.textContent = "▶ play"; const v = $("#vid"); if (v) v.pause(); if (timer) clearInterval(timer); timer = null; }
+function playPause() { playing ? pause() : play(); }
+function lb(s) { const b = $("#lb"); b.querySelector("img").src = s; b.classList.add("on"); }
+$("#lb").onclick = () => $("#lb").classList.remove("on");
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#lb").classList.remove("on");
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key === " ") { e.preventDefault(); playPause(); }
+  if (e.key === "ArrowRight") stepFrame(1);
+  if (e.key === "ArrowLeft") stepFrame(-1);
+});
+render();
+</script>
+</body>
+</html>

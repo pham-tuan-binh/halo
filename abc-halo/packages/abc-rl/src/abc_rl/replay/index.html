@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Episode Replays</title>
+<style>
+:root { --bg:#f6f7f9; --panel:#fff; --panel2:#f0f2f5; --text:#1b1f24; --muted:#5b6470; --border:#dde1e6; --accent:#2f6feb;
+  --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#c62828; --bad-bg:#ffe3e3; --warn:#9a6700; --warn-bg:#fff4c2; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1216; --panel:#171b21; --panel2:#1e232b; --text:#e6e9ee; --muted:#98a2ae; --border:#2c333d; --accent:#6ea8ff;
+  --ok:#56d364; --ok-bg:#12301b; --bad:#ff7b72; --bad-bg:#3b1515; --warn:#e3b341; --warn-bg:#3a2e0b; } }
+:root[data-theme="dark"] { --bg:#0f1216; --panel:#171b21; --panel2:#1e232b; --text:#e6e9ee; --muted:#98a2ae; --border:#2c333d; --accent:#6ea8ff;
+  --ok:#56d364; --ok-bg:#12301b; --bad:#ff7b72; --bad-bg:#3b1515; --warn:#e3b341; --warn-bg:#3a2e0b; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+.wrap { max-width:1600px; margin:0 auto; padding:16px; }
+h1 { font-size:18px; margin:0 0 10px; }
+.panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:14px; overflow-x:auto; }
+table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--border); white-space:nowrap; }
+th { color:var(--muted); font-weight:600; }
+a { color:var(--accent); }
+.badge { display:inline-block; border-radius:999px; padding:2px 9px; font-weight:600; font-size:12px; }
+.b-ok { background:var(--ok-bg); color:var(--ok); } .b-bad { background:var(--bad-bg); color:var(--bad); } .b-warn { background:var(--warn-bg); color:var(--warn); } .b-n { background:var(--panel2); color:var(--muted); }
+.cmp { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.cmp iframe { width:100%; height:80vh; border:1px solid var(--border); border-radius:8px; background:var(--panel); }
+@media (max-width: 900px) { .cmp { grid-template-columns:1fr; } }
+button { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 10px; cursor:pointer; font:inherit; }
+.muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Episode replays <span class="muted" id="agg"></span></h1>
+  <div class="panel"><table id="t"></table>
+    <div style="margin-top:8px"><button onclick="compare()">Compare selected side by side</button> <span class="muted">tick two runs</span></div></div>
+  <div class="cmp" id="cmp"></div>
+</div>
+<script id="rows" type="application/json">/*__ROWS__*/null</script>
+<script>
+"use strict";
+const R = JSON.parse(document.getElementById("rows").textContent) || [];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const f = (x) => typeof x === "number" ? (Number.isInteger(x) ? x : x.toFixed(3)) : (x ?? "–");
+const vcls = (v) => v === "completed" ? "b-ok" : ["pushed_or_thrown", "transferred_not_placed", "transferred_via_table"].includes(v) ? "b-warn" : v ? "b-bad" : "b-n";
+const rcls = (r) => r === "success" ? "b-ok" : r === "infrastructure_failure" ? "b-warn" : "b-bad";
+const valid = R.filter((r) => !r.infra && !r.lost);
+const nInfra = R.filter((r) => r.infra).length, nLost = R.filter((r) => !r.infra && r.lost).length;
+document.getElementById("agg").textContent = `· ${R.length} runs · success ${valid.filter((r) => r.success).length}/${valid.length}` +
+  (nInfra ? ` · ${nInfra} infrastructure failures excluded` : "") + (nLost ? ` · ${nLost} objects lost at reset excluded` : "");
+document.getElementById("t").innerHTML = `<tr><th></th><th>run</th><th>task</th><th>seed</th><th>policy</th><th>result</th><th>handover verdict</th><th>reward</th><th>ever</th><th>turns</th><th>physics steps</th></tr>` +
+  R.map((r, i) => `<tr><td><input type="checkbox" data-i="${i}"></td><td><a href="${esc(r.href)}">${esc(r.run_id)}</a></td><td>${esc(r.task)}</td><td>${esc(r.seed)}</td><td>${esc(r.policy)}</td>
+  <td><span class="badge ${rcls(r.terminal_reason)}">${esc(r.terminal_reason)}</span>${r.lost ? ` <span class="badge b-warn">lost at reset</span>` : ""}</td><td>${r.verdict ? `<span class="badge ${vcls(r.verdict)}">${esc(r.verdict)}</span>` : "–"}</td>
+  <td>${f(r.native_reward)}</td><td>${r.ever_success ? "✓" : ""}</td><td>${f(r.turns)}</td><td>${f(r.physics_steps)}</td></tr>`).join("");
+function compare() {
+  const sel = [...document.querySelectorAll("input[type=checkbox]:checked")].map((c) => R[+c.dataset.i]).slice(0, 2);
+  document.getElementById("cmp").innerHTML = sel.map((r) => `<iframe src="${esc(r.href)}" title="${esc(r.run_id)}"></iframe>`).join("");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "abc-halo-env"
+version = "0.1.0"
+description = "Halo environmental-GRPO adapter for the ABC-Sim code-as-policy episode environment."
+requires-python = ">=3.11"
+# Halo itself is not a dependency: it ships in the Halo training image.
+dependencies = ["abc-rl"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

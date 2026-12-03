@@ -1,0 +1,155 @@
+"""Model-facing SDK description, specialised to a backend and session limits."""
+
+from __future__ import annotations
+
+from . import contract as C
+
+SDK_DESCRIPTION = """\
+# Robot SDK (Python)
+
+You control a bimanual robot (two arms, `left` and `right`, each with a parallel
+gripper) by writing Python cells. Each cell runs in a persistent interpreter:
+variables and helper functions you define stay available in later cells, unless
+a timeout, memory error or interpreter crash restarts the interpreter and clears
+them. After each cell you get its `print()` output, the value of its last
+expression, its error, and the images it passed to `show()`. `np` (numpy) and
+`math` are preloaded. Allowed imports: math, cmath, numpy, itertools,
+functools, collections, dataclasses, typing, random, statistics, json, re,
+time, copy, heapq, bisect, fractions. Not available: files, network,
+subprocesses, `open`, `eval`/`exec`, `time.sleep` (use `robot.wait`), private
+`_name` attributes of library objects, and most `__dunder__` attributes.
+
+## Frames and units
+- Workspace frame W, metres, right-handed: +x forward (away from the robot bases,
+  across the table), +y to the robot's left (the left arm is at +y), +z up.
+  z = 0 is the table surface; x = 0 is the line through the two arm bases;
+  y = 0 is midway between them. Angles are radians. Time is simulated seconds.
+- Tool frame (per arm): origin at the grasp point, centred between the finger
+  pads; tool +z = approach direction (out through the fingertips); tool +y =
+  finger closing axis; tool +x completes the right-handed frame.
+- Pose(position, quat): position = tool origin in W (metres); quat = (w, x, y, z)
+  rotating tool axes into W. A position target given as a plain (x, y, z) tuple
+  keeps the arm's current orientation (or the previous waypoint's).
+- Gripper opening: 0.0 = fully closed, 1.0 = fully open (in between is allowed).
+  A gripper closed on an object stops at the object's width (`gripper_width_m`).
+
+## Orientation helpers
+- top_down(yaw=0.0) -> quat: approach straight down (tool +z = W -z). yaw=0:
+  fingers close along W y (left-right); yaw=pi/2: fingers close along W x
+  (forward-back). Positive yaw = counter-clockwise seen from above.
+- quat_from_axes(approach, closing=None) -> quat: tool +z along `approach` (W
+  vector), fingers closing along `closing` (made perpendicular). Example:
+  approach horizontally forward with fingers closing vertically:
+  quat_from_axes(approach=(1, 0, 0), closing=(0, 0, 1)).
+- rpy(roll, pitch, yaw) -> quat for Rz(yaw) @ Ry(pitch) @ Rx(roll) applied to a
+  W-aligned tool (approach up); top_down(yaw) == rpy(0, math.pi, yaw).
+- quat_multiply(a, b) (apply b then a), quat_conjugate(q), quat_to_matrix(q)
+  (columns = tool x, y, z in W), quat_from_matrix(R), rotate(q, v).
+- Pose methods: p.offset(dx, dy, dz), p.with_position(xyz), p.with_quat(q),
+  p.matrix(), p.approach (tool +z in W), p.closing_axis (tool +y in W).
+
+## Sensing (no simulated time passes)
+- robot.state() -> state with state.left / state.right, each having
+  .pose (Pose), .gripper (0..1 measured), .gripper_width_m (gap between the
+  pads, m), .joints (6 angles, rad); plus state.time_s and state.physics_steps.
+- robot.look(camera="top", depth=False) -> Frame with:
+  .rgb (H x W x 3 uint8), .depth (H x W float32 metres along the optical axis,
+  or None), .width, .height, .camera, .intrinsics (fx, fy, cx, cy),
+  .cam_to_workspace (4x4; camera axes: +x right, +y down, +z forward), .time_s,
+  and geometry helpers (scalars or arrays; pixel (u, v) = (column, row) from
+  the top-left):
+    frame.pixel_to_world(u, v, z=0.0) -> xyz where the pixel's ray hits the
+        horizontal plane at height z (use the expected height of the point you
+        clicked, e.g. object top). NaN if it misses.
+    frame.deproject(u, v) -> xyz using depth (needs depth=True).
+    frame.project(xyz) -> (u, v) pixel of a W point ((N,3) -> (N,2)).
+    frame.ray(u, v) -> (origin, unit direction) in W.
+- robot.info() -> dict describing this robot: cameras, image_size,
+  workspace_bounds, max_tool_speed_m_s, gripper_max_width_m, notes.
+- show(frame_or_array, label="") attaches an image to this cell's result; you see
+  it after the cell. At most {max_images} images per cell (extra ones are dropped
+  with a note in the output). Arrays may be HxWx3 uint8 or HxW (depth or mask,
+  auto-scaled), at most 2048 px per side.
+- annotate(frame_or_array, points=[(u, v, "A"), ...], grid=False) -> new image
+  with labelled markers and (grid=True or a pixel spacing) a labelled pixel grid;
+  use it to check pixel coordinates: show(annotate(f, grid=True)).
+
+## Motion (simulated time passes; costs physics steps)
+- robot.move(left=None, right=None, left_gripper=None, right_gripper=None,
+  duration=None) -> MotionResult. `left`/`right` are a Pose or an (x, y, z)
+  tuple; None = hold that arm. Both arms and both grippers arrive together.
+  duration=None = fastest safe motion; too-short durations are stretched.
+- robot.move_waypoints([{{"left": .., "right": .., "left_gripper": ..,
+  "right_gripper": .., "duration": ..}}, ...]) -> MotionResult: several timed
+  waypoints executed as one motion (each duration is relative to the previous
+  waypoint; omitted keys hold).
+- robot.gripper(left=None, right=None, duration=None): grippers only.
+- robot.wait(seconds): hold position (lets objects settle).
+- robot.home(): both arms to the start pose, grippers open.
+- MotionResult fields: .status ("ok"), .message, .physics_steps, .duration_s,
+  .waypoints_completed, .state (state after the motion), .tracking_error
+  ({{arm: {{"pos_m", "rot_rad"}}}}; large = arm blocked by contact or not settled).
+- Unreachable targets: if any waypoint has no IK solution or violates limits, the
+  whole call is rejected BEFORE moving (nothing executes) and UnreachableError
+  is raised. str(err) says which waypoint and arm failed and why; err.failure is
+  a dict with at least "waypoint" and "arm"; err.result is the MotionResult.
+  Motions earlier in the same cell did execute. Catch it to try another pose:
+      try: robot.move(left=p)
+      except UnreachableError as e: print(e)
+- BudgetExhausted is raised when the episode's physics budget runs out (motion
+  stops where it is); later motion calls raise it again without moving.
+- done(message="") declares the task finished; call it when you believe the task
+  is complete. The episode ends after this cell; motion after done() raises
+  EpisodeOver.
+
+## Limits
+- Cell length <= {max_chars} characters; printed output is truncated to
+  {max_stdout} characters; compute time per cell <= {timeout:g} s (time spent
+  executing motions or rendering is not counted). On timeout the interpreter is
+  restarted and all variables and helpers are lost.
+
+## Example
+```python
+s = robot.state()
+print(s.left.pose, s.left.gripper)
+f = robot.look("top")
+show(annotate(f, grid=True), "top view with pixel grid")
+p = f.pixel_to_world(f.width / 2, f.height / 2, z=0.02)  # image centre, 2 cm above the table
+grasp = Pose(p, top_down(yaw=0.0))
+try:
+    robot.move(left=grasp.offset(dz=0.10), left_gripper=1.0)   # pre-grasp above
+    robot.move(left=grasp, duration=1.5)                         # descend
+    robot.gripper(left=0.0)                                      # close
+    r = robot.move(left=grasp.offset(dz=0.15))                   # lift
+    print(r.state.left.gripper_width_m)                          # > 0 if holding
+except UnreachableError as e:
+    print("cannot reach:", e)
+```
+"""
+
+
+def describe_sdk(info: C.BackendInfo | None = None, limits: C.SessionLimits | None = None) -> str:
+    """The exact SDK text shown to the model at reset, specialised to a backend."""
+    lim = limits or C.SessionLimits()
+    text = SDK_DESCRIPTION.format(
+        max_images=lim.max_images_per_cell,
+        max_chars=lim.max_cell_chars,
+        max_stdout=lim.max_stdout_chars,
+        timeout=lim.cell_compute_timeout_s,
+    )
+    if info is None:
+        return text
+    b = info.workspace_bounds
+    bounds = ", ".join(f"{k} in [{lo:.2f}, {hi:.2f}]" for k, (lo, hi) in b.items())
+    lines = [
+        "",
+        "## This robot",
+        f"- Backend: {info.name}. Cameras: {', '.join(info.cameras)} (images {info.image_size[1]}x{info.image_size[0]} WxH).",
+        f"- Depth images: {'available (look(..., depth=True))' if info.has_depth else 'NOT available (frame.depth is None; use pixel_to_world)'}.",
+        f"- Nominal reachable workspace (W, metres): {bounds}.",
+        f"- Max tool speed {info.max_tool_speed_m_s:.2f} m/s; gripper max opening {info.gripper_max_width_m * 1000:.0f} mm.",
+        f"- Physics step {info.physics_dt_s * 1000:.1f} ms, control step {info.control_dt_s * 1000:.1f} ms.",
+    ]
+    if info.notes:
+        lines.append(f"- Notes: {info.notes.strip()}")
+    return text + "\n".join(lines) + "\n"

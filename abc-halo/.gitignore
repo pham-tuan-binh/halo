@@ -1,0 +1,9 @@
+.abc/
+.venv/
+.venv-halo/
+runs/
+data/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
