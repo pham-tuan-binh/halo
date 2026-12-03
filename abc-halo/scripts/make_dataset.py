@@ -13,6 +13,10 @@ Splits and seed ranges are disjoint by construction:
 | eval | core | 10,000 .. 19,999 | --eval-perturbation (default mild) |
 | heldout | heldout tier (lego sorting, dish rack, spell bair/xdof/agi) + core under the heldout band | 20,000 .. 29,999 | heldout |
 
+Train rows use --sdk-profile; eval and held-out rows use --eval-sdk-profile (default
+``minimal_v2_unaided``). The held-out split refuses a profile with a training-only aid
+(finger markers, ``marker_position``): every reported result is unaided.
+
 Rows are balanced per family (each family gets the same number of rows, split evenly
 over its tasks) or per task (--balance task). Seeds a task lists in ``excluded_seeds``
 are never drawn. With --screen every drawn seed is reset in the simulator (one process
@@ -47,7 +51,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from abc_harness.profiles import PROFILES
+from abc_harness.profiles import PROFILES, UNAIDED_PROFILES
 from abc_rl.tasks import RUNG_TASKS, TaskSpec, rung_tasks, tasks_in
 
 _SEED_RANGES = {"train": (0, 10_000), "eval": (10_000, 20_000), "heldout": (20_000, 30_000)}
@@ -253,6 +257,13 @@ def _prompt(spec: TaskSpec, abc_prompt: str | None) -> str:
 
 def build_rows(args: argparse.Namespace) -> dict[str, list[dict[str, Any]]]:
     """All rows by split, a pure function of the arguments (and the simulator with --screen)."""
+    eval_profile = getattr(args, "eval_sdk_profile", "minimal_v2_unaided")
+    if "heldout" in args.splits and eval_profile not in UNAIDED_PROFILES:
+        raise ValueError(
+            f"Expected an unaided profile for held-out rows (one of {list(UNAIDED_PROFILES)}), "
+            f"got {eval_profile!r}: training-only aids never reach the held-out suite"
+        )
+    args.eval_sdk_profile = eval_profile
     rng = random.Random(args.generator_seed)
     rows: dict[str, list[dict[str, Any]]] = {s: [] for s in args.splits}
     for plan in _plans(args, rng):
@@ -272,7 +283,9 @@ def build_rows(args: argparse.Namespace) -> dict[str, list[dict[str, Any]]]:
                     "task": spec.name,
                     "seed": int(item["seed"]),
                     "perturbation": plan.perturbations[i],
-                    "sdk_profile": args.sdk_profile,
+                    "sdk_profile": (
+                        args.sdk_profile if plan.split == "train" else args.eval_sdk_profile
+                    ),
                     "max_physics_steps": spec.default_limits.max_physics_steps,
                     "tier": spec.tier,
                     "family": spec.family,
@@ -349,7 +362,16 @@ def main() -> None:
     p.add_argument("--balance", choices=["family", "task"], default="family")
     p.add_argument("--train-mix", default="none=0.2,mild=0.4,strong=0.4")
     p.add_argument("--eval-perturbation", default="mild")
-    p.add_argument("--sdk-profile", default="minimal", choices=sorted(PROFILES))
+    p.add_argument(
+        "--sdk-profile", default="minimal", choices=sorted(PROFILES), help="Train rows' profile."
+    )
+    p.add_argument(
+        "--eval-sdk-profile",
+        default="minimal_v2_unaided",
+        choices=sorted(PROFILES),
+        help="Eval and held-out rows' profile. Held-out rows refuse a profile with a "
+        "training-only aid (finger markers, marker_position).",
+    )
     p.add_argument(
         "--rung-mix",
         default="",

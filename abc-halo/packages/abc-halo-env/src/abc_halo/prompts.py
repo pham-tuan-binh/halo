@@ -10,6 +10,8 @@ from __future__ import annotations
 PROMPT_VERSION = "abc-halo-v1"
 #: System prompt of the ``minimal_v2`` profile (signal study); frozen by a test.
 PROMPT_VERSION_V2 = "abc-halo-v2"
+#: System prompt of ``minimal_v2_unaided`` (no training aids; deployment and evaluation).
+PROMPT_VERSION_V2_UNAIDED = "abc-halo-v2-unaided"
 
 _SYSTEM = """\
 You control a bimanual robot by writing Python code. Two 6-DoF arms ("left" and "right") with parallel-jaw grippers are mounted side by side at one edge of a table; cameras watch the table (an overhead "top" camera and one camera on each wrist).
@@ -103,18 +105,33 @@ _IMAGE_RULES_V2 = """\
 After each cell you see the "top" camera image and the images your cell passed to show() (at most {max_images} per observation). Positions in an image are image coordinates (x, y): x from 0 (left edge) to 1000 (right edge), y from 0 (top edge) to 1000 (bottom edge)."""
 
 
+_SYSTEM_V2_UNAIDED = _SYSTEM_V2.replace(
+    "measure s (image units per metre) with one known 5 cm move along x, reading the gripper "
+    "with marker_position.",
+    "measure s (image units per metre) with one known 5 cm move along x, reading where its "
+    "grasp point (between the fingertips) appears in the image before and after.",
+).replace(
+    "read the target by eye in the latest image, get the grasp point with marker_position,",
+    "read the target and the grasp point by eye in the latest image,",
+)
+_V2_SYSTEMS = {"minimal_v2": _SYSTEM_V2, "minimal_v2_unaided": _SYSTEM_V2_UNAIDED}
+_V2_VERSIONS = {"minimal_v2": PROMPT_VERSION_V2, "minimal_v2_unaided": PROMPT_VERSION_V2_UNAIDED}
+
+
 def prompt_version(profile: str) -> str:
     """Version of the system prompt shown for ``profile``, recorded with every episode."""
-    return PROMPT_VERSION_V2 if profile == "minimal_v2" else PROMPT_VERSION
+    return _V2_VERSIONS.get(profile, PROMPT_VERSION)
 
 
 def system_prompt(sdk_description: str, *, profile: str, observation: str, max_images: int) -> str:
     """The episode's system turn for an SDK profile and an observation mode."""
-    if profile == "minimal_v2":
+    if profile in _V2_SYSTEMS:
         rules = (
             _TEXT_RULES if observation == "text" else _IMAGE_RULES_V2.format(max_images=max_images)
         )
-        return _SYSTEM_V2.format(observation_rules=rules, sdk_description=sdk_description.strip())
+        return _V2_SYSTEMS[profile].format(
+            observation_rules=rules, sdk_description=sdk_description.strip()
+        )
     rules = _TEXT_RULES if observation == "text" else _IMAGE_RULES.format(max_images=max_images)
     calibration = _CALIBRATION_FULL if profile == "full" else _CALIBRATION_MINIMAL
     return _SYSTEM.format(

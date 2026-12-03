@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from abc_harness.contract import BackendInfo, MotionResult, SessionLimits
 from abc_harness.description import describe_sdk
 from abc_rl.backend.core import GRIPPER_MAX_WIDTH_M, OPERATOR_NOTES
@@ -13,6 +14,7 @@ from abc_rl.env import EVALUATOR_KEYS, AbcCodeEnv, EnvConfig, _motion_warnings
 from abc_rl.env_fake import KinematicFakeBackend, fake_backend_factory
 
 _GOLDEN = Path(__file__).parent / "golden" / "sdk_description_minimal_v2.txt"
+_GOLDEN_UNAIDED = Path(__file__).parent / "golden" / "sdk_description_minimal_v2_unaided.txt"
 _BLOCKED = (
     "Executed 1 waypoint(s) in 1.20 s. The left arm is 6.2 cm / 10 degrees away from its "
     "commanded pose (probably blocked by contact)."
@@ -53,8 +55,14 @@ def test_minimal_v2_description_is_frozen():
     assert text == _GOLDEN.read_text()
 
 
-def test_minimal_v2_description_states_no_camera_calibration():
-    text = describe_sdk(_abc_info(), SessionLimits(), "minimal_v2").lower()
+def test_minimal_v2_unaided_description_is_frozen():
+    text = describe_sdk(_abc_info(), SessionLimits(), "minimal_v2_unaided")
+    assert text == _GOLDEN_UNAIDED.read_text()
+
+
+@pytest.mark.parametrize("profile", ["minimal_v2", "minimal_v2_unaided"])
+def test_minimal_v2_description_states_no_camera_calibration(profile):
+    text = describe_sdk(_abc_info(), SessionLimits(), profile).lower()
     for word in ("intrinsic", "focal", "fovy", "pixel_to_world", "cam_to_workspace", "deproject"):
         assert word not in text, word
     assert "uncalibrated" in text
@@ -109,3 +117,17 @@ def test_v2_episode_moves_by_position_and_leaks_no_evaluator_state():
     for word in (*EVALUATOR_KEYS, "task_reward", "intrinsics", "cam_to_workspace"):
         assert f'"{word}"' not in text, word
     assert all(set(im.meta) <= {"camera", "time_s", "height", "width"} for im in obs.images)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("profile", "painted"), [("minimal_v2", True), ("minimal_v2_unaided", False)]
+)
+def test_only_the_aided_profile_paints_the_fingers(profile, painted):
+    from abc_harness.markers import marker_position
+
+    with AbcCodeEnv(EnvConfig(sdk_profile=profile, record_video=False, auto_views=("top",))) as env:
+        obs, _ = env.reset("handover.reach_above", 3154)
+        top = obs.images[0].array
+    found = [marker_position(top, arm) is not None for arm in ("left", "right")]
+    assert found == [painted, painted]

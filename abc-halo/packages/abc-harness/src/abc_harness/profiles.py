@@ -35,6 +35,12 @@ class SdkProfile:
     finger_markers: bool = False
     motion_warnings: bool = False
 
+    @property
+    def aided(self) -> bool:
+        """Whether the profile carries a training-only aid (finger markers, ``marker_position``);
+        evaluation and held-out rows must not use one."""
+        return self.finger_markers or "marker_position" in self.names
+
 
 _POSE_HELPERS = (
     "Pose",
@@ -90,7 +96,8 @@ PROFILES: dict[str, SdkProfile] = {
     # ``baseline-sample/signal/``): position-only moves choose a feasible orientation,
     # ``robot.reachable`` plans without moving, the fingers carry colour markers, the
     # description states the robot's reach and the method, and motion warnings reach
-    # the feedback. Cameras stay uncalibrated. Frozen at version 2 by ``tests/data/sdk_description_minimal_v2.txt``.
+    # the feedback. Cameras stay uncalibrated. Training only (aided); frozen by
+    # ``packages/abc-rl/tests/golden/sdk_description_minimal_v2.txt``.
     "minimal_v2": SdkProfile(
         name="minimal_v2",
         names=(
@@ -110,7 +117,23 @@ PROFILES: dict[str, SdkProfile] = {
         finger_markers=True,
         motion_warnings=True,
     ),
+    # ``minimal_v2`` without the training aids (natural finger colour, no
+    # ``marker_position``): the deployment and evaluation interface. Frozen by
+    # ``packages/abc-rl/tests/golden/sdk_description_minimal_v2_unaided.txt``.
+    "minimal_v2_unaided": SdkProfile(
+        name="minimal_v2_unaided",
+        names=("robot", "show", "done", *_POSE_HELPERS, *_ERRORS, "np", "math"),
+        ops=frozenset({"state", "look", "execute", "check", "home", "done"}),
+        calibrated_cameras=False,
+        depth="none",
+        auto_orientation=True,
+        motion_warnings=True,
+    ),
 }
+
+
+#: Profiles an evaluation or held-out row may use.
+UNAIDED_PROFILES = tuple(name for name, p in PROFILES.items() if not p.aided)
 
 
 def get_profile(name: str) -> SdkProfile:

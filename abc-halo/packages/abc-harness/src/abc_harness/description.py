@@ -262,13 +262,7 @@ _FRAMES_V2 = """\
   y = 0 is midway between them.
 - Positions are plain (x, y, z) tuples of floats: add numbers to them
   (`(x + 0.05, y, z)`); `.offset()` exists only on Pose objects.
-- The grasp point (the tool position) is the point centred between the finger
-  pads; robot.state() reports it exactly for each arm. In the images, the left
-  gripper's two fingers are magenta and the right gripper's are cyan.
-- marker_position(image, arm) -> (x, y) or None: where `arm`'s grasp point
-  appears in `image` (image coordinates, below), found from its coloured
-  fingers; within about 20 units when the gripper points down and is in view.
-- Gripper opening: 0.0 = fully closed, 1.0 = fully open.
+{gripper}- Gripper opening: 0.0 = fully closed, 1.0 = fully open.
 
 """
 
@@ -373,8 +367,75 @@ print(g, round(dx, 3), round(dy, 3), marker_position(robot.look("top"), "left"))
 ```
 """
 
+_GRIPPER_AIDED = """\
+- The grasp point (the tool position) is the point centred between the finger
+  pads; robot.state() reports it exactly for each arm. In the images, the left
+  gripper's two fingers are magenta and the right gripper's are cyan.
+- marker_position(image, arm) -> (x, y) or None: where `arm`'s grasp point
+  appears in `image` (image coordinates, below), found from its coloured
+  fingers; within about 20 units when the gripper points down and is in view.
+"""
+_GRIPPER_UNAIDED = """\
+- The grasp point (the tool position) is the point centred between the finger
+  pads; robot.state() reports it exactly for each arm. In the images it lies
+  between the tips of the gripper's two fingers; find it there by eye.
+"""
+_METHOD_UNAIDED = (
+    _METHOD_V2.replace(
+        "   the table, and get its image position with marker_position.",
+        "   the table, and read where its grasp point (between the fingertips)\n"
+        "   appears in the top image by eye.",
+    )
+    .replace(
+        "   and divide how far marker_position moved by 0.05.",
+        "   and divide how far its grasp point moved in the image by 0.05.",
+    )
+    .replace(
+        "5. Look again, re-read the target near the gripper by eye, and repeat until",
+        "5. Look again, re-read the target and the grasp point by eye, and repeat until",
+    )
+)
+_EXAMPLE_UNAIDED = """\
+## Example (made-up numbers)
+Cell 1, measure s near the target:
+```python
+robot.move(left=(0.30, 0.10, 0.10))
+show(robot.look("top"), "left at x=0.30")
+robot.move(left=(0.35, 0.10, 0.10))             # +5 cm in x; the top view after the cell shows it
+```
+Cell 2, after reading the grasp point at (420, 610) and then (424, 540), so
+s = 70 / 0.05 = 1400 units per metre, and the target at (380, 470) in the
+latest image:
+```python
+s = 1400.0
+grasp, target = (424, 540), (380, 470)
+dx, dy = -(target[1] - grasp[1]) / s, -(target[0] - grasp[0]) / s
+x, y, z = robot.state().left.pose.position
+robot.move(left=(x + dx, y + dy, z))
+show(robot.look("top"), "after the step")
+print(round(dx, 3), round(dy, 3))
+```
+"""
+
 MINIMAL_V2_SDK_DESCRIPTION = (
-    _INTRO_V2 + _FRAMES_V2 + _IMAGES_V2 + _METHOD_V2 + _MOTION_V2 + _LIMITS_V2 + _EXAMPLE_V2
+    _INTRO_V2
+    + _FRAMES_V2.replace("{gripper}", _GRIPPER_AIDED)
+    + _IMAGES_V2
+    + _METHOD_V2
+    + _MOTION_V2
+    + _LIMITS_V2
+    + _EXAMPLE_V2
+)
+#: ``minimal_v2`` without the training aids: natural finger colour, no ``marker_position``;
+#: the deployment and evaluation interface.
+MINIMAL_V2_UNAIDED_SDK_DESCRIPTION = (
+    _INTRO_V2
+    + _FRAMES_V2.replace("{gripper}", _GRIPPER_UNAIDED)
+    + _IMAGES_V2
+    + _METHOD_UNAIDED
+    + _MOTION_V2
+    + _LIMITS_V2
+    + _EXAMPLE_UNAIDED
 )
 
 SDK_DESCRIPTION = (
@@ -397,6 +458,7 @@ _TEMPLATES = {
     "minimal": MINIMAL_SDK_DESCRIPTION,
     "minimal_depth": MINIMAL_DEPTH_SDK_DESCRIPTION,
     "minimal_v2": MINIMAL_V2_SDK_DESCRIPTION,
+    "minimal_v2_unaided": MINIMAL_V2_UNAIDED_SDK_DESCRIPTION,
 }
 
 
@@ -423,7 +485,7 @@ def describe_sdk(
     )
     if info is None:
         return text
-    if profile == "minimal_v2":
+    if profile in ("minimal_v2", "minimal_v2_unaided"):
         lines = ["", "## This robot"]
         facts = info.extra.get("operator_notes")
         if facts:

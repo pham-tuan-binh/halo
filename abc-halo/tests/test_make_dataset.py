@@ -71,3 +71,23 @@ def test_rows_carry_the_environment_context_and_no_template_marker(rows):
     for split_rows in rows.values():
         for r in split_rows:
             assert fields <= set(r) and "{abc_prompt}" not in r["prompt"]
+
+
+def test_eval_and_heldout_rows_are_unaided_by_default(rows):
+    assert {r["sdk_profile"] for r in rows["train"]} == {"minimal"}
+    assert {r["sdk_profile"] for r in rows["eval"]} == {"minimal_v2_unaided"}
+    assert {r["sdk_profile"] for r in rows["heldout"]} == {"minimal_v2_unaided"}
+
+
+def test_heldout_rows_refuse_an_aided_profile(tmp_path):
+    proc = subprocess.run(
+        [sys.executable, str(_SCRIPT), "--out", str(tmp_path), "--eval-sdk-profile", "minimal_v2"],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0 and "unaided profile for held-out rows" in proc.stderr
+    assert not list(tmp_path.glob("*.jsonl"))
+    aided_eval = _make(
+        tmp_path / "eval", "--splits", "train", "eval", "--eval-sdk-profile", "minimal_v2"
+    )
+    assert {r["sdk_profile"] for r in aided_eval["eval"]} == {"minimal_v2"}

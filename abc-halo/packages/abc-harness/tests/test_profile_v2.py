@@ -217,3 +217,34 @@ def test_marker_position_finds_each_arm_and_nothing_else():
     assert marker_position(np.zeros((240, 320, 3), np.uint8), "left") is None
     with pytest.raises(ValueError, match="arm"):
         marker_position(f.rgb, "middle")
+
+
+def test_unaided_profile_has_no_aid_and_moves_like_minimal_v2():
+    from abc_harness.profiles import PROFILES, UNAIDED_PROFILES
+
+    aided, unaided = PROFILES["minimal_v2"], PROFILES["minimal_v2_unaided"]
+    assert aided.aided and not unaided.aided
+    assert "minimal_v2_unaided" in UNAIDED_PROFILES and "minimal_v2" not in UNAIDED_PROFILES
+    assert set(aided.names) - set(unaided.names) == {"marker_position"}
+    assert (aided.ops, aided.auto_orientation, aided.motion_warnings) == (
+        unaided.ops,
+        unaided.auto_orientation,
+        unaided.motion_warnings,
+    )
+    with _session(profile="minimal_v2_unaided") as s:
+        r = s.run_cell(
+            "robot.move(left=(0.35, 0.2, 0.1))\nprint(robot.reachable('left', (2, 0, 0)))"
+        )
+        assert r.status == "ok" and r.stdout.strip() == "False", r.error
+        r = s.run_cell("marker_position(robot.look('top'), 'left')")
+        assert r.status == "error" and "NameError" in r.error
+        text = s.sdk_description
+    assert "marker_position" not in text and "magenta" not in text and "by eye" in text
+
+
+def test_unaided_description_example_runs():
+    with _session(profile="minimal_v2_unaided") as s:
+        example = s.sdk_description.split("```python\n", 1)[1].split("```", 1)[0]
+        r = s.run_cell(example)
+    assert r.status == "ok", r.error
+    assert len(r.images) == 1 and len(r.motions) == 2

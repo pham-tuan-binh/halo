@@ -18,6 +18,7 @@ from halo.configs.grpo_environmental import EnvironmentConfig  # noqa: E402
 from halo.environments.registry import build_environment, register_environment  # noqa: E402
 
 _GOLDEN = Path(__file__).parent / "golden" / "system_prompt_minimal_v2.txt"
+_GOLDEN_UNAIDED = Path(__file__).parent / "golden" / "system_prompt_minimal_v2_unaided.txt"
 _SDK = "<sdk reference>"
 
 
@@ -25,6 +26,15 @@ def test_minimal_v2_system_prompt_is_frozen():
     text = prompts.system_prompt(_SDK, profile="minimal_v2", observation="image", max_images=3)
     assert text == _GOLDEN.read_text()
     assert prompts.prompt_version("minimal_v2") == "abc-halo-v2"
+
+
+def test_minimal_v2_unaided_system_prompt_is_frozen_and_names_no_aid():
+    text = prompts.system_prompt(
+        _SDK, profile="minimal_v2_unaided", observation="image", max_images=3
+    )
+    assert text == _GOLDEN_UNAIDED.read_text()
+    assert "marker_position" not in text and "by eye" in text
+    assert prompts.prompt_version("minimal_v2_unaided") == "abc-halo-v2-unaided"
 
 
 def test_other_profiles_keep_the_v1_prompt():
