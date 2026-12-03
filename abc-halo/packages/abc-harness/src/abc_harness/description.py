@@ -187,12 +187,77 @@ except UnreachableError as e:
 ```
 """
 
+_SENSING_MINIMAL_DEPTH = """\
+## Sensing (no simulated time passes)
+- robot.state() -> state with state.left / state.right, each having
+  .pose (Pose), .gripper (0..1 measured), .gripper_width_m (gap between the
+  pads, m), .joints (6 angles, rad); plus state.time_s and state.physics_steps.
+  Tool poses are exact, in the workspace frame.
+- robot.look(camera="top", depth=False) -> CameraImage with .rgb (H x W x 3
+  uint8), .depth, .width, .height, .camera and .time_s. Pixel (u, v) =
+  (column, row) from the top-left.
+- .depth is None unless depth=True. With depth=True it is an H x W float32
+  map of estimated distance in metres along the camera's viewing axis, made
+  from the RGB image as a monocular depth model would on a real robot. It is
+  an estimate, not a measurement: it is noisy, smoothed across object edges,
+  may miss thin parts such as gripper fingers, and its scale and offset can be
+  wrong and can change from one image to the next. Relative depth within one
+  image (what is nearer, what sticks up from the table) is more reliable than
+  absolute distance. Each depth=True call costs extra compute time.
+- The cameras are uncalibrated: their pose and field of view are unknown and
+  may differ between episodes, so no fixed rule turns a pixel into a workspace
+  position, and no camera intrinsics or pose are provided. Infer positions
+  from what the cameras show. For example, move a gripper to known workspace
+  positions (robot.state() reports where it is), find where it appears in the
+  image, and fit the pixel-to-workspace mapping from those correspondences; or
+  bring the gripper next to an object and correct the position from what you
+  see.
+- show(image_or_array, label="") attaches an image to this cell's result; you
+  see it after the cell. At most {max_images} images per cell (extra ones are
+  dropped with a note in the output). Arrays may be HxWx3 uint8 or HxW
+  (auto-scaled), at most 2048 px per side.
+
+"""
+
+_EXAMPLE_MINIMAL_DEPTH = """\
+## Example
+```python
+s = robot.state()
+print(s.left.pose.position, s.left.gripper)
+img = robot.look("top", depth=True)
+d = img.depth
+table = np.median(d)                                 # most pixels are table
+raised = np.argwhere(d < table - 0.02)               # pixels clearly nearer than the table
+if len(raised):
+    print("something sticks up near pixel (row, col)", raised.mean(axis=0).round())
+show(d, "estimated depth (dark = near)")
+try:
+    robot.move(left=(0.35, 0.15, 0.10), left_gripper=1.0)
+except UnreachableError as e:
+    print("cannot reach:", e)
+```
+"""
+
 SDK_DESCRIPTION = (
     _INTRO + _FRAMES + _ORIENTATION + _SENSING_FULL + _MOTION + _LIMITS + _EXAMPLE_FULL
 )
 MINIMAL_SDK_DESCRIPTION = (
     _INTRO + _FRAMES + _ORIENTATION + _SENSING_MINIMAL + _MOTION + _LIMITS + _EXAMPLE_MINIMAL
 )
+MINIMAL_DEPTH_SDK_DESCRIPTION = (
+    _INTRO
+    + _FRAMES
+    + _ORIENTATION
+    + _SENSING_MINIMAL_DEPTH
+    + _MOTION
+    + _LIMITS
+    + _EXAMPLE_MINIMAL_DEPTH
+)
+_TEMPLATES = {
+    "full": SDK_DESCRIPTION,
+    "minimal": MINIMAL_SDK_DESCRIPTION,
+    "minimal_depth": MINIMAL_DEPTH_SDK_DESCRIPTION,
+}
 
 
 def describe_sdk(
@@ -203,12 +268,13 @@ def describe_sdk(
     """The exact SDK text shown to the model at reset, specialised to a backend and profile.
 
     The ``minimal`` text describes RGB-only cameras without calibration and leaves out the
-    workspace bounds and backend notes, which carry scene geometry.
+    workspace bounds and backend notes, which carry scene geometry; ``minimal_depth``
+    adds an estimated depth map and says the same whatever the depth source is.
     """
     lim = limits or C.SessionLimits()
-    template = {"full": SDK_DESCRIPTION, "minimal": MINIMAL_SDK_DESCRIPTION}.get(profile)
+    template = _TEMPLATES.get(profile)
     if template is None:
-        raise ValueError(f"Expected profile in ['full', 'minimal'], got {profile!r}")
+        raise ValueError(f"Expected profile in {sorted(_TEMPLATES)}, got {profile!r}")
     text = template.format(
         max_images=lim.max_images_per_cell,
         max_chars=lim.max_cell_chars,
@@ -217,11 +283,12 @@ def describe_sdk(
     )
     if info is None:
         return text
-    if profile == "minimal":
+    if profile in ("minimal", "minimal_depth"):
+        images = "RGB only" if profile == "minimal" else "RGB and estimated depth"
         lines = [
             "",
             "## This robot",
-            f"- Backend: {info.name}. Cameras: {', '.join(info.cameras)} (images {info.image_size[1]}x{info.image_size[0]} WxH, RGB only, uncalibrated).",
+            f"- Backend: {info.name}. Cameras: {', '.join(info.cameras)} (images {info.image_size[1]}x{info.image_size[0]} WxH, {images}, uncalibrated).",
             f"- Max tool speed {info.max_tool_speed_m_s:.2f} m/s; gripper max opening {info.gripper_max_width_m * 1000:.0f} mm.",
             f"- Physics step {info.physics_dt_s * 1000:.1f} ms, control step {info.control_dt_s * 1000:.1f} ms.",
         ]

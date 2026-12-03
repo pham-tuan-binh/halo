@@ -326,6 +326,24 @@ class RobotBackend(Protocol):
         ...
 
 
+@runtime_checkable
+class DepthProvider(Protocol):
+    """The depth image a profile with ``depth="provider"`` returns from ``look``.
+
+    ``needs_simulator_depth`` False means the provider works from the RGB image alone:
+    the server then never asks the backend for a depth render, and ``depth`` gets
+    ``sim_depth=None``. ``record`` names the source for the trace.
+    """
+
+    needs_simulator_depth: bool
+
+    def depth(self, camera: str, rgb: np.ndarray, sim_depth: np.ndarray | None) -> np.ndarray:
+        """(H, W) float32 metres for the frame whose RGB image is ``rgb``."""
+        ...
+
+    def record(self) -> dict[str, Any]: ...
+
+
 # --------------------------------------------------------------------------- #
 # Cell execution (harness runtime -> environment)
 # --------------------------------------------------------------------------- #

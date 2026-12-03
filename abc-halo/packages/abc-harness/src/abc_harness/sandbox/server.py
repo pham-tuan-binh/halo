@@ -94,10 +94,21 @@ class BackendServer:
     """
 
     def __init__(
-        self, backend: C.RobotBackend, max_calls_per_cell: int = 10_000, profile: str = "full"
+        self,
+        backend: C.RobotBackend,
+        max_calls_per_cell: int = 10_000,
+        profile: str = "full",
+        depth_provider: C.DepthProvider | None = None,
     ):
         self.backend = backend
         self.profile: SdkProfile = get_profile(profile)
+        if (self.profile.depth == "provider") != (depth_provider is not None):
+            raise ValueError(
+                f"Expected a depth provider exactly when the profile's depth is 'provider'; "
+                f"profile {self.profile.name!r} has depth={self.profile.depth!r}, "
+                f"provider {type(depth_provider).__name__}"
+            )
+        self.depth_provider = depth_provider
         self.max_calls_per_cell = int(max_calls_per_cell)
         self._info: C.BackendInfo | None = None
         self.done = False
@@ -181,13 +192,16 @@ class BackendServer:
                     "value_error", f"Expected camera in {list(info.cameras)}, got {camera!r}"
                 )
             depth = bool(args.get("depth", False))
-            if depth and not self.profile.calibrated_cameras:
+            if depth and self.profile.depth == "none":
                 raise Refusal(
                     "value_error",
                     f"depth images are not available in the {self.profile.name!r} SDK",
                 )
+            provider = self.depth_provider if depth else None
+            # A provider that works from RGB alone never causes a simulator depth render.
+            render_depth = depth if provider is None else provider.needs_simulator_depth
             try:
-                f = self.backend.render(camera, depth)
+                f = self.backend.render(camera, render_depth)
             except ValueError as e:
                 raise Refusal("value_error", str(e)) from None
             except Exception as e:
@@ -196,11 +210,17 @@ class BackendServer:
                 raise err from e
             if not self.profile.calibrated_cameras:
                 # Calibration never crosses into the cell process for an uncalibrated profile.
-                return {
+                out = {
                     "camera": f.camera,
                     "rgb": np.asarray(f.rgb, dtype=np.uint8),
                     "time_s": float(f.time_s),
                 }
+                if provider is not None:
+                    rgb = out["rgb"].copy()
+                    sim_depth = f.depth if provider.needs_simulator_depth else None
+                    d = self._backend(provider.depth, camera, rgb, sim_depth)
+                    out["depth"] = np.asarray(d, dtype=np.float32)
+                return out
             return {
                 "camera": f.camera,
                 "rgb": np.asarray(f.rgb, dtype=np.uint8),

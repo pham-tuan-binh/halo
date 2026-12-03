@@ -37,6 +37,7 @@ class HarnessSession:
         startup_timeout_s: float = 60.0,
         python: str | None = None,
         sdk_profile: str = "full",
+        depth_provider: C.DepthProvider | None = None,
     ):
         if sandbox not in ("subprocess", "inprocess"):
             raise ValueError(f"Expected sandbox in ('subprocess', 'inprocess'), got {sandbox!r}")
@@ -44,8 +45,11 @@ class HarnessSession:
         limits = limits or C.SessionLimits()
         self.limits = limits
         self.sandbox = sandbox
-        self._server = BackendServer(backend, max_backend_calls_per_cell, sdk_profile)
+        self._server = BackendServer(
+            backend, max_backend_calls_per_cell, sdk_profile, depth_provider
+        )
         self.sdk_profile = sdk_profile
+        self.depth_provider = depth_provider
         self.info = self._server.info()
         self.sdk_description: str = describe_sdk(self.info, limits, sdk_profile)
         self._lock = threading.Lock()

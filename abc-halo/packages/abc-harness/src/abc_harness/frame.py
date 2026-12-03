@@ -161,3 +161,27 @@ class CameraImage:
 
     def __repr__(self) -> str:
         return f"CameraImage(camera={self.camera!r}, rgb={self.width}x{self.height}, time_s={self.time_s:.2f})"
+
+
+class DepthCameraImage(CameraImage):
+    """An uncalibrated RGB image with an estimated depth map: the ``minimal_depth`` `look`.
+
+    `depth` is (H, W) float32 metres, or None when `look` was called without
+    `depth=True`. It is an estimate: noisy, smoothed at edges, possibly mis-scaled.
+    """
+
+    def __init__(
+        self, camera: str, rgb: np.ndarray, depth: np.ndarray | None = None, time_s: float = 0.0
+    ):
+        super().__init__(camera, rgb, time_s)
+        self.depth = depth
+
+    def meta(self) -> dict:
+        return {**super().meta(), "has_depth": self.depth is not None}
+
+    def __repr__(self) -> str:
+        d = "none" if self.depth is None else f"{self.depth.shape[1]}x{self.depth.shape[0]}"
+        return (
+            f"CameraImage(camera={self.camera!r}, rgb={self.width}x{self.height}, "
+            f"depth={d}, time_s={self.time_s:.2f})"
+        )

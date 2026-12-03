@@ -11,7 +11,7 @@ import numpy as np
 from . import contract as C
 from .description import SDK_DESCRIPTION, describe_sdk
 from .drawing import _to_rgb_uint8, annotate
-from .frame import CameraImage, Frame
+from .frame import CameraImage, DepthCameraImage, Frame
 from .geometry import (
     Pose,
     _as_xyz,
@@ -35,8 +35,10 @@ __all__ = [
     "Pose",
     "Frame",
     "CameraImage",
+    "DepthCameraImage",
     "Robot",
     "MinimalRobot",
+    "DepthRobot",
     "top_down",
     "rpy",
     "quat_from_axes",
@@ -359,6 +361,20 @@ class MinimalRobot(_RobotBase):
         return "<robot: state(), look(camera), move(...), move_waypoints([...]), gripper(...), wait(s), home()>"
 
 
+class DepthRobot(MinimalRobot):
+    """`robot` of the ``minimal_depth`` profile: ``minimal`` plus an estimated depth map."""
+
+    __slots__ = ()
+
+    def look(self, camera: str = "top", depth: bool = False) -> DepthCameraImage:
+        """Capture an RGB image and, with `depth=True`, its estimated depth (no physics time passes)."""
+        d = self._call("look", camera=str(camera), depth=bool(depth))
+        return DepthCameraImage(d["camera"], d["rgb"], d.get("depth"), d.get("time_s", 0.0))
+
+    def __repr__(self) -> str:
+        return "<robot: state(), look(camera, depth), move(...), move_waypoints([...]), gripper(...), wait(s), home()>"
+
+
 # Namespace construction (one per interpreter)
 #: Names placed in every cell namespace of the ``full`` profile.
 SDK_NAMES = PROFILES["full"].names
@@ -368,7 +384,12 @@ def build_namespace(transport: Any, ctx: CellContext, profile: str = "full") -> 
     """Fresh globals for one interpreter, restricted to ``profile``'s names; `show` and
     `done` close over its own state."""
     spec = get_profile(profile)
-    robot = Robot(transport) if spec.calibrated_cameras else MinimalRobot(transport)
+    if spec.calibrated_cameras:
+        robot: _RobotBase = Robot(transport)
+    elif spec.depth == "provider":
+        robot = DepthRobot(transport)
+    else:
+        robot = MinimalRobot(transport)
 
     def show(image: Any, label: str = "") -> None:
         """Attach an image (Frame, HxWx3 array or HxW array) to this cell's result."""
