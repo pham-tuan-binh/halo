@@ -10,6 +10,7 @@ import numpy as np
 
 from .. import contract as C
 from ..errors import BackendError
+from ..profiles import SdkProfile, get_profile
 
 _MAX_WAYPOINTS = 1000
 
@@ -92,8 +93,11 @@ class BackendServer:
     at each cell.
     """
 
-    def __init__(self, backend: C.RobotBackend, max_calls_per_cell: int = 10_000):
+    def __init__(
+        self, backend: C.RobotBackend, max_calls_per_cell: int = 10_000, profile: str = "full"
+    ):
         self.backend = backend
+        self.profile: SdkProfile = get_profile(profile)
         self.max_calls_per_cell = int(max_calls_per_cell)
         self._info: C.BackendInfo | None = None
         self.done = False
@@ -157,6 +161,10 @@ class BackendServer:
             raise err from e
 
     def _dispatch(self, op: str, args: dict) -> Any:
+        if op not in self.profile.ops:
+            raise Refusal(
+                "value_error", f"operation {op!r} is not available in the {self.profile.name!r} SDK"
+            )
         if op == "info":
             return self.info().to_dict()
         if op == "state":
@@ -172,14 +180,27 @@ class BackendServer:
                 raise Refusal(
                     "value_error", f"Expected camera in {list(info.cameras)}, got {camera!r}"
                 )
+            depth = bool(args.get("depth", False))
+            if depth and not self.profile.calibrated_cameras:
+                raise Refusal(
+                    "value_error",
+                    f"depth images are not available in the {self.profile.name!r} SDK",
+                )
             try:
-                f = self.backend.render(camera, bool(args.get("depth", False)))
+                f = self.backend.render(camera, depth)
             except ValueError as e:
                 raise Refusal("value_error", str(e)) from None
             except Exception as e:
                 err = BackendError(f"backend.render raised {type(e).__name__}: {e}")
                 self.infra_error = err
                 raise err from e
+            if not self.profile.calibrated_cameras:
+                # Calibration never crosses into the cell process for an uncalibrated profile.
+                return {
+                    "camera": f.camera,
+                    "rgb": np.asarray(f.rgb, dtype=np.uint8),
+                    "time_s": float(f.time_s),
+                }
             return {
                 "camera": f.camera,
                 "rgb": np.asarray(f.rgb, dtype=np.uint8),

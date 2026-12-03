@@ -78,7 +78,9 @@ class InProcessRunner:
 
     def _new(self) -> None:
         self.executor = CellExecutor(
-            _InProcessTransport(self.server), self.limits.to_dict(), timeout_check=self._over
+            _InProcessTransport(self.server),
+            {**self.limits.to_dict(), "sdk_profile": self.server.profile.name},
+            timeout_check=self._over,
         )
 
     def run(self, code: str, index: int) -> dict:
@@ -125,26 +127,35 @@ def _child_env(workdir: str) -> dict:
 class _Child:
     """One sandbox interpreter process, its pipes, stderr file and work directory."""
 
-    def __init__(self, python: str, limits: C.SessionLimits, startup_timeout_s: float):
+    def __init__(
+        self, python: str, limits: C.SessionLimits, startup_timeout_s: float, sdk_profile: str
+    ):
         self.proc: subprocess.Popen | None = None
         self.chan: Channel | None = None
         self.landlock_abi = 0
         self.workdir = tempfile.mkdtemp(prefix="abc-harness-ep-")
         self._errfile = tempfile.TemporaryFile(prefix="abc-harness-stderr-")
         try:
-            self._start(python, limits, startup_timeout_s)
+            self._start(python, limits, startup_timeout_s, sdk_profile)
         except BaseException:
             self.kill()
             raise
 
-    def _start(self, python: str, limits: C.SessionLimits, startup_timeout_s: float) -> None:
+    def _start(
+        self, python: str, limits: C.SessionLimits, startup_timeout_s: float, sdk_profile: str
+    ) -> None:
         from .child import BOOTSTRAP
 
         os.chmod(self.workdir, 0o700)
         p2c_r, p2c_w = os.pipe()
         c2p_r, c2p_w = os.pipe()
         self.chan = Channel(c2p_r, p2c_w)
-        args = [str(p2c_r), str(c2p_w), json.dumps(limits.to_dict()), _PKG_PARENT]
+        args = [
+            str(p2c_r),
+            str(c2p_w),
+            json.dumps({**limits.to_dict(), "sdk_profile": sdk_profile}),
+            _PKG_PARENT,
+        ]
         try:
             self.proc = subprocess.Popen(
                 [python, "-I", "-c", BOOTSTRAP, *args],
@@ -232,7 +243,7 @@ class SubprocessRunner:
         self.python = python
         self.startup_timeout_s = startup_timeout_s
         self.restarts = 0
-        self.child: _Child | None = _Child(python, limits, startup_timeout_s)
+        self.child: _Child | None = _Child(python, limits, startup_timeout_s, server.profile.name)
 
     @property
     def landlock_abi(self) -> int | None:
@@ -241,7 +252,9 @@ class SubprocessRunner:
     def _restart(self) -> None:
         self.abort()
         self.restarts += 1
-        self.child = _Child(self.python, self.limits, self.startup_timeout_s)
+        self.child = _Child(
+            self.python, self.limits, self.startup_timeout_s, self.server.profile.name
+        )
 
     def _crash(self, why: str) -> SandboxCrashed:
         child = self.child

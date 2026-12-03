@@ -353,3 +353,14 @@ def test_crashed_cell_counts_its_executed_motion_in_the_summary(tmp_path):
     assert doc["turns"][-1]["physics_steps"] == s.physics_steps
     assert doc["turns"][-1]["sim_t"][1] > 0.0
     assert all("held_by" in o for o in doc["diagnostics"]["objects"].values())
+
+
+def test_minimal_profile_reaches_the_session_and_strips_view_calibration():
+    with AbcCodeEnv(_config(sdk_profile="minimal")) as env:
+        obs, _ = env.reset("handover", 0)
+        assert "The cameras are uncalibrated" in obs.sdk_description
+        assert all("intrinsics" not in im.meta for im in obs.images)
+        obs, *_ = env.step("print(robot.look('top').rgb.shape)")
+        assert obs.cell_status == "ok"
+        obs, *_ = env.step("robot.look('top').intrinsics")
+        assert obs.cell_status == "error" and "AttributeError" in obs.feedback

@@ -9,7 +9,7 @@ MuJoCo or ABC: a simulator or robot plugs in through the `RobotBackend`
 protocol in `src/abc_harness/contract.py`.
 
 Contents: Quickstart · Backend contract · Session API · SDK reference ·
-Isolation model · Implementing a backend · Tests · Limitations
+SDK profiles · Isolation model · Implementing a backend · Tests · Limitations
 
 ## Quickstart
 
@@ -157,6 +157,24 @@ memory (`np.load`, `np.fromfile`, `ndarray.tofile`, `ndarray.ctypes`, ...).
 
 The last expression of a cell is echoed as its `repr`, truncated to 2000
 characters, like a REPL.
+
+## SDK profiles
+
+`HarnessSession(..., sdk_profile=...)` picks the SDK surface a cell sees
+(`src/abc_harness/profiles.py`). The parent enforces it: an operation outside
+the profile is refused, and for an uncalibrated profile `look` returns only
+the RGB array, so calibration never enters the cell process.
+
+| Profile | Cell names | `robot.look` returns | Used by |
+| --- | --- | --- | --- |
+| `full` (default) | every name above, including `annotate`, `Frame`, `robot.info()` | `Frame`: RGB, optional depth, intrinsics, `cam_to_workspace`, `pixel_to_world`/`deproject`/`project`/`ray` | scripted controllers, frozen-VLM runs, tests |
+| `minimal` | `robot` (`state`, `look`, `move`, `move_waypoints`, `gripper`, `wait`, `home`), `show`, `done`, `Pose` and the orientation helpers, the SDK exceptions, `np`, `math` | `CameraImage`: `.rgb`, `.width`, `.height`, `.camera`, `.time_s` | RL training on spatial reasoning without calibration |
+
+The `minimal` SDK description says the cameras are uncalibrated and may move
+between episodes, and suggests inferring positions by moving a gripper and
+finding it in the image. It leaves out the workspace bounds and the backend
+notes, which carry scene geometry. The `full` description is pinned byte for
+byte by `tests/data/sdk_description_full.txt`.
 
 ## Isolation model
 

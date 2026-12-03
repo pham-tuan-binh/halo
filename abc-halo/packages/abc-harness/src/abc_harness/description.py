@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from . import contract as C
 
-SDK_DESCRIPTION = """\
+_INTRO = """\
 # Robot SDK (Python)
 
 You control a bimanual robot (two arms, `left` and `right`, each with a parallel
@@ -19,6 +19,9 @@ time, copy, heapq, bisect, fractions. Not available: files, network,
 subprocesses, `open`, `eval`/`exec`, `time.sleep` (use `robot.wait`), private
 `_name` attributes of library objects, and most `__dunder__` attributes.
 
+"""
+
+_FRAMES = """\
 ## Frames and units
 - Workspace frame W, metres, right-handed: +x forward (away from the robot bases,
   across the table), +y to the robot's left (the left arm is at +y), +z up.
@@ -33,6 +36,9 @@ subprocesses, `open`, `eval`/`exec`, `time.sleep` (use `robot.wait`), private
 - Gripper opening: 0.0 = fully closed, 1.0 = fully open (in between is allowed).
   A gripper closed on an object stops at the object's width (`gripper_width_m`).
 
+"""
+
+_ORIENTATION = """\
 ## Orientation helpers
 - top_down(yaw=0.0) -> quat: approach straight down (tool +z = W -z). yaw=0:
   fingers close along W y (left-right); yaw=pi/2: fingers close along W x
@@ -48,6 +54,9 @@ subprocesses, `open`, `eval`/`exec`, `time.sleep` (use `robot.wait`), private
 - Pose methods: p.offset(dx, dy, dz), p.with_position(xyz), p.with_quat(q),
   p.matrix(), p.approach (tool +z in W), p.closing_axis (tool +y in W).
 
+"""
+
+_SENSING_FULL = """\
 ## Sensing (no simulated time passes)
 - robot.state() -> state with state.left / state.right, each having
   .pose (Pose), .gripper (0..1 measured), .gripper_width_m (gap between the
@@ -74,6 +83,9 @@ subprocesses, `open`, `eval`/`exec`, `time.sleep` (use `robot.wait`), private
   with labelled markers and (grid=True or a pixel spacing) a labelled pixel grid;
   use it to check pixel coordinates: show(annotate(f, grid=True)).
 
+"""
+
+_MOTION = """\
 ## Motion (simulated time passes; costs physics steps)
 - robot.move(left=None, right=None, left_gripper=None, right_gripper=None,
   duration=None) -> MotionResult. `left`/`right` are a Pose or an (x, y, z)
@@ -102,12 +114,18 @@ subprocesses, `open`, `eval`/`exec`, `time.sleep` (use `robot.wait`), private
   is complete. The episode ends after this cell; motion after done() raises
   EpisodeOver.
 
+"""
+
+_LIMITS = """\
 ## Limits
 - Cell length <= {max_chars} characters; printed output is truncated to
   {max_stdout} characters; compute time per cell <= {timeout:g} s (time spent
   executing motions or rendering is not counted). On timeout the interpreter is
   restarted and all variables and helpers are lost.
 
+"""
+
+_EXAMPLE_FULL = """\
 ## Example
 ```python
 s = robot.state()
@@ -127,11 +145,71 @@ except UnreachableError as e:
 ```
 """
 
+_SENSING_MINIMAL = """\
+## Sensing (no simulated time passes)
+- robot.state() -> state with state.left / state.right, each having
+  .pose (Pose), .gripper (0..1 measured), .gripper_width_m (gap between the
+  pads, m), .joints (6 angles, rad); plus state.time_s and state.physics_steps.
+  Tool poses are exact, in the workspace frame.
+- robot.look(camera="top") -> CameraImage with .rgb (H x W x 3 uint8), .width,
+  .height, .camera and .time_s. Pixel (u, v) = (column, row) from the top-left.
+  There is no depth image and no camera calibration.
+- The cameras are uncalibrated: their pose and field of view are unknown and
+  may differ between episodes, so no fixed rule turns a pixel into a workspace
+  position. Infer positions from what the cameras show. For example, move a
+  gripper to known workspace positions (robot.state() reports where it is),
+  find where it appears in the image, and fit the pixel-to-workspace mapping
+  from those correspondences; or bring the gripper next to an object and
+  correct the position from what you see.
+- show(image_or_array, label="") attaches an image to this cell's result; you
+  see it after the cell. At most {max_images} images per cell (extra ones are
+  dropped with a note in the output). Arrays may be HxWx3 uint8 or HxW
+  (auto-scaled), at most 2048 px per side.
 
-def describe_sdk(info: C.BackendInfo | None = None, limits: C.SessionLimits | None = None) -> str:
-    """The exact SDK text shown to the model at reset, specialised to a backend."""
+"""
+
+_EXAMPLE_MINIMAL = """\
+## Example
+```python
+s = robot.state()
+print(s.left.pose.position, s.left.gripper)
+before = robot.look("top").rgb.astype(int)
+robot.move(left=s.left.pose.offset(dz=0.05))               # a known 5 cm lift
+after = robot.look("top").rgb.astype(int)
+moved = np.argwhere(np.abs(after - before).sum(axis=2) > 60)  # pixels that changed
+if len(moved):
+    print("left gripper seen near pixel (row, col)", moved.mean(axis=0).round())
+show(robot.look("top"), "top view after the lift")
+try:
+    robot.move(left=(0.35, 0.15, 0.10), left_gripper=1.0)
+except UnreachableError as e:
+    print("cannot reach:", e)
+```
+"""
+
+SDK_DESCRIPTION = (
+    _INTRO + _FRAMES + _ORIENTATION + _SENSING_FULL + _MOTION + _LIMITS + _EXAMPLE_FULL
+)
+MINIMAL_SDK_DESCRIPTION = (
+    _INTRO + _FRAMES + _ORIENTATION + _SENSING_MINIMAL + _MOTION + _LIMITS + _EXAMPLE_MINIMAL
+)
+
+
+def describe_sdk(
+    info: C.BackendInfo | None = None,
+    limits: C.SessionLimits | None = None,
+    profile: str = "full",
+) -> str:
+    """The exact SDK text shown to the model at reset, specialised to a backend and profile.
+
+    The ``minimal`` text describes RGB-only cameras without calibration and leaves out the
+    workspace bounds and backend notes, which carry scene geometry.
+    """
     lim = limits or C.SessionLimits()
-    text = SDK_DESCRIPTION.format(
+    template = {"full": SDK_DESCRIPTION, "minimal": MINIMAL_SDK_DESCRIPTION}.get(profile)
+    if template is None:
+        raise ValueError(f"Expected profile in ['full', 'minimal'], got {profile!r}")
+    text = template.format(
         max_images=lim.max_images_per_cell,
         max_chars=lim.max_cell_chars,
         max_stdout=lim.max_stdout_chars,
@@ -139,6 +217,15 @@ def describe_sdk(info: C.BackendInfo | None = None, limits: C.SessionLimits | No
     )
     if info is None:
         return text
+    if profile == "minimal":
+        lines = [
+            "",
+            "## This robot",
+            f"- Backend: {info.name}. Cameras: {', '.join(info.cameras)} (images {info.image_size[1]}x{info.image_size[0]} WxH, RGB only, uncalibrated).",
+            f"- Max tool speed {info.max_tool_speed_m_s:.2f} m/s; gripper max opening {info.gripper_max_width_m * 1000:.0f} mm.",
+            f"- Physics step {info.physics_dt_s * 1000:.1f} ms, control step {info.control_dt_s * 1000:.1f} ms.",
+        ]
+        return text + "\n".join(lines) + "\n"
     b = info.workspace_bounds
     bounds = ", ".join(f"{k} in [{lo:.2f}, {hi:.2f}]" for k, (lo, hi) in b.items())
     lines = [

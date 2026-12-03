@@ -88,7 +88,7 @@ class CellExecutor:
         self.sources: dict[str, list[str]] = {}
         # dataclasses looks up sys.modules[cls.__module__] for classes defined in a cell.
         sys.modules.setdefault(guard.CELL_MODULE, types.ModuleType(guard.CELL_MODULE))
-        ns = build_namespace(transport, self.ctx)
+        ns = build_namespace(transport, self.ctx, self.limits.get("sdk_profile", "full"))
         ns["__builtins__"] = guard.make_builtins(self._print)
         ns["__name__"] = guard.CELL_MODULE
         ns["__doc__"] = None

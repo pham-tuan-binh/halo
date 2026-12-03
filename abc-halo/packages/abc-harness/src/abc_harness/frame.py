@@ -130,3 +130,34 @@ class Frame:
     def __repr__(self) -> str:
         d = "none" if self.depth is None else f"{self.depth.shape[1]}x{self.depth.shape[0]}"
         return f"Frame(camera={self.camera!r}, rgb={self.width}x{self.height}, depth={d}, time_s={self.time_s:.2f})"
+
+
+class CameraImage:
+    """An RGB camera image without calibration: what the ``minimal`` profile's `look` returns.
+
+    `rgb` (H, W, 3) uint8; pixel `(u, v)` = (column, row) from the top-left corner.
+    """
+
+    def __init__(self, camera: str, rgb: np.ndarray, time_s: float = 0.0):
+        self.camera = str(camera)
+        self.rgb = rgb
+        self.time_s = float(time_s)
+
+    @property
+    def height(self) -> int:
+        return int(self.rgb.shape[0])
+
+    @property
+    def width(self) -> int:
+        return int(self.rgb.shape[1])
+
+    def meta(self) -> dict:
+        return {
+            "camera": self.camera,
+            "time_s": self.time_s,
+            "height": self.height,
+            "width": self.width,
+        }
+
+    def __repr__(self) -> str:
+        return f"CameraImage(camera={self.camera!r}, rgb={self.width}x{self.height}, time_s={self.time_s:.2f})"

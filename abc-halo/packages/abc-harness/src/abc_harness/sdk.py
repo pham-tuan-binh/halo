@@ -11,7 +11,7 @@ import numpy as np
 from . import contract as C
 from .description import SDK_DESCRIPTION, describe_sdk
 from .drawing import _to_rgb_uint8, annotate
-from .frame import Frame
+from .frame import CameraImage, Frame
 from .geometry import (
     Pose,
     _as_xyz,
@@ -24,6 +24,7 @@ from .geometry import (
     rpy,
     top_down,
 )
+from .profiles import PROFILES, get_profile
 
 __all__ = [
     "SDKError",
@@ -33,7 +34,9 @@ __all__ = [
     "RemoteRefusal",
     "Pose",
     "Frame",
+    "CameraImage",
     "Robot",
+    "MinimalRobot",
     "top_down",
     "rpy",
     "quat_from_axes",
@@ -151,8 +154,8 @@ class CellContext:
 _WAYPOINT_KEYS = ("left", "right", "left_gripper", "right_gripper", "duration", "duration_s")
 
 
-class Robot:
-    """`robot` inside a cell; `SDK_DESCRIPTION` is its user guide."""
+class _RobotBase:
+    """State and motion calls shared by every profile's `robot`."""
 
     __slots__ = ("_transport", "_info")
 
@@ -174,27 +177,9 @@ class Robot:
             raise RuntimeError(r.message) from None
 
     # -- sensing ----------------------------------------------------------- #
-    def info(self) -> dict:
-        """Static robot description: cameras, image size, workspace bounds, speeds."""
-        if self._info is None:
-            self._info = self._call("info")
-        return dict(self._info)
-
     def state(self) -> C.RobotState:
         """Measured `RobotState`: per arm `.pose`, `.gripper`, `.gripper_width_m`, `.joints`."""
         return _state_from_dict(self._call("state"))
-
-    def look(self, camera: str = "top", depth: bool = False) -> Frame:
-        """Capture a camera image (no physics time passes)."""
-        d = self._call("look", camera=str(camera), depth=bool(depth))
-        return Frame(
-            d["camera"],
-            d["rgb"],
-            d["intrinsics"],
-            d["cam_to_workspace"],
-            d.get("depth"),
-            d.get("time_s", 0.0),
-        )
 
     # -- motion ------------------------------------------------------------ #
     def _resolve_target(
@@ -332,39 +317,58 @@ class Robot:
         """Return both arms to the reset pose with grippers open."""
         return self._execute("home")
 
+
+class Robot(_RobotBase):
+    """`robot` inside a cell of the ``full`` profile; `SDK_DESCRIPTION` is its user guide."""
+
+    __slots__ = ()
+
+    def info(self) -> dict:
+        """Static robot description: cameras, image size, workspace bounds, speeds."""
+        if self._info is None:
+            self._info = self._call("info")
+        return dict(self._info)
+
+    def look(self, camera: str = "top", depth: bool = False) -> Frame:
+        """Capture a camera image (no physics time passes)."""
+        d = self._call("look", camera=str(camera), depth=bool(depth))
+        return Frame(
+            d["camera"],
+            d["rgb"],
+            d["intrinsics"],
+            d["cam_to_workspace"],
+            d.get("depth"),
+            d.get("time_s", 0.0),
+        )
+
     def __repr__(self) -> str:
         return "<robot: state(), look(camera, depth), move(...), move_waypoints([...]), gripper(...), wait(s), home(), info()>"
 
 
+class MinimalRobot(_RobotBase):
+    """`robot` of the ``minimal`` profile: RGB images without calibration, no `info()`."""
+
+    __slots__ = ()
+
+    def look(self, camera: str = "top") -> CameraImage:
+        """Capture an RGB image (no physics time passes)."""
+        d = self._call("look", camera=str(camera), depth=False)
+        return CameraImage(d["camera"], d["rgb"], d.get("time_s", 0.0))
+
+    def __repr__(self) -> str:
+        return "<robot: state(), look(camera), move(...), move_waypoints([...]), gripper(...), wait(s), home()>"
+
+
 # Namespace construction (one per interpreter)
-#: Names placed in every cell namespace.
-SDK_NAMES = (
-    "robot",
-    "show",
-    "annotate",
-    "done",
-    "Pose",
-    "Frame",
-    "top_down",
-    "rpy",
-    "quat_from_axes",
-    "quat_multiply",
-    "quat_conjugate",
-    "quat_to_matrix",
-    "quat_from_matrix",
-    "rotate",
-    "UnreachableError",
-    "BudgetExhausted",
-    "EpisodeOver",
-    "SDKError",
-    "np",
-    "math",
-)
+#: Names placed in every cell namespace of the ``full`` profile.
+SDK_NAMES = PROFILES["full"].names
 
 
-def build_namespace(transport: Any, ctx: CellContext) -> dict:
-    """Fresh globals for one interpreter; `show` and `done` close over its own state."""
-    robot = Robot(transport)
+def build_namespace(transport: Any, ctx: CellContext, profile: str = "full") -> dict:
+    """Fresh globals for one interpreter, restricted to ``profile``'s names; `show` and
+    `done` close over its own state."""
+    spec = get_profile(profile)
+    robot = Robot(transport) if spec.calibrated_cameras else MinimalRobot(transport)
 
     def show(image: Any, label: str = "") -> None:
         """Attach an image (Frame, HxWx3 array or HxW array) to this cell's result."""
@@ -374,7 +378,7 @@ def build_namespace(transport: Any, ctx: CellContext) -> dict:
                 f"[show] limit of {ctx.max_images} images per cell reached; image {label!r} was dropped\n"
             )
             return None
-        if isinstance(image, Frame):
+        if isinstance(image, (Frame, CameraImage)):
             arr = image.rgb
             camera, time_s, meta = image.camera, image.time_s, image.meta()
         else:
@@ -399,7 +403,7 @@ def build_namespace(transport: Any, ctx: CellContext) -> dict:
         transport.call("done", {"message": str(message)[:2000]})
         return None
 
-    return {
+    namespace = {
         "robot": robot,
         "show": show,
         "annotate": annotate,
@@ -421,6 +425,7 @@ def build_namespace(transport: Any, ctx: CellContext) -> dict:
         "np": np,
         "math": math,
     }
+    return {name: namespace[name] for name in spec.names}
 
 
 # Tracebacks shown to the model print bare class names for builtins-module classes.

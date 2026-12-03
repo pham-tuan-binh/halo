@@ -94,8 +94,8 @@ class BackendFactory(Protocol):
 
 
 SessionFactory = Callable[
-    [RobotBackend, Any, str], Any
-]  # (backend, SessionLimits, sandbox) -> session
+    [RobotBackend, Any, str, str], Any
+]  # (backend, SessionLimits, sandbox, sdk_profile) -> session
 
 
 @dataclass
@@ -106,6 +106,7 @@ class EnvConfig:
     enable_depth: bool = False
     auto_views: tuple[str, ...] = ("top",)  # captured at reset and after every cell
     sandbox: str = "subprocess"  # "subprocess" | "inprocess"
+    sdk_profile: str = "full"  # abc_harness.profiles: "full" | "minimal"
     record_video: bool = True
     video_fps: float = 10.0
     video_camera: str | None = None  # backend default third-person camera
@@ -157,11 +158,13 @@ def abc_backend_factory(
     )
 
 
-def default_session_factory(backend: RobotBackend, limits: Any, sandbox: str) -> Any:
+def default_session_factory(
+    backend: RobotBackend, limits: Any, sandbox: str, sdk_profile: str = "full"
+) -> Any:
     """One ``HarnessSession`` (one cell interpreter) per episode."""
     from abc_harness.session import HarnessSession
 
-    return HarnessSession(backend, limits, sandbox=sandbox)
+    return HarnessSession(backend, limits, sandbox=sandbox, sdk_profile=sdk_profile)
 
 
 # --------------------------------------------------------------------------- #
@@ -451,7 +454,9 @@ class AbcCodeEnv:
             self._hooks = _Hooks(self._backend, spec)
             self._has_callback = self._hooks.set_callback(self._on_control_step)
             sf = self.config.session_factory or default_session_factory
-            self._session = sf(self._backend, self.limits.session, self.config.sandbox)
+            self._session = sf(
+                self._backend, self.limits.session, self.config.sandbox, self.config.sdk_profile
+            )
             sdk = getattr(self._session, "sdk_description", "") or ""
             native = self._hooks.evaluate()
             self._on_control_step()  # initial diagnostics sample + first video frame
@@ -504,6 +509,9 @@ class AbcCodeEnv:
         for cam in self.config.auto_views:
             f = self._backend.render(cam, depth=False)
             meta = f.meta()
+            if self.config.sdk_profile != "full":
+                # Calibration stays runner-side when the SDK profile withholds it.
+                meta = {k: meta[k] for k in ("camera", "time_s", "height", "width") if k in meta}
             out.append(
                 ImageRef(
                     camera=cam,
