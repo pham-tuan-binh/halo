@@ -230,6 +230,7 @@ async def _run_items(
                 "sdk_profile",
                 "depth_source",
                 "max_physics_steps",
+                "reset",
             )
         }
         async with semaphore:
@@ -278,6 +279,7 @@ async def _run_items(
             "cells": outcome.get("cells"),
             "no_code_turns": outcome.get("no_code_turns"),
             "physics_steps": outcome.get("physics_steps"),
+            "rung_metrics": outcome.get("rung_metrics"),
             "turns": sum(1 for m in serial.get("messages", []) if m.get("role") == "assistant"),
             "usage": usage,
             "wall_s": round(wall, 2),
@@ -285,6 +287,8 @@ async def _run_items(
             "eval_stats": info.get("eval_stats"),
             "instruction": abc.get("instruction"),
             "perturbation_sample": abc.get("perturbation"),
+            "reset_type": row.get("reset_type"),
+            "reset_bin": row.get("reset_bin"),
             "worker": worker,
         }
         async with lock:
@@ -306,6 +310,7 @@ async def _run_items(
                                     "cells",
                                     "observation",
                                     "model",
+                                    "reset_bin",
                                 )
                             },
                             "messages": _trimmed(serial),
