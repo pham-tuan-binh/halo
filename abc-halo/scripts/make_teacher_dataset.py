@@ -352,6 +352,7 @@ def rows(args: argparse.Namespace) -> None:
         data,
         environment_kwargs=kwargs,
         max_turns=max_turns,
+        image_root=args.image_root,
     )
     div = diversity([load_episode(out / "episodes" / r["id"]) for r in kept])
     checks = (
@@ -513,7 +514,7 @@ def main() -> None:
     g.add_argument("--perturbations", default="none=0.2,mild=0.4,strong=0.4")
     g.add_argument("--interface", default="minimal")
     g.add_argument("--noise-scale", type=float, default=1.0)
-    g.add_argument("--max-turns", type=int, default=12)
+    g.add_argument("--max-turns", type=int, default=8, help="the GRPO run's max_turns")
     g.add_argument("--episode-timeout-s", type=float, default=900.0)
     r = sub.add_parser("report")
     r.add_argument("--out", required=True)
@@ -528,7 +529,12 @@ def main() -> None:
     w.add_argument(
         "--grpo-config", default=None, help="take environment_kwargs and max_turns from it"
     )
-    w.add_argument("--max-turns", type=int, default=12)
+    w.add_argument("--max-turns", type=int, default=8)
+    w.add_argument(
+        "--image-root",
+        default=None,
+        help="prefix of image paths in rows (default: absolute sft dir)",
+    )
     w.add_argument("--failure-share", type=float, default=0.1)
     args = p.parse_args()
     {"generate": generate, "report": report, "check": check, "rows": rows}[args.cmd](args)

@@ -259,10 +259,16 @@ def write_rows(
     environment_kwargs: dict[str, Any],
     max_turns: int,
     file_name: str = "train.jsonl",
+    image_root: str | None = None,
 ) -> dict[str, Any]:
-    """Write ``<out_dir>/<file_name>`` and copy every referenced image under ``<out_dir>/images``."""
+    """Write ``<out_dir>/<file_name>`` and copy every referenced image under ``<out_dir>/images``.
+
+    Image parts name ``<image_root>/images/<episode>/...``; ``image_root`` defaults to the
+    absolute ``out_dir`` (``abc-halo/infra/sft/relocate_rows.py`` moves rows to another root).
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    root = image_root or str(out_dir.resolve())
     stats = {"episodes": 0, "rows": 0, "images": 0, "tokens_est": [], "assistant_turns_in_rows": 0}
     with open(out_dir / file_name, "w") as f:
         for run_dir in run_dirs:
@@ -272,7 +278,7 @@ def write_rows(
                 run_dir,
                 environment_kwargs=environment_kwargs,
                 max_turns=max_turns,
-                image_prefix=prefix,
+                image_prefix=f"{root}/{prefix}",
             )
             for rel in used:
                 target = out_dir / prefix / rel
