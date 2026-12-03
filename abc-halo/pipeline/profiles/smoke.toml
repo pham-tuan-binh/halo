@@ -1,0 +1,52 @@
+# The whole chain in miniature on CPU: fake simulator backend for the eval, a stub model server,
+# config parses in place of GPU training. Minutes, no GPU, no network after setup.
+# Stages that need the real simulator (reset-states, teacher-data) run only when ABC assets
+# are present (python abc-halo/run.py setup --assets) and are recorded as skipped otherwise.
+name = "smoke"
+sdk_profile = "minimal_v2"
+
+[data]
+generator_seed = 0
+train_rows = 6
+eval_rows = 4
+heldout_rows = 4
+rung_mix = "reach_above=0.5,reach=0.5"
+screen = false
+
+[reset_states]
+if_assets = true          # skip with a note when ABC assets are absent
+tasks = ["handover"]
+seeds = "0"
+types = ["reaching"]
+per_type = 1
+processes = 1
+
+[teacher_data]
+if_assets = true
+episodes = 2
+workers = 1
+interface = "minimal_v2"
+causal_sample = 1
+
+[sft]
+mode = "check"            # parse the config with Halo's parser; training needs a GPU
+config = "configs/sft-teacher-qwen3.5-9b.yaml"
+
+[grpo]
+mode = "check"
+config = "configs/grpo-abc-image-smoke.yaml"
+
+[eval]
+server = "stub"           # pipeline/stub_server.py
+backend = "fake"          # environment_kwargs backend: no simulator, no assets
+sandbox = "inprocess"
+image_size = [64, 96]
+observation = "image"
+training_config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+splits = ["eval", "heldout"]
+seeds = [0, 1]
+rows = 4
+screen = false
+workers = 2
+models = { base = "stub-base", tuned = "stub-tuned" }
+row_overrides = { perturbation = "none" }   # the fake backend refuses perturbation presets

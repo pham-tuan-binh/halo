@@ -1,0 +1,48 @@
+# The submission's recipe. Stages whose recipe is not decided yet are `mode = "undefined"`: they
+# fail with the owner and the config to wait for instead of running something else.
+name = "full"
+sdk_profile = "minimal_v2"   # eval and held-out move to the unaided deployment profile once it lands
+
+[model]
+id = "Qwen/Qwen3.5-9B"
+revision = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
+
+[data]
+generator_seed = 0
+train_rows = 2000
+eval_rows = 100
+heldout_rows = 100
+rung_mix = "reach_above=0.4,reach=0.3,touch=0.2,full=0.1"
+screen = true
+
+[reset_states]
+seeds = "0-49"
+per_type = 6
+processes = 16
+
+[teacher_data]
+episodes = 1200
+workers = 0                  # 0 = all cores but 4
+interface = "minimal_v2"
+causal_sample = 40
+
+[sft]
+mode = "undefined"
+owner = "teacher"
+config = "configs/sft-teacher-qwen3.5-9b.yaml"
+
+[grpo]
+mode = "undefined"
+owner = "signal and lead"
+config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+
+[eval]
+server = "url"
+observation = "image"
+training_config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+splits = ["eval", "heldout"]
+seeds = [0, 1, 2]
+rows = 100
+screen = true
+workers = 16
+models = { base = "Qwen/Qwen3.5-9B" }   # add tuned = "<served adapter name>" once a checkpoint exists

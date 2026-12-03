@@ -1,0 +1,45 @@
+# The shortest real chain on one small GPU (an L4 is enough): real simulator, screened items,
+# a small Qwen3.5 served by stock vLLM (infra/sky/serve_vllm.sh), base model only.
+# Training stays a config parse: Halo training needs two H-class GPUs (infra/sky/train-h100x2.sky.yaml).
+name = "smoke-gpu"
+sdk_profile = "minimal_v2"
+
+[data]
+generator_seed = 0
+train_rows = 12
+eval_rows = 4
+heldout_rows = 4
+rung_mix = "reach_above=0.5,reach=0.5"
+screen = true
+
+[reset_states]
+tasks = ["handover", "bottle_throw"]
+seeds = "0-1"
+types = ["reaching", "near_object"]
+per_type = 1
+processes = 2
+
+[teacher_data]
+episodes = 4
+workers = 4
+interface = "minimal_v2"
+causal_sample = 2
+
+[sft]
+mode = "check"
+config = "configs/sft-teacher-qwen3.5-9b.yaml"
+
+[grpo]
+mode = "check"
+config = "configs/grpo-abc-image-smoke.yaml"
+
+[eval]
+server = "url"            # ABC_EVAL_BASE_URL, default http://localhost:8000/v1
+observation = "image"
+training_config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+splits = ["eval", "heldout"]
+seeds = [0]
+rows = 4
+screen = true
+workers = 4
+models = { base = "Qwen/Qwen3.5-2B" }
