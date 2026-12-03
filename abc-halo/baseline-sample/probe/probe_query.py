@@ -58,7 +58,9 @@ def _parse_point(text: str, fmt: str, w: int, h: int) -> tuple[float, float] | N
         return None
     x, y = float(m.group(1)), float(m.group(2))
     if fmt == "qwen":
-        return x / 1000.0 * w, y / 1000.0 * h
+        # Some models (Inkling 2) answer the point_2d format on a 0-1 grid instead of 0-1000.
+        scale = 1.0 if max(x, y) <= 1.0 else 1000.0
+        return x / scale * w, y / scale * h
     return x, y
 
 
@@ -155,7 +157,8 @@ def _score(
                 else None
             )
         else:
-            m = re.search(r"\b([ab])\b", word)
+            # The first letter: one provider returns every answer twice ("BB").
+            m = re.match(r"\W*([ab])\1?\b", word) or re.search(r"\b([ab])\b", word)
             got = m.group(1).upper() if m else None
         return {"parsed": got is not None, "correct": got == q["answer"]}
     point = _parse_point(text, q["fmt"], w, h)
@@ -166,6 +169,11 @@ def _score(
         # Qwen models answer on their 0-1000 grounding grid even when asked for pixels.
         alt = _point_score(q, (point[0] / 1000.0 * w, point[1] / 1000.0 * h), scene, masks, w, h)
         out.update({"err_px_as1000": alt["err_px"], "hit_as1000": alt["hit"]})
+    else:
+        # Gemma's grounding convention is [y, x] on the same 0-1000 grid.
+        x, y = point[0] / w * 1000.0, point[1] / h * 1000.0
+        alt = _point_score(q, (y / 1000.0 * w, x / 1000.0 * h), scene, masks, w, h)
+        out.update({"err_px_yx": alt["err_px"], "hit_yx": alt["hit"]})
     return out
 
 
@@ -249,6 +257,12 @@ def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
             for r in rows
             if r.get("fmt") == "neutral" and not r.get("parsed")
         ]
+        + [
+            {**r, "fmt": "qwen_yx", "err_px": r["err_px_yx"], "hit": r["hit_yx"]}
+            for r in rows
+            if r.get("fmt") == "qwen" and r.get("parsed") and "err_px_yx" in r
+        ]
+        + [{**r, "fmt": "qwen_yx"} for r in rows if r.get("fmt") == "qwen" and not r.get("parsed")]
     )
     keys = sorted(
         {(r["size"], r["kind"], r.get("fmt"), r.get("target_kind")) for r in rows}, key=str
@@ -279,6 +293,43 @@ def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
             rec["correct"] = round(sum(r["correct"] for r in sel) / len(sel), 3)
         out[key] = rec
     return out
+
+
+def rescore(args: argparse.Namespace) -> None:
+    """Score the saved answers again (new answer readings) without calling the model."""
+    lines = (args.scenes / "scenes.jsonl").read_text().splitlines()
+    scenes = {json.loads(line)["scene"]: json.loads(line) for line in lines if line.strip()}
+    path = args.out / "answers.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    masks: dict[str, dict[str, np.ndarray]] = {}
+    stale = ("err_px", "hit", "u", "v", "err_px_as1000", "hit_as1000", "err_px_yx", "hit_yx")
+    for r in rows:
+        if "error" in r:
+            continue
+        scene = scenes[r["scene"]]
+        if r["kind"] != "point":
+            w, h = (int(v) for v in r["size"].split("x"))
+            r.update(_score(r, r["answer_text"], scene, {}, w, h))
+            continue
+        if r["scene"] not in masks:
+            masks[r["scene"]] = {
+                t["target"]: binary_dilation(
+                    np.asarray(Image.open(args.scenes / f"{r['scene']}.{t['target']}.mask.png"))
+                    > 0,
+                    iterations=5,
+                )
+                for t in scene["targets"]
+                if (args.scenes / f"{r['scene']}.{t['target']}.mask.png").exists()
+            }
+        w, h = (int(v) for v in r["size"].split("x"))
+        for k in stale:
+            r.pop(k, None)
+        r.update(_score(r, r["answer_text"], scene, masks[r["scene"]], w, h))
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    summary = json.loads((args.out / "summary.json").read_text())
+    summary["results"] = _summary(rows)
+    (args.out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
+    print(f"rescored rows={len(rows)} out={args.out}")
 
 
 async def main_async(args: argparse.Namespace) -> None:
@@ -321,6 +372,7 @@ async def main_async(args: argparse.Namespace) -> None:
     print(f"image_tokens {tokens}", flush=True)
     sem = asyncio.Semaphore(args.concurrency)
     rows: list[dict[str, Any]] = []
+    uris: dict[tuple[str, int, int], str] = {}
 
     async def ask(
         scene: dict[str, Any],
@@ -330,7 +382,10 @@ async def main_async(args: argparse.Namespace) -> None:
         w: int,
         h: int,
     ) -> None:
-        uri = _data_uri(image.resize((w, h), Image.BILINEAR))
+        key = (scene["scene"], w, h)
+        if key not in uris:
+            uris[key] = _data_uri(image.resize((w, h), Image.BILINEAR))
+        uri = uris[key]
         rec: dict[str, Any] = {}
         async with sem:
             try:
@@ -422,8 +477,13 @@ def main() -> None:
         help="Call OpenRouter with the model's entry in openrouter/models.json.",
     )
     p.add_argument("--provider", default=None, help="Override the pinned OpenRouter provider.")
+    p.add_argument("--rescore", action="store_true", help="Re-score <out>/answers.jsonl only.")
     p.add_argument("--out", required=True, type=Path)
-    asyncio.run(main_async(p.parse_args()))
+    args = p.parse_args()
+    if args.rescore:
+        rescore(args)
+    else:
+        asyncio.run(main_async(args))
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ perturbation, task). Per condition:
 - ``cells_ok``: ok cells / all cells; ``cells_error``, ``cells_rejected`` likewise;
   ``no_code``: turns without a code block per episode.
 - ``tok_out_turn``: completion tokens per turn; ``tok_in_last``: prompt tokens of the
-  last turn; ``tok_episode``: completion + last prompt tokens (the trainer row length);
+  last turn; ``tok_episode``: last prompt + last completion, the trainer's row length
+  (the last prompt already holds every earlier turn); ``tok_out_episode``: all completions;
   ``capped``: share of turns cut at ``max_tokens``.
 - ``wall_s``: episode wall time; ``sim_cpu_s``: simulator thread CPU (reset + cells).
 """
@@ -66,6 +67,7 @@ def summarise(episodes: list[dict[str, Any]]) -> dict[str, Any]:
     turns = [u for e in valid for u in e.get("usage") or []]
     last_in = [e["usage"][-1]["prompt_tokens"] for e in valid if e.get("usage")]
     out_ep = [sum(u["completion_tokens"] for u in e["usage"]) for e in valid if e.get("usage")]
+    last_out = [e["usage"][-1]["completion_tokens"] for e in valid if e.get("usage")]
     sim_cpu = [
         (e["sim"].get("reset_cpu_s", 0) + e["sim"].get("step_cpu_s", 0))
         for e in valid
@@ -91,7 +93,8 @@ def summarise(episodes: list[dict[str, Any]]) -> dict[str, Any]:
         "done_called": _mean([float(e.get("terminal_reason") == "agent_done") for e in valid]),
         "tok_out_turn": _mean([float(u["completion_tokens"]) for u in turns]),
         "tok_in_last": _mean([float(x) for x in last_in]),
-        "tok_episode": _mean([float(a + b) for a, b in zip(last_in, out_ep, strict=False)]),
+        "tok_episode": _mean([float(a + b) for a, b in zip(last_in, last_out, strict=False)]),
+        "tok_out_episode": _mean([float(x) for x in out_ep]),
         "capped": _mean([float(u["finish_reason"] == "length") for u in turns]),
         "wall_s": _mean([float(e["wall_s"]) for e in valid]),
         "wall_s_p90": _pct([float(e["wall_s"]) for e in valid], 0.9),

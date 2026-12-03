@@ -57,11 +57,22 @@ def model_entry(model: str) -> dict[str, Any]:
     return {"id": model, "provider": None, "reasoning": "off"}
 
 
-def request_options(*, provider: str | None = None, reasoning: str = "off") -> dict[str, Any]:
+def request_options(
+    *,
+    provider: str | None = None,
+    reasoning: str = "off",
+    providers: list[str] | None = None,
+    quantization: str | None = None,
+) -> dict[str, Any]:
     """``reasoning``: ``off``, or an effort level for endpoints that refuse to disable it."""
     body: dict[str, Any] = {"usage": {"include": True}}
     body["reasoning"] = {"enabled": False} if reasoning == "off" else {"effort": reasoning}
-    if provider:
+    if providers:
+        # Fallback only among the listed providers serving the listed quantisation.
+        body["provider"] = {"only": list(providers), "allow_fallbacks": True}
+        if quantization and quantization != "unknown":
+            body["provider"]["quantizations"] = [quantization]
+    elif provider:
         body["provider"] = {"order": [provider], "allow_fallbacks": False}
     return body
 

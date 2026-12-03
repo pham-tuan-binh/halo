@@ -205,6 +205,9 @@ async def _run_items(
     from dataclasses import replace  # noqa: PLC0415
 
     rollout = replace(rollout, model_name=args.model)
+    if args.request_timeout:
+        # A slow study GPU (L4) must not cut turns the training node would finish in time.
+        rollout = replace(rollout, request_timeout=float(args.request_timeout))
     env.verify_backend()
     extra_body = eval_runner.resolve_eval_extra_body(env, rollout)
     from openai import AsyncOpenAI  # noqa: PLC0415
@@ -279,7 +282,7 @@ async def _run_items(
         async with lock:
             episodes.write(json.dumps(record, default=str) + "\n")
             episodes.flush()
-            if item["keep"]:
+            if item["keep"] or (record["objective"] or 0.0) > 0:
                 trajectories.write(
                     json.dumps(
                         {
@@ -382,6 +385,12 @@ def main() -> None:
         "--contract-model",
         default=None,
         help="Hub id for the contract's tokenizer when --model is an API alias.",
+    )
+    p.add_argument(
+        "--request-timeout",
+        type=float,
+        default=None,
+        help="Override the contract's per-request timeout in seconds (slow study GPU).",
     )
     p.add_argument(
         "--api-key-env", default=None, help="Environment variable holding the endpoint's API key."
