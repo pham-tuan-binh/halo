@@ -15,8 +15,9 @@ that boundary ends with ``agent_done``. Success is checked before budgets.
 Final score: at episode end physics settles for ``EnvConfig.settle_s`` (0.5 s,
 last targets held, not charged to the physics budget) and the evaluator runs
 again. ``info["final"]`` holds ``success_at_end``/``reward_at_end`` (the
-termination criterion), ``settled_success``/``settled_reward`` and
-``ever_success``.
+termination criterion), ``settled_success``/``settled_reward``,
+``ever_success``, ``reset_reward`` (the native value right after reset) and
+``improvement`` (``normalized_improvement`` of the settled reward over it).
 
 Failures: cell status ``error``/``unreachable``/``timeout``/``rejected`` consumes
 a turn and the episode continues. ``budget_exhausted`` or physics steps at the
@@ -279,6 +280,19 @@ def _jsonable(x: Any) -> Any:
     return repr(x)
 
 
+def normalized_improvement(final_reward: float, reset_reward: float) -> float:
+    """Share of the reward headroom left at reset that the episode gained:
+    ``clip((final - reset) / (1 - reset), 0, 1)``; 0 when the reset state already scores 1.
+
+    Several native evaluators pay for the reset scene (spell 0.57-0.6, put_relative up
+    to 0.72), so the raw final reward overstates what a policy did.
+    """
+    headroom = 1.0 - float(reset_reward)
+    if headroom <= 1e-9:
+        return 0.0
+    return float(min(1.0, max(0.0, (float(final_reward) - float(reset_reward)) / headroom)))
+
+
 def dependency_versions() -> dict[str, Any]:
     """ABC revision and package versions for the trace; never raises."""
     out: dict[str, Any] = {}
@@ -503,8 +517,10 @@ class AbcCodeEnv:
             "perturbation": None if self._perturbation is None else self._perturbation.record,
         }
         self.versions = dependency_versions()
+        self.instruction = spec.render_instruction(self._hooks.instruction())
+        self._reset_reward = float(native.get("reward") or 0.0)
         obs = Observation(
-            instruction=spec.instruction,
+            instruction=self.instruction,
             turn=0,
             feedback="",
             images=images,
@@ -526,6 +542,7 @@ class AbcCodeEnv:
             "env_config": self.config.to_dict(),
             "isolation": _jsonable(getattr(self._session, "isolation", None)),
             "native": native,
+            "reset_reward": self._reset_reward,
             "has_control_callback": self._has_callback,
             "diagnostics": self._diag.summarize(native) if self._diag else {},
             "budgets": self.budgets(),
@@ -670,7 +687,7 @@ class AbcCodeEnv:
                 info.get("final", {}).get("settled_native") or native, series=reason is not None
             )
         obs = Observation(
-            instruction=self.task.instruction,
+            instruction=self.instruction,
             turn=self._turn,
             feedback=self._feedback(cell, cell_steps, reason),
             images=images,
@@ -713,6 +730,8 @@ class AbcCodeEnv:
             out["settle_error"] = repr(e)
             out["settled_success"] = out["success_at_end"]
             out["settled_reward"] = out["reward_at_end"]
+        out["reset_reward"] = self._reset_reward
+        out["improvement"] = normalized_improvement(out["settled_reward"], self._reset_reward)
         out["ever_success"] = self._ever_success
         out["ever_success_t"] = self._ever_success_t
         out["physics_steps"] = self._physics_used

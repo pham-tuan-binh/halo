@@ -137,6 +137,8 @@ class EpisodeSummary:
     native_reward: float  # native reward after the last cell
     settled_reward: float | None = None
     settled_success: bool | None = None
+    reset_reward: float | None = None  # native value right after reset
+    improvement: float | None = None  # settled reward over the reset baseline, in [0, 1]
     ever_success: bool = False
     handover_verdict: str | None = None
     object_lost_at_reset: bool = False  # upstream spawn launched an object; not attributable
@@ -160,6 +162,8 @@ class EpisodeSummary:
             "episode/ever_success": float(self.ever_success),
             "episode/settled_success": float(bool(self.settled_success)),
             "episode/settled_reward": float(self.settled_reward or 0.0),
+            "episode/reset_reward": float(self.reset_reward or 0.0),
+            "episode/improvement": float(self.improvement or 0.0),
             "episode/turns": float(self.turns),
             "episode/physics_steps": float(self.physics_steps),
             "episode/sim_time_s": float(self.sim_time_s),
@@ -310,6 +314,8 @@ def run_episode(
         summary.ever_success = bool(final.get("ever_success", last_info.get("ever_success", False)))
         summary.settled_reward = final.get("settled_reward")
         summary.settled_success = final.get("settled_success")
+        summary.reset_reward = final.get("reset_reward")
+        summary.improvement = final.get("improvement")
         summary.handover_verdict = diag.get("handover_verdict")
         summary.object_lost_at_reset = lost_at_reset or bool(diag.get("object_lost_at_reset"))
         # The env's own count includes a cell that crashed and the motions it executed.
