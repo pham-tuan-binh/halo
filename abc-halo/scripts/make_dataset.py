@@ -19,11 +19,19 @@ are never drawn. With --screen every drawn seed is reset in the simulator (one p
 per task, one at a time) and replaced when the scene loses an object at reset or
 already succeeds; the row prompt then carries the episode's real instruction.
 
+With --rung-mix (e.g. ``reach_above=0.3,reach=0.3,grasp_lift=0.2,full=0.2``) the rows are
+rung tasks instead (``abc_rl.rungs``): each family's rows are split over the listed
+rungs by weight, ``full`` meaning the family's catalogue tasks. train and eval use the
+core families; heldout uses the held-out families' rungs and catalogue tasks plus the
+core rungs under the heldout band. Rows carry ``rung`` (``full`` for catalogue tasks).
+--screen also installs the rung and drops seeds without a valid target.
+
 Everything is a function of --generator-seed, so the same command writes the same
 files, and a new seed writes fresh items:
 
     uv run python scripts/make_dataset.py --out data/abc-v1 --generator-seed 0
     uv run python scripts/make_dataset.py --out /tmp/abc-fresh --generator-seed 7 --splits eval --screen
+    uv run python scripts/make_dataset.py --out data/abc-rungs --rung-mix reach_above=0.4,reach=0.3,touch=0.3
 """
 
 from __future__ import annotations
@@ -39,7 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from abc_rl.tasks import TaskSpec, tasks_in
+from abc_rl.tasks import RUNG_TASKS, TaskSpec, rung_tasks, tasks_in
 
 _SEED_RANGES = {"train": (0, 10_000), "eval": (10_000, 20_000), "heldout": (20_000, 30_000)}
 _GENERIC_DIRECTIVE = "(the exact object and goal are stated when the episode starts)"
@@ -79,7 +87,74 @@ def _allocate(tasks: tuple[TaskSpec, ...], total: int, balance: str) -> dict[str
     return out
 
 
+def _rung_pool(tiers: tuple[str, ...], mix: dict[str, float]) -> dict[str, float]:
+    """Rung (and catalogue) tasks of ``tiers`` with per-task weights: a family's weight
+    for a rung is split evenly over that family's tasks for it."""
+    unknown = sorted(set(mix) - {t.rung for t in RUNG_TASKS.values()} - {"full"})
+    if unknown:
+        raise ValueError(f"Unknown rungs in --rung-mix: {unknown}")
+    by_family_rung: dict[tuple[str, str], list[TaskSpec]] = {}
+    for t in rung_tasks(*tiers, rungs=tuple(mix)):
+        by_family_rung.setdefault((t.family, t.rung), []).append(t)
+    if "full" in mix:
+        for t in tasks_in(*tiers):
+            by_family_rung.setdefault((t.family, "full"), []).append(t)
+    weights: dict[str, float] = {}
+    for (_, rung), members in by_family_rung.items():
+        for t in members:
+            weights[t.name] = mix[rung] / len(members)
+    return weights
+
+
+def _allocate_weighted(
+    tasks: tuple[TaskSpec, ...], weights: dict[str, float], total: int
+) -> dict[str, int]:
+    """Rows per task: equal per family, then by weight inside it (largest remainder)."""
+    families: dict[str, list[TaskSpec]] = {}
+    for t in tasks:
+        families.setdefault(t.family, []).append(t)
+    per_family, extra = divmod(total, len(families))
+    out: dict[str, int] = {}
+    for i, members in enumerate(families.values()):
+        n = per_family + (1 if i < extra else 0)
+        wsum = sum(weights[t.name] for t in members)
+        exact = {t.name: n * weights[t.name] / wsum for t in members}
+        counts = {k: int(v) for k, v in exact.items()}
+        for k in sorted(exact, key=lambda k: counts[k] - exact[k])[: n - sum(counts.values())]:
+            counts[k] += 1
+        out.update(counts)
+    return out
+
+
+def _rung_plans(args: argparse.Namespace, rng: random.Random) -> list[_Plan]:
+    mix = _parse_mix(args.rung_mix)
+    catalogue = {**{t.name: t for t in tasks_in("core", "heldout")}, **RUNG_TASKS}
+    core = _rung_pool(("core",), mix)
+    held = _rung_pool(("heldout",), mix)
+    plans: list[_Plan] = []
+    splits = (
+        ("train", core, args.train_rows),
+        ("eval", core, args.eval_rows),
+        ("heldout", {**held, **core}, args.heldout_rows),
+    )
+    for split, weights, total in splits:
+        if split not in args.splits:
+            continue
+        tasks = tuple(catalogue[n] for n in weights)
+        counts = _allocate_weighted(tasks, weights, total)
+        for name, n in counts.items():
+            if split == "train":
+                mix_p = _parse_mix(args.train_mix)
+                perts = tuple(rng.choices(list(mix_p), weights=list(mix_p.values()), k=n))
+            else:
+                perts = ((args.eval_perturbation if split == "eval" else "heldout"),) * n
+            plans.append(_Plan(split, catalogue[name], n, perts))
+    return plans
+
+
 def _plans(args: argparse.Namespace, rng: random.Random) -> list[_Plan]:
+    if args.rung_mix:
+        return _rung_plans(args, rng)
     training = tasks_in("core", "stretch") if args.stretch else tasks_in("core")
     plans: list[_Plan] = []
     if "train" in args.splits:
@@ -118,6 +193,7 @@ def _available_gb() -> float:
 def _screen_task(task: str, seeds: list[int], need: int) -> list[dict[str, Any]]:
     """Child process: reset ``seeds`` in order until ``need`` usable scenes are found."""
     from abc_rl.backend import AbcBackend
+    from abc_rl.rung_scene import RungUnavailable, install_rung
     from abc_rl.tasks import get_task, resolve_randomization
 
     spec = get_task(task)
@@ -131,6 +207,11 @@ def _screen_task(task: str, seeds: list[int], need: int) -> list[dict[str, Any]]
             randomization=resolve_randomization(spec, None) or None,
         )
         try:
+            if spec.rung is not None:
+                try:
+                    install_rung(backend, spec, seed)
+                except RungUnavailable:
+                    continue
             scene = backend.scene_config()
             native = backend.evaluate()
             prompt = backend.instruction
@@ -161,6 +242,9 @@ def _screen(spec: TaskSpec, seeds: list[int], need: int) -> list[dict[str, Any]]
 
 
 def _prompt(spec: TaskSpec, abc_prompt: str | None) -> str:
+    if spec.rung is not None:
+        # The rung scorer writes the instruction at reset; screened rows carry it verbatim.
+        return abc_prompt or f"{spec.description} {_GENERIC_DIRECTIVE}"
     if abc_prompt:
         return spec.render_instruction(abc_prompt)
     return spec.instruction.replace("Task: {abc_prompt}", f"Task: {_GENERIC_DIRECTIVE}")
@@ -191,6 +275,7 @@ def build_rows(args: argparse.Namespace) -> dict[str, list[dict[str, Any]]]:
                     "max_physics_steps": spec.default_limits.max_physics_steps,
                     "tier": spec.tier,
                     "family": spec.family,
+                    **({"rung": spec.rung or "full"} if args.rung_mix else {}),
                     "split": plan.split,
                     **({"reset_reward": item["reset_reward"]} if "reset_reward" in item else {}),
                 }
@@ -264,6 +349,12 @@ def main() -> None:
     p.add_argument("--train-mix", default="none=0.2,mild=0.4,strong=0.4")
     p.add_argument("--eval-perturbation", default="mild")
     p.add_argument("--sdk-profile", default="minimal", choices=["minimal", "full"])
+    p.add_argument(
+        "--rung-mix",
+        default="",
+        help="Rows are rung tasks, split per family by these weights, e.g. "
+        "'reach_above=0.4,reach=0.3,touch=0.3' ('full' = the catalogue tasks).",
+    )
     p.add_argument(
         "--screen",
         action="store_true",
