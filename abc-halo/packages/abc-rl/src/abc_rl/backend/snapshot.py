@@ -5,13 +5,17 @@ qpos, qvel, act, warm start, ctrl, mocap, user data, plugin state, equality flag
 the backend's commanded joint and gripper targets with the hold integrator, and the
 native evaluator's arrays (latches such as ``ever_success``). It is bound to one
 scene: the ABC task, the seed and the physics hash of the model after any
-perturbation (``scene_key``); restoring onto another scene raises.
+perturbation and the randomizer's record (``scene_key``); restoring onto another
+scene raises. The settled reset qpos is compared with a tolerance, not bit for bit:
+resting contacts settle a few ulps differently on another CPU.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import json
 import zlib
 from dataclasses import dataclass, field
 from typing import Any
@@ -21,7 +25,9 @@ import numpy as np
 from abc_harness.contract import ARMS
 
 _STATE_SPEC = mujoco.mjtState.mjSTATE_INTEGRATION
-_SNAPSHOT_FORMAT = 1
+_SNAPSHOT_FORMAT = 2
+#: Largest settled-reset qpos difference (m, or quaternion units) still the same scene.
+_RESET_QPOS_TOL = 0.02
 
 
 class SnapshotMismatch(ValueError):
@@ -34,9 +40,11 @@ class SimSnapshot:
 
     abc_task: str
     seed: int
-    #: hash of the model's physics arrays and of the scene's settled reset qpos
+    #: hash of the model's physics arrays, the randomizer's record and the home pose
     scene_key: str
     physics: np.ndarray
+    #: the scene's settled qpos before any motion
+    reset_qpos: np.ndarray
     cmd_q: dict[str, np.ndarray]
     cmd_grip: dict[str, float]
     bias: dict[str, np.ndarray]
@@ -47,7 +55,7 @@ class SimSnapshot:
 
     def to_b64(self) -> str:
         """Compressed, JSON-safe encoding (``from_b64`` reads it back bit for bit)."""
-        arrays: dict[str, np.ndarray] = {"physics": self.physics}
+        arrays: dict[str, np.ndarray] = {"physics": self.physics, "reset_qpos": self.reset_qpos}
         for arm in ARMS:
             arrays[f"cmd_q.{arm}"] = self.cmd_q[arm]
             arrays[f"bias.{arm}"] = self.bias[arm]
@@ -76,6 +84,7 @@ class SimSnapshot:
             seed=int(seed),
             scene_key=scene_key,
             physics=arrays.pop("physics"),
+            reset_qpos=arrays.pop("reset_qpos"),
             cmd_q={a: arrays.pop(f"cmd_q.{a}") for a in ARMS},
             cmd_grip={a: float(grip[i]) for i, a in enumerate(ARMS)},
             bias={a: arrays.pop(f"bias.{a}") for a in ARMS},
@@ -86,9 +95,26 @@ class SimSnapshot:
         )
 
 
+def _rounded(x: Any) -> Any:
+    """``x`` with every float rounded to 9 decimals: libm differs in the last ulp across CPUs."""
+    if isinstance(x, dict):
+        return {str(k): _rounded(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_rounded(v) for v in x]
+    if isinstance(x, float):
+        return round(x, 9)
+    return x
+
+
 def scene_key(backend: Any) -> str:
-    """Identity of a backend's scene: model physics after perturbation and the settled reset."""
-    return f"{backend._model_hash()}:{backend._initial_state_hash}"
+    """Identity of a backend's scene: model physics after perturbation, the randomizer's
+    record (seeded draws, identical on every machine) and the home pose."""
+    record = {
+        "randomization": _rounded(backend.scene_config().get("randomization")),
+        "home": {a: np.round(backend._home[a], 9).tolist() for a in ARMS},
+    }
+    digest = hashlib.sha256(json.dumps(record, sort_keys=True, default=str).encode())
+    return f"{backend._model_hash()}:{digest.hexdigest()[:16]}"
 
 
 def _evaluator(backend: Any) -> Any:
@@ -117,6 +143,7 @@ def capture_state(backend: Any) -> SimSnapshot:
         seed=int(backend.seed),
         scene_key=scene_key(backend),
         physics=physics,
+        reset_qpos=np.array(backend._initial_qpos, dtype=float),
         cmd_q={a: np.array(backend._cmd_q[a], dtype=float) for a in ARMS},
         cmd_grip={a: float(backend._cmd_grip[a]) for a in ARMS},
         bias={a: np.array(backend._bias[a], dtype=float) for a in ARMS},
@@ -150,6 +177,12 @@ def restore_state(backend: Any, snap: SimSnapshot, *, episode_start: bool = Fals
     m, d = backend.sim.model, backend.sim.data
     if snap.physics.size != mujoco.mj_stateSize(m, _STATE_SPEC):
         raise SnapshotMismatch("Expected a snapshot of this model's state size")
+    gap = float(np.max(np.abs(snap.reset_qpos - backend._initial_qpos), initial=0.0))
+    if gap > _RESET_QPOS_TOL:
+        raise SnapshotMismatch(
+            f"Expected the scene's settled reset within {_RESET_QPOS_TOL} of the snapshot's, got "
+            f"{gap:.4f}: the scene differs from the one the snapshot was taken on"
+        )
     mujoco.mj_setState(m, d, snap.physics, _STATE_SPEC)
     mujoco.mj_forward(m, d)
     backend._cmd_q = {a: snap.cmd_q[a].copy() for a in ARMS}

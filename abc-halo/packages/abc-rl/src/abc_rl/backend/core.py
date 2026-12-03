@@ -156,6 +156,7 @@ class AbcBackend:
         self._t0_s = float(d.time)
         self._lost_objects = self._objects_off_table()
         self._moving_objects = self._objects_moving()
+        self._initial_qpos = np.array(d.qpos, dtype=np.float64)
         qpos_bytes = np.asarray(d.qpos, dtype=np.float64).tobytes()
         self._initial_state_hash = hashlib.sha256(qpos_bytes).hexdigest()[:16]
 
