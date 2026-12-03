@@ -382,13 +382,14 @@ RUNG_LADDERS: dict[str, tuple[str, ...]] = {
 }
 #: Rung task prefix per scene; every spell word shares one scene.
 _RUNG_PREFIX = {"spell_cat": "spell"}
-#: Short episodes: a few turns and 20-60 s of simulated time.
+#: Short episodes: a few turns and 40-60 s of simulated time. Locating objects without
+#: calibration takes probing motions (about 25 s in the minimal-profile reference).
 _RUNG_LIMITS = {
-    "reach_above": EpisodeLimits(max_turns=8, max_physics_steps=12_000),
-    "reach": EpisodeLimits(max_turns=8, max_physics_steps=12_000),
-    "reach_both": EpisodeLimits(max_turns=8, max_physics_steps=15_000),
-    "touch": EpisodeLimits(max_turns=8, max_physics_steps=15_000),
-    "grasp_lift": EpisodeLimits(max_turns=10, max_physics_steps=20_000),
+    "reach_above": EpisodeLimits(max_turns=8, max_physics_steps=20_000),
+    "reach": EpisodeLimits(max_turns=8, max_physics_steps=20_000),
+    "reach_both": EpisodeLimits(max_turns=8, max_physics_steps=24_000),
+    "touch": EpisodeLimits(max_turns=8, max_physics_steps=20_000),
+    "grasp_lift": EpisodeLimits(max_turns=10, max_physics_steps=24_000),
     "carry_to": EpisodeLimits(max_turns=12, max_physics_steps=30_000),
 }
 _RUNG_SUMMARY = {

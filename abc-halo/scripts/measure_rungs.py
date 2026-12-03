@@ -98,6 +98,14 @@ def blind(args: argparse.Namespace) -> None:
     env.close()
 
 
+def _resolvable(instruction: str) -> bool:
+    """Whether the reference can ground the designators (positions; a lone label)."""
+    from abc_rl.rung_policies import parse_instruction
+
+    parsed = parse_instruction(instruction)
+    return parsed is not None and all(t is not None for t in parsed[1].values())
+
+
 def reference(args: argparse.Namespace) -> None:
     from abc_rl.rung_policies import ReferencePolicy
 
@@ -143,6 +151,8 @@ def reference(args: argparse.Namespace) -> None:
             "rung": args.rung,
             "seed": seed,
             "instruction": env.instruction,
+            "designators": env.backend.rung.record()["designators"] if env.backend else None,
+            "resolvable": _resolvable(env.instruction),
             "objective": final.get("settled_reward"),
             "improvement": final.get("improvement"),
             "success": final.get("settled_success"),

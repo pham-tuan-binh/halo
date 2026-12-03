@@ -185,7 +185,10 @@ class ReferencePolicy:
             ]
             act = spec + _FULL_ACT
         else:
-            helpers = [_rung_cell("minimal"), _rung_cell("resolve")]
+            helpers = [
+                _rung_cell("minimal_camera"),
+                _rung_cell("minimal_scene") + _rung_cell("resolve"),
+            ]
             act = spec + _MINIMAL_ACT
         self._cells = [*helpers, act, "done()\n"]
 
@@ -209,9 +212,9 @@ for key, obj in picked.items():
         print("unreachable", arm, e)
 """
 
-_MINIMAL_ACT = """P, background = calibrate()
-objects = find_objects_rgb(P, background)
-print("objects", [(tuple(round(c, 3) for c in o["center"]), round(o["height_m"], 3)) for o in objects])
+_MINIMAL_ACT = """cam, background = calibrate()
+objects = find_objects_rgb(cam, background)
+print("objects", [(tuple(round(c, 3) for c in o["center"]), o["receptacle"]) for o in objects])
 picked = {k: resolve(objects, t) for k, t in TARGETS.items()}
 for key, obj in picked.items():
     if obj is None:
@@ -219,9 +222,10 @@ for key, obj in picked.items():
         continue
     arm = arm_for(obj["center"]) if key == "any" else key
     goal = goal_point(RUNG, obj)
+    print(f"target {key} arm={arm} center={tuple(round(c, 3) for c in obj['center'])}")
     try:
-        goal = corrected_goal(P, arm, goal)
-        robot.move(**{arm: Pose(tuple(goal), top_down(0.0))}, duration=1.5)
+        goal = corrected_goal(cam, arm, goal)
+        move_to(arm, goal)
         print(f"reached arm={arm} goal={tuple(round(v, 3) for v in goal)}")
     except UnreachableError as e:
         print("unreachable", arm, e)
