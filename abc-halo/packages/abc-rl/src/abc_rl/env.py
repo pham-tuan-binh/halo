@@ -386,6 +386,7 @@ class AbcCodeEnv:
         self.limits = EpisodeLimits()
         self.video_frames: list[VideoFrame] = []
         self._perturbation: AppliedPerturbation | None = None
+        self.reset_state: Any = None
 
     # ------------------------------------------------------------------ utils
     @property
@@ -528,6 +529,7 @@ class AbcCodeEnv:
                 options=self.options,
             )
             self._perturbation = self._perturb(spec)
+            self.reset_state = self._restore_reset(spec)
             self._hooks = _Hooks(self._backend, spec)
             self._has_callback = self._hooks.set_callback(self._on_control_step)
             sf = self.config.session_factory or default_session_factory
@@ -559,9 +561,14 @@ class AbcCodeEnv:
             **self._hooks.scene_config(),
             "perturbation": None if self._perturbation is None else self._perturbation.record,
             "depth_source": self._depth_record(),
+            "reset": None if self.reset_state is None else self.reset_state.record(),
         }
         self.versions = dependency_versions()
         self.instruction = spec.render_instruction(self._hooks.instruction())
+        if self.reset_state is not None:
+            from .resets.episode import situated_instruction  # lazy: imports mujoco
+
+            self.instruction = situated_instruction(self.instruction, self.reset_state)
         self._reset_reward = float(native.get("reward") or 0.0)
         obs = Observation(
             instruction=self.instruction,
@@ -593,6 +600,15 @@ class AbcCodeEnv:
         }
         self._last_native = native
         return obs, info
+
+    def _restore_reset(self, spec: TaskSpec) -> Any:
+        """Restore ``options["reset"]`` (an ``abc_rl.resets`` state) as the episode start."""
+        value = self.options.get("reset")
+        if not value:
+            return None
+        from .resets.episode import apply_reset  # lazy: imports mujoco
+
+        return apply_reset(self._backend, value, task=spec.name, seed=self.seed)
 
     def _depth_provider(self, spec: TaskSpec) -> Any:
         """The episode's depth provider when the profile's depth comes from one, else None."""

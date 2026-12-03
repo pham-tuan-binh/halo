@@ -5,7 +5,8 @@ block; the block runs as one cell and its feedback comes back as the next user
 turn. No tool schema reaches the server, so it is served without a tool parser.
 
 Episode = one ``AbcCodeEnv`` episode built from the row context (``task``,
-``seed``, ``perturbation``, ``sdk_profile``, ``depth_source``, ``max_physics_steps``). The grade is
+``seed``, ``perturbation``, ``sdk_profile``, ``depth_source``, ``max_physics_steps``, and an
+optional ``reset`` start state from ``abc_rl.resets``). The grade is
 the native evaluator's settled final value measured as improvement over the
 reset state, ``clip((final - reset) / (1 - reset), 0, 1)``. A simulator or
 sandbox crash, or a scene that lost an object at reset, marks the episode
@@ -58,6 +59,7 @@ CONTEXT_FIELDS = (
     "sdk_profile",
     "depth_source",
     "max_physics_steps",
+    "reset",
 )
 CELL_STATUSES = ("ok", "error", "unreachable", "timeout", "budget_exhausted", "rejected")
 # trajectory.info keys: the handle of the actor-side episode state, and the graded outcome.
@@ -210,6 +212,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
                 "task": episode.task.name,
                 "family": episode.task.family or episode.task.name,
                 "rung": episode.task.rung or "full",
+                **_reset_slices(scene.get("reset")),
             },
             "abc": {
                 "task": episode.task.name,
@@ -222,6 +225,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
                 "reset_reward": info["reset_reward"],
                 "initial_state_hash": scene.get("initial_state_hash"),
                 "prompt_version": prompts.prompt_version(episode.env.config.sdk_profile),
+                "reset": scene.get("reset"),
             },
         }
         if episode.task.screen_lost_objects and scene.get("object_lost_at_reset"):
@@ -263,7 +267,8 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         )
         env = AbcCodeEnv(config)
         try:
-            obs, info = env.reset(spec.name, int(ctx["seed"]), limits)
+            options = {"reset": ctx["reset"]} if ctx.get("reset") else None
+            obs, info = env.reset(spec.name, int(ctx["seed"]), limits, options)
         except BaseException:
             env.close()
             raise
@@ -492,6 +497,13 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         return prompts.budget_text(
             self.max_turns - turns_used, obs.physics_steps_remaining, episode.physics_dt_s
         )
+
+
+def _reset_slices(reset: dict[str, Any] | None) -> dict[str, str]:
+    """Metric slices of a row restored from an ``abc_rl.resets`` state: type and type:bin."""
+    if not reset:
+        return {}
+    return {"reset_type": reset["type"], "reset_bin": f"{reset['type']}:{reset['difficulty']}"}
 
 
 def _image_parts(content: Any) -> list[dict[str, Any]]:
