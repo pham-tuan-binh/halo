@@ -32,10 +32,28 @@ distribution of the teacher's offset numbers, not the reading: its stated offset
 have the teacher's median (-2, +24) grid units exactly. Passes come almost
 entirely from the first, map-based move.
 
+Supervising the readings with their true values (the `teacher-v3` ablation)
+roughly triples the unaided pass rate: arm (b) reaches **0.360** on reach_above and
+**0.273** on reach, both in the band; it improves the absolute readings (gripper
+error 31 to 9 grid units) but still not the check-turn offsets.
+
 It is not a memorised script in the earlier sense (`runs/posttrain`): no cell
 other than the fixed stop line equals a training cell with its numbers, and the
 cells are as close to the training cells as the teacher's own held-out episodes
 are to them once numbers are normalised.
+
+## For GRPO
+
+Start from arm (b) (`teacher-v3` true-reading episodes, checkpoint 726, merged
+into the base; adapter on the project host under
+`abc-halo/runs/warmstart/warmstart-v3-true/train/checkpoint-726/`). Unaided it
+puts both reach rungs in the band (0.360 and 0.273, groups with variance 0.84).
+Curriculum rows: reach_above and reach, aided and unaided, plus the resets
+study's near_goal rows (0-2 and 2-8 cm are in the band for every model tested).
+touch, grasp_lift, near_object, stable_grasp and the full tasks give no or almost
+no passes with any adapter here and wait for a warm start that covers them.
+What GRPO has to add is the reading in the correction loop: no adapter's
+check-turn offsets carry information about the true offset.
 
 ## What was run
 
@@ -172,7 +190,8 @@ comparison of reading sources.
 | base | 0.030 | 0.022 | 0.026 | 27.0 | 165 / - | - |
 | (a) noised (teacher-v2) | 0.193 [0.145, 0.242] | 0.043 [0.022, 0.065] | 0.117 | 16.4 | 30 / 31 | -0.001 / 0.24 |
 | (b) true | 0.360 [0.282, 0.443] | 0.273 [0.210, 0.338] | 0.316 | 9.9 | 21 / 9 | 0.041 / 0.39 |
-| (c) true + perception | running | | | | | |
+| (c) true + perception, step 726 | 0.210 [0.155, 0.265] | 0.105 [0.070, 0.140] | 0.158 | 16.3 | 26 / 11 | 0.156 / 0.26 |
+| (c) true + perception, step 1452 | 0.310 [0.247, 0.372] | 0.207 [0.152, 0.268] | 0.259 | 12.4 | 21 / 7 | 0.143 / 0.30 |
 | (d) true + noised | 0.287 [0.223, 0.350] | 0.245 [0.188, 0.310] | 0.266 | 10.8 | 23 / 12 | 0.045 / 0.37 |
 | teacher-v2 / teacher-v3 own episodes | | | | | | 0.54 / 0.67, 0.65 / 0.74 |
 
@@ -188,7 +207,14 @@ estimate has a median of 1.6 cm whether the target is 2 cm or 38 cm away. True
 labels teach absolute perception; they do not, at this scale, teach the offset
 reading. Within teacher-v3's cells, adding its noised episodes (21 % of the rows,
 arm (d)) costs 0.050 [0.006, 0.092] pooled against true only, with a less accurate
-gripper reading (12 against 9 units).
+gripper reading (12 against 9 units). Perception rows (arm (c), about 680 of the
+3,616 sampled rows ask for an offset) give the most accurate gripper reading (7
+units at step 1452) but fewer passes than (b) at either step count (-0.057
+[-0.109, -0.008] at matched episode exposure), and no offset reading.
+
+The data recipe this supports for the reach rungs: true readings only, episode
+rows, no noised rows, no perception rows. The offset reading in the correction
+loop needs another mechanism than labels.
 
 ## Memorisation versus skill
 
