@@ -832,6 +832,37 @@ The first run, on `minimal` (`max_turns` 8, 1,500 episodes, two probe cells):
 reach_above 260/439, reach 221/471, touch 69/189, grasp_lift 15/182; 592 kept,
 3,358 rows; causal 40/40 episodes, 218/218 turns.
 
+**`teacher-v3`: true readings and perception rows.** After SFT on `teacher-v2` the
+model's check-turn offset readings carried no image information (warmstart:
+estimated vs true error, rank correlation -0.001). One hypothesis is that the loss
+on noised numbers rewards plausible numbers, not correct ones. `teacher-v3` makes the
+reading tokens a perception label so that hypothesis can be tested:
+
+- `reading_source: true` episodes state the exact privileged value of every by-eye
+  number (target, gripper, offset, height, long-axis angle; convention in
+  `teacher/truth.py`), computed at data-generation time only. The cell still
+  computes motion from what it states, so the map and moves are more accurate and
+  episodes shorter. Remaining error comes from the linear map over a perspective
+  camera, crude probes (`probe_scale` 0.4-1.0), first moves that stop short on
+  purpose (`first_gain` 0.6-1.0), the aided marker's offset from the grasp point,
+  and unreachable poses. Correction turns still happen and are driven by a re-read
+  that is now correct.
+- A tagged `reading_source: noised` share (`--noised-share`, default 0.25) keeps
+  the v2 noise, so training can mix noised-only (= v2), true-only or both.
+- Perception rows (`perception.jsonl`, `row_kind: perception`): single-turn
+  questions appended to a real observation of a teacher episode or of a restored
+  reset state (`states`), answered with the truth: target position, both grasp
+  points, target-minus-gripper offset, half of the table, long-axis angle, held
+  or not, how a gripper moved between two images, and absent-object negatives.
+  `blind_baseline` in the manifest gives what a prior-only answer scores.
+- Cells use only one-arm `move`, one-arm `gripper`, `look`/`show`, `state`, `done`.
+
+```bash
+# CPU VM (n4-standard-48 via repro's cpu.sky.yaml), from the checkout root
+sky launch -c abc-teacher abc-halo/infra/sky/cpu.sky.yaml --infra gcp --cpus 48+ --memory 180+ -i 30 --down -y --env TARGET=setup
+sky exec abc-teacher --name teacher-v3 --env N=1600 --env W=44 'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v3.sh'
+```
+
 **SFT** (`configs/sft-teacher-qwen3.5-9b.yaml`, stock Halo SFT-VLM path, LoRA
 r 32 on the language model's q/k/v/o/gate/up/down, matching
 `docs/halo_gpu/abc-9b-image.yaml`; nothing from the abc-halo GRPO patch):
