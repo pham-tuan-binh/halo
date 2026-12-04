@@ -9,7 +9,12 @@
 set -euo pipefail
 ROOT="$(pwd)"
 S="$(bash abc-halo/infra/sky/scratch.sh)"
-IMAGE="${HALO_IMAGE:-halo:hopper-1.3.0}"
+# whitehalo setup tags the image of this host's GPU architecture (hopper on H100/H200, blackwell otherwise).
+IMAGE="${HALO_IMAGE:-}"
+for CANDIDATE in halo:hopper-1.3.0 halo:blackwell-1.3.0; do
+    [ -z "$IMAGE" ] && sudo docker image inspect "$CANDIDATE" >/dev/null 2>&1 && IMAGE="$CANDIDATE"
+done
+[ -n "$IMAGE" ] || { echo "no Halo 1.3.0 training image: run whitehalo setup --with-vllm"; exit 2; }
 mkdir -p "$S/hf" "$S/tmp"
 sudo docker rm -f abc-halo >/dev/null 2>&1 || true
 sudo docker run -d --name abc-halo --label ai.whitecircle.whitehalo=1 --gpus all --ipc=host --shm-size=128g \

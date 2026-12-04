@@ -57,7 +57,8 @@ RUNTIME_WHEELS = (
     "etils==1.15.0",
 )
 GL_DEBS = Path(__file__).resolve().parent / "gl_debs.json"
-HALO_IMAGE = "halo:hopper-1.3.0"
+#: Halo training images whitehalo 1.3.0 tags, by preference (it pulls the host GPU's architecture).
+HALO_IMAGES = ("halo:hopper-1.3.0", "halo:blackwell-1.3.0")
 EVAL_SET_SEED = 0
 CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
 DEFAULT_CONTRACT = "configs/grpo-abc-9b-rungs-v2.yaml"
@@ -396,6 +397,14 @@ def _docker() -> list[str]:
     return os.environ.get("ABC_DOCKER", "docker").split()
 
 
+def _halo_image() -> str:
+    for image in HALO_IMAGES:
+        probe = subprocess.run([*_docker(), "image", "inspect", image], capture_output=True)
+        if probe.returncode == 0:
+            return image
+    raise SystemExit(f"none of {HALO_IMAGES} is present: run `whitehalo setup --with-vllm`")
+
+
 def _compose(env: dict[str, str], *args: str) -> None:
     subprocess.run(
         [*_docker(), "compose", "-f", str(REPO_ROOT / "docker-compose.vllm.yml"), *args],
@@ -468,7 +477,7 @@ def run_host(args: argparse.Namespace, rest: list[str]) -> int:
             f"{scratch}:{scratch}",
             "-w",
             "/workspace",
-            args.image,
+            args.image or _halo_image(),
             "python",
             "abc-halo/run.py",
             "judged-eval",
@@ -511,7 +520,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--inside", action="store_true", help="Run the episodes here (inside the Halo image)."
     )
-    p.add_argument("--image", default=HALO_IMAGE)
+    p.add_argument("--image", default=None, help=f"Default: the first present of {HALO_IMAGES}.")
     p.add_argument(
         "--chat-template",
         default="qwen3/qwen3.5-native.jinja",
