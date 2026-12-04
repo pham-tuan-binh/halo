@@ -1,0 +1,373 @@
+{
+ "tasks": {
+  "bottle_placement": {
+   "recordings": 500,
+   "rebuilt": 499,
+   "source_success": 491,
+   "scripts": 1409,
+   "stage_a": [
+    148,
+    491
+   ],
+   "stage_b": [
+    568,
+    4152
+   ],
+   "stage_b_by_interface": {
+    "minimal_v2": [
+     178,
+     1676
+    ],
+    "minimal_v2_unaided": [
+     390,
+     2476
+    ]
+   },
+   "stage_b_failures": {
+    "agent_done": 945,
+    "honest_stop_after_place": 617,
+    "honest_stop_after_check": 1232,
+    "honest_stop_after_carry": 753,
+    "honest_stop_after_second": 8,
+    "infrastructure_failure": 29
+   },
+   "perturb": [
+    107,
+    1349
+   ],
+   "perturb_by_kind": {
+    "nudge": [
+     32,
+     468
+    ],
+    "displaced": [
+     34,
+     438
+    ],
+    "misread": [
+     41,
+     443
+    ]
+   },
+   "kept": 708,
+   "leak_flagged": 0,
+   "causal": [
+    17,
+    20
+   ],
+   "rows": 3907
+  },
+  "bottle_throw": {
+   "recordings": 500,
+   "rebuilt": 488,
+   "source_success": 487,
+   "scripts": 1710,
+   "stage_a": [
+    18,
+    248
+   ],
+   "stage_b": [
+    200,
+    1622
+   ],
+   "stage_b_by_interface": {
+    "minimal_v2": [
+     66,
+     639
+    ],
+    "minimal_v2_unaided": [
+     134,
+     983
+    ]
+   },
+   "stage_b_failures": {
+    "honest_stop_after_carry": 445,
+    "honest_stop_after_check": 485,
+    "agent_done": 291,
+    "honest_stop_after_second": 14,
+    "honest_stop_after_place": 175,
+    "infrastructure_failure": 12
+   },
+   "perturb": [
+    60,
+    759
+   ],
+   "perturb_by_kind": {
+    "nudge": [
+     23,
+     232
+    ],
+    "displaced": [
+     16,
+     259
+    ],
+    "misread": [
+     21,
+     268
+    ]
+   },
+   "kept": 281,
+   "leak_flagged": 0,
+   "causal": [
+    19,
+    20
+   ],
+   "rows": 1538
+  },
+  "grab_from_clutter": {
+   "recordings": 2318,
+   "rebuilt": 1384,
+   "source_success": 1357,
+   "scripts": 624,
+   "stage_a": [
+    426,
+    1314
+   ],
+   "stage_b": [
+    428,
+    3510
+   ],
+   "stage_b_by_interface": {
+    "minimal_v2": [
+     194,
+     1427
+    ],
+    "minimal_v2_unaided": [
+     234,
+     2083
+    ]
+   },
+   "stage_b_failures": {
+    "honest_stop_after_place": 365,
+    "honest_stop_after_carry": 1231,
+    "honest_stop_after_check": 1362,
+    "honest_stop_after_second": 74,
+    "infrastructure_failure": 50
+   },
+   "perturb": [
+    92,
+    1674
+   ],
+   "perturb_by_kind": {
+    "nudge": [
+     22,
+     524
+    ],
+    "displaced": [
+     33,
+     597
+    ],
+    "misread": [
+     37,
+     553
+    ]
+   },
+   "kept": 472,
+   "leak_flagged": 0,
+   "causal": [
+    19,
+    20
+   ],
+   "rows": 2370
+  },
+  "handover": {
+   "recordings": 1061,
+   "rebuilt": 1060,
+   "source_success": 996,
+   "scripts": 948,
+   "stage_a": [
+    549,
+    985
+   ],
+   "stage_b": [
+    1086,
+    5454
+   ],
+   "stage_b_by_interface": {
+    "minimal_v2": [
+     529,
+     2190
+    ],
+    "minimal_v2_unaided": [
+     557,
+     3264
+    ]
+   },
+   "stage_b_failures": {
+    "honest_stop_after_carry": 2435,
+    "honest_stop_after_check": 1459,
+    "honest_stop_after_second": 421,
+    "pushed_or_thrown": 47,
+    "never_grasped": 5,
+    "dropped_during_transfer": 1
+   },
+   "perturb": [
+    258,
+    2695
+   ],
+   "perturb_by_kind": {
+    "nudge": [
+     68,
+     940
+    ],
+    "displaced": [
+     78,
+     896
+    ],
+    "misread": [
+     112,
+     859
+    ]
+   },
+   "kept": 1250,
+   "leak_flagged": 0,
+   "causal": [
+    19,
+    20
+   ],
+   "rows": 6812
+  },
+  "put_relative": {
+   "recordings": 3062,
+   "rebuilt": 487,
+   "source_success": 460,
+   "scripts": 374,
+   "stage_a": [
+    316,
+    443
+   ],
+   "stage_b": [
+    916,
+    2010
+   ],
+   "stage_b_by_interface": {
+    "minimal_v2": [
+     398,
+     825
+    ],
+    "minimal_v2_unaided": [
+     518,
+     1185
+    ]
+   },
+   "stage_b_failures": {
+    "honest_stop_after_carry": 369,
+    "honest_stop_after_check": 367,
+    "honest_stop_after_place": 344,
+    "honest_stop_after_second": 14
+   },
+   "perturb": [
+    253,
+    1001
+   ],
+   "perturb_by_kind": {
+    "nudge": [
+     77,
+     311
+    ],
+    "displaced": [
+     61,
+     333
+    ],
+    "misread": [
+     115,
+     357
+    ]
+   },
+   "kept": 820,
+   "leak_flagged": 0,
+   "causal": [
+    17,
+    20
+   ],
+   "rows": 4428
+  }
+ },
+ "rows": {
+  "train": {
+   "episodes": 3372,
+   "rows": 18209,
+   "images": 24953,
+   "tokens_est": {
+    "mean_row": 5708,
+    "max_row": 9644,
+    "total": 103954723
+   }
+  },
+  "val": {
+   "episodes": 159,
+   "rows": 846,
+   "images": 1164,
+   "tokens_est": {
+    "mean_row": 5720,
+    "max_row": 9483,
+    "total": 4839852
+   }
+  }
+ },
+ "diversity": {
+  "episodes": 3531,
+  "by_phase": {
+   "after": {
+    "cells": 55,
+    "skeletons": 1,
+    "skeletons_ignoring_names": 1,
+    "most_common_share": 1.0
+   },
+   "approach": {
+    "cells": 3531,
+    "skeletons": 3505,
+    "skeletons_ignoring_names": 32,
+    "most_common_share": 0.001
+   },
+   "carry": {
+    "cells": 3470,
+    "skeletons": 3378,
+    "skeletons_ignoring_names": 1120,
+    "most_common_share": 0.012
+   },
+   "check": {
+    "cells": 5233,
+    "skeletons": 1614,
+    "skeletons_ignoring_names": 17,
+    "most_common_share": 0.004
+   },
+   "place": {
+    "cells": 1858,
+    "skeletons": 545,
+    "skeletons_ignoring_names": 9,
+    "most_common_share": 0.09
+   },
+   "probe": {
+    "cells": 3531,
+    "skeletons": 3486,
+    "skeletons_ignoring_names": 185,
+    "most_common_share": 0.001
+   },
+   "second": {
+    "cells": 1286,
+    "skeletons": 1052,
+    "skeletons_ignoring_names": 405,
+    "most_common_share": 0.059
+   },
+   "stop": {
+    "cells": 91,
+    "skeletons": 1,
+    "skeletons_ignoring_names": 1,
+    "most_common_share": 1.0
+   }
+  },
+  "episode_5gram_jaccard_mean": 0.461,
+  "episode_5gram_jaccard_p90": 0.574,
+  "distinct_plan_openings": 4911,
+  "overlap": {
+   "same_source_5gram_jaccard": 0.565,
+   "different_source_5gram_jaccard": 0.46,
+   "sources_with_several_demos": 1056
+  }
+ },
+ "by_row_kind": {
+  "honest_failure": 353,
+  "success": 3178
+ }
+}

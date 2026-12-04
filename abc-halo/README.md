@@ -14,7 +14,7 @@ Upstream ABC stays outside the repository and is fetched by a script.
 Contents: Reproduce · Pipeline · The judged eval and installs nothing ·
 Layout · Quickstart on CPU · Halo mapping · SDK profiles · Estimated depth ·
 Perturbations · Task catalogue · Rungs · Diverse resets · Dataset · Training ·
-Warm start · Evaluation · What is validated · Runtime on the Halo image ·
+Warm start · Demonstrations from ABC trajectories · Evaluation · What is validated · Runtime on the Halo image ·
 Limitations
 
 ## Reproduce
@@ -856,6 +856,130 @@ teacher knows it); reading positions better than the assumed noise; anything abo
 grasps beyond top-down closing on the object's narrow side; recovering from a
 gripper hidden by the arm (occlusion is not modelled). Keeping only successes
 selects episodes whose reading errors were small.
+
+## Demonstrations from ABC trajectories
+
+ABC publishes expert simulation episodes for the training families. `abc_rl/traj2code/`
+turns them into code-as-policy demonstrations: the expert's motion is cut into
+named phases, each phase becomes cell code a student could have written from its
+observations, and every demonstration is kept only if it succeeds when executed
+through `AbcCodeEnv`. Off-path starts with pseudo-expert labels follow SimScale
+("Learning to Drive via Real-World Simulation at Scale", arXiv 2511.23369).
+
+| Path | What it holds |
+| --- | --- |
+| `traj2code/source.py` | sim_224 manifest, SHA-256-checked fetch, episode reader; training families only (held-out families and words raise) |
+| `traj2code/expert.py` | scene rebuild from the recorded randomizer seed (record compared field by field), tool poses by our FK, source checks on posed frames |
+| `traj2code/starts.py` | the recorded objects posed into the rebuilt scene, our arms at home, settled and snapshotted as a reset record |
+| `traj2code/chunk.py`, `script.py` | grips, named phases, RDP key poses, synchronous two-arm segments; per-object scripts |
+| `traj2code/oracle.py` | stage A: the exact expert segments as cells |
+| `traj2code/demo.py` | stage B: the demonstrator (probe, map, readings, check, carry, release) |
+| `traj2code/offpath.py` | off-path starts (object nudged, arm displaced, first reading misread) and their retargeted scripts |
+| `traj2code/checks.py`, `stages.py` | the teacher's checks from a recorded start; per-episode stage work |
+| `scripts/make_traj_dataset.py` | the stages: fetch, chunk, verify, perturb, check, rows |
+| `baseline-sample/traj2code/` | VM task (`traj.sky.yaml`), stage runner, study notes and summaries |
+
+**Scene rebuild.** `AbcBackend(<catalogue task>, seed=randomization.json["seed"])`
+reproduces the recorded randomizer record; posing `scene_qpos[t]` then gives the
+recorded frame (our top render against the dataset video: grey MAE 3.1-3.3 on the
+same frame, 13-19 on other frames). Objects spawn above the table and roll, so a
+demonstration starts from a reset record: the rebuilt scene with every free body
+where the recording has it, our arms at home.
+
+**Chunking.** Grips come from the commanded gripper (the teleoperator's trigger
+pre-shapes the fingers, so closed means a command <= 0.12; a grip starts where
+the measured opening stops falling); the held object is the one that moves with
+the tool. Phases: approach, descend, close, lift, carry, reach/meet/exchange/hold
+(hand-overs), release (place, handoff, throw), retreat; key poses by RDP on
+position plus 0.05 m per radian of rotation. Both arms are cut together at every
+gripper event and move in one `move_waypoints` per segment.
+
+**Demonstrations.** Per object, as turns: a probe (the teacher's one-cell probe,
+ending a few centimetres short of the object), the approach (fit the 2x3 image map;
+the grasp point from the side-by-side offset of grasp spot and gripper fused 3:1
+with the absolute readings; the grasp height judged by eye; the grasp yaw from a
+by-eye reading of the object's long-axis angle in the image, the expert's grasp
+direction kept relative to that axis), checks (correct, or descend 1.5-2.5 cm
+below the judged height and close; a miss re-opens and tries 1 cm deeper), the
+carry (the holding gripper moves by the expert's displacements from where it
+closed, so the object follows the logged path; a receiving arm meets it at the
+logged pose and the giver opens only if the receiver's finger gap shows a hold),
+and the release relative to the goal read off the image (bin, box, next to the
+reference object) or at the logged far-side spot. Readings are the true projection
+plus the teacher's `ReadingNoise`, scaled 0.5, 0.75 or 1.0 per episode (recorded
+per row); about 60 % of episodes are `minimal_v2_unaided`.
+
+**Off-path starts** (after SimScale, which perturbs the logged ego trajectory,
+re-renders and labels the new states with a recovery-based or a planner-based
+pseudo-expert): the object nudged 2-6 cm and turned up to 25 degrees with the
+whole logged script moved rigidly with it, the grasping arm displaced 8-20 cm
+from the object and 22-30 cm up, or the first reading of the grasp spot misread
+(4-6x its usual error), each under the `none`/`mild`/`strong` camera, lighting and
+physics presets. The demonstrator labels them by returning to the (retargeted)
+log; thrown bottles get a planner-style label (carried over the bin read off the
+image and dropped), since the SDK's 0.25 m/s tool speed cannot throw. Every label
+is executed and kept only on success.
+
+**Filter and rows.** A demonstration is kept when the native evaluator succeeds
+(a handover also needs the contact diagnostics' `completed`; a bottle sub-episode
+needs its own bottle in the bin), at most three per recording and object, plus up
+to 10 % honest failures (`done("Not completed: ...")`). The teacher's leak scan
+(no cell constant within 1 mm of a privileged value) runs on every kept episode
+and its causal replay (readings swapped, the motion must change) on a sample.
+Rows are built like the teacher's, by replaying each episode through
+`AbcCodeEnvironment` with `baseline-sample/signal/configs/signal-v2-frozen.yaml`,
+so they mix with the teacher's rows; extra fields: `sdk_profile`, `family`,
+`phase`, `phases`, `source_episode`, `stage`, `offpath`, `perturbation`,
+`row_kind`, `noise_scale`. The validation split holds out 5 % of source
+recordings. Rows never reuse a scene of the eval or held-out suites: release
+seeds lie above the catalogue's 0-29,999 bands, which `tests/test_traj_dataset.py`
+checks against `make_dataset.py`'s bands and against any built rows.
+
+```bash
+# one CPU VM, from the checkout root (measured on a 48 vCPU / 192 GB n4-standard-48)
+sky launch -c abc-traj abc-halo/baseline-sample/traj2code/traj.sky.yaml --infra gcp -i 30 --down -y \
+    --env OUT=traj-v1 --env STAGES="fetch chunk verify perturb check rows report" \
+    --env ARGS="--limit bottles_place=500,bottles_throw=250" \
+    --env VERIFY_ARGS="--attempts handover=6,clutter=6,relative=6,bottles_place=3,bottles_throw=2" \
+    --env PERTURB_ARGS="--per-script handover=3,clutter=3,relative=3,bottles_place=1,bottles_throw=1"
+rsync -a abc-traj:abc-runs/traj-v1/rows/ abc-halo/runs/traj2code/traj-v1/rows/   # SkyPilot's ssh alias
+# or stage by stage on any host with `run.py setup --assets --halo-cpu` done:
+python abc-halo/scripts/make_traj_dataset.py fetch   --out <out>
+python abc-halo/scripts/make_traj_dataset.py chunk   --out <out> --workers 44 --limit bottles_place=500,bottles_throw=250
+python abc-halo/scripts/make_traj_dataset.py verify  --out <out> --workers 44 --attempts handover=6,...
+python abc-halo/scripts/make_traj_dataset.py perturb --out <out> --workers 44 --per-script handover=3,...
+python abc-halo/scripts/make_traj_dataset.py check   --out <out>
+abc-halo/.venv-halo/bin/python abc-halo/scripts/make_traj_dataset.py rows --out <out> \
+    --grpo-config abc-halo/baseline-sample/signal/configs/signal-v2-frozen.yaml
+python abc-halo/scripts/make_traj_dataset.py report  --out <out>
+```
+
+Stages resume: a rerun skips every finished episode. `<out>/<stage>/stage.jsonl`
+records each invocation (arguments, seeds, repository and ABC commits, host, wall
+time, summary); the dataset card and manifest are written next to the rows.
+
+Measured (run `traj-v1`, GCP n4-standard-48, 6 h 13 min, $13.55, no GPU;
+details, failure causes and a full example in `baseline-sample/traj2code/README.md`):
+
+| task | recordings rebuilt / chunked | successful at the source | stage A (exact segments) | stage B (demonstrations) | off-path | kept episodes | rows |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| handover | 1,060 / 1,061 | 996 (990 completed) | 549 / 985 | 1,086 / 5,454 | 258 / 2,695 | 1,250 | 6,812 |
+| grab_from_clutter | 1,384 / 2,318 | 1,357 | 426 / 1,314 | 428 / 3,510 | 92 / 1,674 | 472 | 2,370 |
+| put_relative | 487 / 3,062 | 460 | 316 / 443 | 916 / 2,010 | 253 / 1,001 | 820 | 4,428 |
+| bottle_placement | 499 / 500 | 491 | 148 / 491 | 568 / 4,152 | 107 / 1,349 | 708 | 3,907 |
+| bottle_throw | 488 / 500 | 487 | 18 / 248 | 200 / 1,622 | 60 / 759 | 281 | 1,538 |
+
+Recordings that do not rebuild were cut with a newer randomizer (same seed, other
+objects or directive); bottle tasks use the first 500 recordings (throw: 250 for
+stage A/B). Stage A at 0.75 cm instead of 1.5 cm keys: 27/37 against 19/37
+completed handovers (local), so the abstraction, not physics, loses the rest.
+Kept: 3,531 episodes from 1,600 recordings (train 3,372 episodes / 18,209 rows /
+24,953 images, val 159 / 846 / 1,164; ~5.7k tokens per row, max 9.6k), 58.7 %
+unaided, 795 off-path, 353 honest failures; leak scan 0 flagged; causal replay
+91/100 episodes (464/483 turns); mean 5-gram Jaccard between episodes 0.461 (same
+recording 0.565, different 0.460). The rows stay out of git
+(`abc-halo/runs/traj2code/traj-v1/`) and go to the Hub with the card the `rows`
+stage writes.
 
 ## Evaluation
 

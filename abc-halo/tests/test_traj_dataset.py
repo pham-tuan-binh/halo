@@ -39,7 +39,9 @@ def test_pipeline_tasks_are_training_families_only():
 
 def _rows_files() -> list[Path]:
     root = Path(__file__).resolve().parents[1] / "runs" / "traj2code"
-    return sorted(root.glob("*/rows/*.jsonl")) if root.exists() else []
+    if not root.exists():
+        return []
+    return sorted(p for split in ("train", "val") for p in root.glob(f"*/rows/{split}.jsonl"))
 
 
 @pytest.mark.parametrize("path", _rows_files() or [None])

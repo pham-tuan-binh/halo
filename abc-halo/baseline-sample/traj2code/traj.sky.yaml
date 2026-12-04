@@ -2,7 +2,7 @@
 #
 #   sky launch -c abc-traj abc-halo/baseline-sample/traj2code/traj.sky.yaml --infra gcp -i 30 --down -y \
 #       --env STAGES="fetch chunk verify perturb rows" --env OUT=traj-v1
-#   sky rsync-down abc-traj '~/abc-runs/traj-v1/' ./abc-halo/runs/traj2code/traj-v1/
+#   rsync -a abc-traj:abc-runs/traj-v1/rows/ abc-halo/runs/traj2code/traj-v1/rows/   # SkyPilot's ssh alias
 #
 # Setup is repro's CPU host setup (GL libraries, uv, workspace, CPU Halo venv, ABC fork + assets).
 # Every stage is one command of make_traj_dataset.py; STAGES and the per-stage flags are --env values.

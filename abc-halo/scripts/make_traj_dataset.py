@@ -741,6 +741,22 @@ def _card(m: dict) -> str:
         "- Fields: `messages`, `task`, `seed`, `turn`, `sdk_profile`, `family`, `phase`, `phases`, `source_episode`, "
         "`stage` (verify | perturb), `offpath`, `perturbation`, `row_kind` (success | honest_failure), `noise_scale`.",
         "",
+        "## Intended use",
+        "",
+        "Supervised warm start (SFT) before GRPO in the `abc_code` environment, mixed with the privileged "
+        "teacher's rows (same row format). Not an evaluation set: the eval and held-out suites use other seeds "
+        "(catalogue seeds 10,000-29,999; these recordings' seeds lie above 30,000) and other families. `stage` "
+        "separates demonstrations from recorded starts and off-path ones, so the mix can be set at training time "
+        "(SimScale reports gains up to about 1:1 real to synthetic for one planner).",
+        "",
+        "## Noise model",
+        "",
+        "Readings are true projections plus `abc_rl.teacher.noise.ReadingNoise`: per-object and per-gripper "
+        "errors drawn from Qwen3.5-9B's pointing probe (median 10.9 px objects, 19.7 px grippers at 640x480); "
+        "persistence, misreads, offset readings (2 px + 12 %) and height judgements (20 % log-normal) are "
+        "assumed, not measured; the object's axis angle is read with 8 degrees of assumed error. Each episode "
+        "scales the model by 0.5, 0.75 or 1.0 (off-path episodes: 1.0), recorded as `noise_scale`.",
+        "",
         "## Limits",
         "",
         "- Grasp heights come from a by-eye height judgement (assumed 20 % log-normal error) and are confirmed only "
