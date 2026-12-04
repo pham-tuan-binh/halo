@@ -76,6 +76,8 @@ Measured from a clean clone (`cpu` = GCP n4-highcpu-32 at $1.22/h on demand;
 | `judged-eval` inside `halo:hopper-1.3.0`, stub model | cpu | 2 min 12 s | $0.05 | all downloads (wheels 2 s, OSMesa 4 s, ABC + assets about 40 s), 2 screenings, 12 episodes |
 | `sky launch` of `gpu.sky.yaml` through `smoke-gpu` | L4 | 18 min 24 s | $0.35 | provisioning with zone failover, `host_setup.sh gpu` (stock vLLM install, `setup` 58 s), Qwen3.5-2B served, then the chain: data 46 s (screened), reset-states 13 s, teacher-data 139 s, sft and grpo checks 32 s, eval 274 s (8 real episodes, 0 invalid) |
 | `host_setup.sh halo` on top | L4 | 10 min 52 s + 58 s | $0.22 | Docker, whitehalo, `whitehalo setup --with-vllm` (pulls the Blackwell image on an L4, 45.7 GB, plus vLLM 33.7 GB), then `halo_container.sh` (our runtime in the image, ABC on scratch, OSMesa renders) |
+| `sky launch` of `judged-eval.sky.yaml` to a ready host | H100 | about 10 min | $0.55 | spot, $3.22/h; Docker, whitehalo, `whitehalo setup --with-vllm` (hopper + vLLM images) |
+| `judged-eval`, Qwen3.5-9B base, seed 2 | H100 | 15 min 54 s | $0.85 | vLLM image start and model download, then 13 min 39 s in the command: downloads 2 s, items 165 s (100 + 50 + 50 screened), 200 episodes in 635 s over 8 processes x 6 episodes; 0 invalid. Without sharding (seed 1): 40 min |
 
 ## Pipeline
 
@@ -143,8 +145,9 @@ SkyPilot workdir sync leaves out tracked symlinks and tracked files that
 ## The judged eval and installs nothing
 
 ```bash
-python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --seed 1                       # base model
-python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --adapter <hf-repo> --seed 1   # trained adapter
+python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a --seed 1
+python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a \
+    --adapter <hf-repo> --seed 1                                                          # trained adapter
 ```
 
 From the checkout root on a GPU host with Docker and Halo's images
@@ -155,9 +158,11 @@ a LoRA module), runs the episodes in a throwaway Halo training container
 and stops the server. `ABC_DOCKER="sudo -E docker"` where the user is not in
 the docker group. Inside a Halo container it runs the episodes
 against `--base-url` instead. Items: the fixed eval set (generator seed 0,
-eval split) and fresh eval and held-out items from generator seed `--seed`,
-`--rows` of each (default 24), screened, in the unaided deployment profile,
-under the GRPO run's rollout contract (`configs/grpo-abc-9b-rungs-v2.yaml`).
+eval split, 100 reach_above/reach rows, the team's before/after rows) and
+fresh eval and held-out rows drawn the same way from generator seed
+`--seed`, `--rows` of each (default 50), screened, `mild`, in the unaided
+deployment profile, under the GRPO run's rollout contract
+(`configs/grpo-pilot-9b-reach.yaml`).
 It writes `<scratch>/abc-judged/<model>-s<seed>/judged.json` and `run.json`
 and prints one line, `result metric=success_rate value=... mean_reward=...
 episodes=... invalid=...`. It exits 2 when more than 5 % of episodes were lost
@@ -178,12 +183,29 @@ for its own processes. Nothing goes into the image:
 | ABC and its assets | `pipeline/fetch_abc.py`: GitHub tarball of the pinned fork, ABC's own sha256-checked asset tarballs | 0.5 GB, about 40 s | `ABC_ROOT` |
 | our packages | none: `packages/*/src` of the checkout | | `PYTHONPATH` |
 
-Measured in the image on a CPU host against the stub server: every download
-above, two screenings, three `eval_abc.py` runs, 12 episodes, 0 invalid,
-exit 0. On a GPU host the command first tries glvnd's EGL loader
-(`egl_glvnd` in `gl_debs.json`) beside the NVIDIA driver's EGL library, which
-the runtime mounts only with the `graphics` capability (the host half passes
-it) and only when the host driver ships it.
+Measured on `judged-eval.sky.yaml` (one H100, the R580 DLVM image, Halo's
+images and nothing of ours installed), base Qwen3.5-9B at revision
+`c2022362`: the EGL attempt fails there (the image's driver is compute-only),
+OSMesa from the download renders, and the command exits 0 with 200 episodes and
+0 invalid in 13 min 39 s. The fixed eval set reproduces the team's rows byte
+for byte (sha256 `c125e421...`).
+
+| Seed | Fixed eval set (100) | Fresh eval (50) | Fresh held-out (50) | All (200) |
+| --- | --- | --- | --- | --- |
+| 1 | 0/100, mean reward 0.017 | 1/50, 0.037 | 0/50, 0.004 | success 0.005, mean reward 0.018 |
+| 2 | 3/100, 0.055 | 1/50, 0.047 | 0/50, 0.019 | success 0.020, mean reward 0.044 |
+
+The fixed set is the same 100 rows both times; the difference is sampling
+(T = 0.7, one sample per row; the server is not seeded), which is why the
+judges' three seeds matter. Halo's `eval_env.py` runs all episodes as threads
+of one process, and with CPU rendering that process sets the pace, so the
+command splits each item file over `--processes` (default 8) `eval_abc.py`
+processes and merges their `results.json` by row id: 100 episodes took 305 s
+instead of 1,087 s. On a host whose driver ships NVIDIA's EGL library, the
+first attempt (glvnd's loader from `gl_debs.json`, with the `graphics`
+capability the host half passes) would render on the GPU instead; no host we
+used had one. Serving a trained adapter (`--adapter`, a vLLM LoRA module) has
+not been run yet: no adapter is published.
 
 What does not work without a download: importing MuJoCo, and any rendering,
 so neither image observations nor `robot.look`. Committing the dependencies
