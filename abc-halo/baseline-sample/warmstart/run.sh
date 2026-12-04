@@ -22,6 +22,7 @@
 #   probe   first-turn readings: own image vs another scene's image (probe.py)
 #   full    the five core catalogue tasks (eval split, generator seed 1604, 10 rows each, mild), 8 samples,
 #           unaided, signal-v2-frozen.yaml (the contract the traj-v1 rows were built with)
+#   (ARM=true|trueperc|mixed: the teacher-v3 ablation; prep selects that arm's rows into $OUT/rows.jsonl)
 #   resets3 resets/rows/study.jsonl near_goal (3 bins), near_object (3 bins), stable_grasp, 8 samples, unaided
 #
 # Environment: OUT (<scratch>/abc-runs/warmstart), ROWS (row files to mix, each optionally =<val file>; default the
@@ -42,6 +43,10 @@ KEEP_PHASES=""
 if [ "${MIX:-0}" = 1 ]; then
     ROWS="$TEACHER/sft/train.jsonl $TRAJ/train.jsonl=$TRAJ/val.jsonl"
     KEEP_PHASES="probe,approach,check"   # carry / hand-over / place cells replay expert key poses: left out
+fi
+TEACHER3="$S/teacher-v3"
+if [ -n "${ARM:-}" ]; then
+    ROWS="$OUT/rows.jsonl"
 fi
 ROWS="${ROWS:-$TEACHER/sft/train.jsonl}"
 NGPU="${NGPU:-1}"
@@ -77,6 +82,22 @@ prep() {
         log "prep: copy traj-v1 rows to $TRAJ"
         mkdir -p "$TRAJ" && cp -r "$HOME/traj-v1/." "$TRAJ/"
         for f in train val; do python3 abc-halo/infra/sft/relocate_rows.py "$TRAJ/$f.jsonl" "$TRAJ"; done
+    fi
+    if [ -n "${ARM:-}" ]; then
+        if [ ! -f "$TEACHER3/train.jsonl" ]; then
+            log "prep: copy teacher-v3 rows to $TEACHER3"
+            mkdir -p "$TEACHER3" && cp -r "$HOME/teacher-v3/." "$TEACHER3/"
+            for f in train perception; do python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER3/$f.jsonl" "$TEACHER3"; done
+        fi
+        # The ablation arms (all teacher-v3, true readings unless noted; held out by episode below).
+        local sel=(--rows "$TEACHER3/train.jsonl")
+        case "$ARM" in
+        true) sel+=(--where reading_source=true) ;;
+        trueperc) sel+=(--where reading_source=true --rows "$TEACHER3/perception.jsonl" --sample 3616) ;;
+        mixed) ;;
+        *) echo "unknown ARM $ARM"; exit 2 ;;
+        esac
+        record select python3 "$HERE/select_rows.py" --out "$OUT/rows.jsonl" --seed 0 "${sel[@]}"
     fi
     # shellcheck disable=SC2086  # ROWS is a list of files
     record prep "${EXEC[@]}" python "$HERE/split_rows.py" --rows $ROWS --out "$OUT/split" --seed 0 --val-frac 0.05 \
@@ -313,6 +334,12 @@ study-mix)  # the mixed adapter (MIX=1): train, then mix-evals
     data
     train
     mix_evals
+    ;;
+arm)  # one teacher-v3 ablation arm (ARM=..., TRAIN_ARGS="--max_steps=728"): train, then the reach rows and the probe
+    prep
+    data
+    train
+    for st in ${EVAL_STEPS:-726}; do model "step$st" main probe; done   # 726 = arm (a)'s step726
     ;;
 mix-evals)  # evals of adapters already in $OUT/train (e.g. copied from the training VM): data, then the suites
     data

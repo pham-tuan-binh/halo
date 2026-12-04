@@ -28,7 +28,7 @@ from pathlib import Path
 
 from datasets import Dataset, DatasetDict
 
-_KEEP = ("messages", "id", "episode", "task", "seed", "turn", "n_assistant", "n_images", "tokens_est")
+_KEEP = ("messages", "id", "episode", "task", "seed", "turn", "n_assistant", "n_images")
 
 
 def _weights(rows: list[dict]) -> dict:
