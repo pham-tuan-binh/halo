@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -295,8 +296,12 @@ def verify(args: argparse.Namespace) -> None:
     out = Path(args.out)
     t0 = time.time()
     rng = random.Random(args.seed)
-    scales = [float(x) for x in args.noise_scales.split(",")]
+    # traj-v2 states the true readings (the loss on them teaches reading); v1 noised them.
+    noise = args.noise_scales or ("0" if args.demo == "v2" else "0.5,0.75,1.0")
+    scales = [float(x) for x in noise.split(",")]
     summary = {}
+    if args.parts is None:
+        args.parts = "b" if args.demo == "v2" else "a,b"
     for name in _task_names(args.tasks):
         task = get_source(TASKS[name]).task
         recs = [r for r in _chunk_records(out, task) if _keep_source(r)]
@@ -340,6 +345,7 @@ def verify(args: argparse.Namespace) -> None:
                                 "interface": iface,
                                 "demo_seed": rng.randrange(1 << 30),
                                 "noise_scale": rng.choice(scales),
+                                "demo_version": args.demo,
                             },
                         )
                     )
@@ -364,15 +370,16 @@ def verify(args: argparse.Namespace) -> None:
 def perturb(args: argparse.Namespace) -> None:
     import random
 
-    from abc_rl.traj2code.offpath import KINDS
+    from abc_rl.traj2code.offpath import KINDS, KINDS_V2
     from abc_rl.traj2code.source import get_source
 
     out = Path(args.out)
     t0 = time.time()
     rng = random.Random(args.seed)
-    kinds = [k for k in args.kinds.split(",") if k]
-    if bad := [k for k in kinds if k not in KINDS]:
-        raise SystemExit(f"unknown kind(s) {bad}; expected {KINDS}")
+    known = KINDS_V2 if args.demo == "v2" else KINDS
+    kinds = [k for k in (args.kinds or ",".join(known)).split(",") if k]
+    if bad := [k for k in kinds if k not in known]:
+        raise SystemExit(f"unknown kind(s) {bad}; expected {known}")
     presets = _mix(args.presets)
     if "heldout" in presets:
         raise SystemExit("the heldout perturbation band is never used for training data")
@@ -408,6 +415,10 @@ def perturb(args: argparse.Namespace) -> None:
                                 "interface": iface,
                                 "perturbation": preset,
                                 "demo_seed": rng.randrange(1 << 30),
+                                "demo_version": args.demo,
+                                "noise_scale": args.noise_scale
+                                if args.noise_scale is not None
+                                else (0.0 if args.demo == "v2" else 1.0),
                             },
                         )
                     )
@@ -459,7 +470,7 @@ def _cap_per_script(rows: list[dict], cap: int, rng: Any) -> list[dict]:
     by: dict[str, list[dict]] = {}
     for r in rows:
         by.setdefault(
-            r["key"].split("-a")[0].split("-nudge")[0].split("-displaced")[0].split("-misread")[0],
+            re.split(r"-a\d|-(?:nudge|relocate|displaced|misread)-", r["key"])[0],
             [],
         ).append(r)
     out = []
@@ -499,23 +510,38 @@ def check(args: argparse.Namespace) -> None:
         res = _results(out, task)
         good = _cap_per_script([r for r in res if r.get("success")], args.max_per_script, rng)
         honest = [
-            r for r in res if not r.get("success") and "honest_stop" in (r.get("events") or [])
+            r
+            for r in res
+            if r["stage"] == "verify"
+            and not r.get("success")
+            and "honest_stop" in (r.get("events") or [])
         ]
         rng.shuffle(honest)
         n_fail = int(round(args.failure_share * len(good) / max(1e-9, 1.0 - args.failure_share)))
         cand = [{**r, "kind_row": "success"} for r in good] + [
             {**r, "kind_row": "honest_failure"} for r in honest[:n_fail]
         ]
-        leaks, kept = 0, []
+        leaks, kept, dropped = 0, [], {"non_atomic": 0, "strict": 0, "causal": 0}
         for r in cand:
             ep = json.loads((Path(r["run_dir"]) / "episode.json").read_text())
             problems = tchecks.leak_scan(ep)
             if problems:
                 leaks += 1
                 continue
+            if r.get("demo_version") == "v2" and tchecks.atomic_violations(ep):
+                dropped["non_atomic"] += 1
+                continue
+            if r["stage"] == "perturb" and not _strict_ok(ep):
+                dropped["strict"] += 1
+                continue
             r["split"] = "val" if _val(r["source_episode"], args.val_percent) else "train"
             kept.append(r)
-        sample = rng.sample(kept, min(args.causal_sample, len(kept)))
+        # A pseudo-expert's output becomes supervision: every perturbed-start label must also
+        # pass the causal replay; recording-derived ones are sampled.
+        rest = [r for r in kept if r["stage"] != "perturb"]
+        sample = [r for r in kept if r["stage"] == "perturb"] + rng.sample(
+            rest, min(args.causal_sample, len(rest))
+        )
         jobs = [
             (
                 r["key"],
@@ -536,8 +562,13 @@ def check(args: argparse.Namespace) -> None:
             out / "check" / f"{task}.causal.jsonl",
             args.timeout * 4,
         )
+        failed = {c["key"] for c in causal if not c.get("causal") and c.get("status") == "ok"}
+        bad = [r for r in kept if r["stage"] == "perturb" and r["key"] in failed]
+        dropped["causal"] = len(bad)
+        kept = [r for r in kept if r not in bad]
         summary[task] = {
             "runs": len(res),
+            "dropped": dropped,
             "successes": len(good),
             "honest_failures_available": len(honest),
             "candidates": len(cand),
@@ -562,6 +593,21 @@ def check(args: argparse.Namespace) -> None:
     _record(out, "check", args, t0, summary=summary)
 
 
+def _strict_ok(ep: dict) -> bool:
+    """The stricter filter for perturbed-start labels: no cell error, every motion ``ok``
+    (no unreachable target, no position-only fallback) and success that holds after settling."""
+    final = ep.get("final") or {}
+    if not final.get("settled_success") and not (final.get("settled_native") or {}).get(
+        "bottles_in_bin"
+    ):
+        return False
+    for t in ep.get("turns") or []:
+        cell = t.get("cell") or {}
+        if cell.get("error") or any(m.get("status") != "ok" for m in cell.get("motions") or []):
+            return False
+    return True
+
+
 # --------------------------------------------------------------------------- rows
 def rows(args: argparse.Namespace) -> None:
     import shutil
@@ -570,6 +616,7 @@ def rows(args: argparse.Namespace) -> None:
     import yaml
     from abc_rl.adapters.sft_abc_code import episode_rows
     from abc_rl.teacher.checks import diversity, load_episode
+    from abc_rl.traj2code.checks import atomic_counts as tatomic
     from abc_rl.traj2code.checks import overlap_by_source
 
     out = Path(args.out)
@@ -587,6 +634,7 @@ def rows(args: argparse.Namespace) -> None:
         s: {"episodes": 0, "rows": 0, "images": 0, "tokens": []} for s in ("train", "val")
     }
     files = {s: (data / f"{s}.jsonl").open("w") for s in ("train", "val")}
+    per_ep: list[dict] = []
     try:
         for r in kept:
             run = Path(r["run_dir"])
@@ -599,6 +647,20 @@ def rows(args: argparse.Namespace) -> None:
             )
             ep = json.loads((run / "episode.json").read_text())
             meta = [((t.get("policy_output") or {}).get("teacher") or {}) for t in ep["turns"]]
+            first = meta[0].get("episode") or {}
+            noise = first.get("noise_scale")
+            per_ep.append(
+                {
+                    "task": r["task"],
+                    "cells": len(ep["turns"]),
+                    "tokens": sum(x["tokens_est"] for x in rws),
+                    "atomic": tatomic(ep),
+                    "decisions": first.get("decisions") or {},
+                    "moves_executed": sum(
+                        len((t.get("cell") or {}).get("motions") or []) for t in ep["turns"]
+                    ),
+                }
+            )
             for rel in used:
                 target = data / "images" / name / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -616,7 +678,12 @@ def rows(args: argparse.Namespace) -> None:
                         "offpath": r.get("kind"),
                         "perturbation": r.get("perturbation"),
                         "row_kind": r["kind_row"],
-                        "noise_scale": ((meta[0].get("episode") or {}).get("noise_scale")),
+                        "noise_scale": noise,
+                        "reading_source": "true" if noise == 0 else "noised",
+                        "origin": "perturbed-start"
+                        if r["stage"] == "perturb"
+                        else "recording-derived",
+                        "dataset_version": args.dataset_version,
                     }
                 )
                 files[r["split"]].write(json.dumps(row) + "\n")
@@ -660,6 +727,9 @@ def rows(args: argparse.Namespace) -> None:
         "by_offpath": count("kind"),
         "by_perturbation": count("perturbation"),
         "by_row_kind": count("kind_row"),
+        "by_origin": count("stage"),
+        "dataset_version": args.dataset_version,
+        "per_task": _per_task(per_ep),
         "source_episodes": len({r["source_episode"] for r in kept}),
         "environment_kwargs": kwargs,
         "max_turns": max_turns,
@@ -676,15 +746,54 @@ def rows(args: argparse.Namespace) -> None:
     print(f"rows {json.dumps(stats)}", flush=True)
 
 
+def _per_task(per_ep: list[dict]) -> dict:
+    """Cells, tokens and robot calls per episode, and the range of every extracted decision."""
+    out: dict[str, Any] = {}
+    for task in sorted({e["task"] for e in per_ep}):
+        eps = [e for e in per_ep if e["task"] == task]
+        mean = lambda xs: round(sum(xs) / len(xs), 1)  # noqa: E731
+        calls = sorted({k for e in eps for k in e["atomic"]})
+        ranges: dict[str, Any] = {}
+        for e in eps:
+            for k, v in e["decisions"].items():
+                vals = v if isinstance(v, list | tuple) else [v]
+                slot = ranges.setdefault(k, [set() for _ in vals])
+                for i, x in enumerate(vals[: len(slot)]):
+                    slot[i].add(x)
+        out[task] = {
+            "episodes": len(eps),
+            "cells_per_episode": mean([e["cells"] for e in eps]),
+            "tokens_per_episode": mean([e["tokens"] for e in eps]),
+            "moves_executed_per_episode": mean([e["moves_executed"] for e in eps]),
+            "robot_calls_written_per_episode": {
+                k: mean([e["atomic"].get(k, 0) for e in eps]) for k in calls
+            },
+            "decisions": {
+                k: [
+                    sorted(s, key=str)
+                    if not all(isinstance(x, int | float) and not isinstance(x, bool) for x in s)
+                    else [min(s), max(s)]
+                    for s in slots
+                ]
+                for k, slots in ranges.items()
+            },
+        }
+    return out
+
+
 def _source_record(out: Path) -> dict:
     path = out / "fetch" / "stage.jsonl"
     rec = {"tasks": {}}
     if path.exists():
         for line in path.open():
             rec["tasks"].update(json.loads(line).get("tasks") or {})
+    from abc_rl import upstream
+
     return {
         "dataset": "ABC sim_224 release (https://abc-data.timehorizons.org/dataset/sim_224/manifest.json)",
-        "project": "https://github.com/amazon-far/abc (code Apache-2.0)",
+        "project": upstream.UPSTREAM_URL,
+        "licence": "Apache-2.0 (episode data and simulator, as confirmed by the owner)",
+        "simulator": f"{upstream.PINNED_URL} at {upstream.PINNED_REVISION} (a fork of {upstream.UPSTREAM_URL} at {upstream.UPSTREAM_REVISION})",
         "tasks": {
             k: {f: v.get(f) for f in ("dataset_task", "sha256", "episodes", "manifest_generated")}
             for k, v in (rec.get("tasks") or {}).items()
@@ -694,40 +803,54 @@ def _source_record(out: Path) -> dict:
 
 def _card(m: dict) -> str:
     tr, va = m["rows"]["train"], m["rows"]["val"]
+    src = m["source"]
     lines = [
-        "# ABC trajectories as code-as-policy demonstrations (abc_code SFT rows)",
+        f"# ABC trajectories as code-as-policy programs ({m['dataset_version']}, abc_code SFT rows)",
         "",
         "Made for the White Circle Halo Competition: a supervised warm start for a vision-language model that drives "
         "ABC-Sim's two YAM arms by writing one Python cell per turn (`abc_code` environment, `minimal_v2` aided and "
         "`minimal_v2_unaided` SDK profiles).",
         "",
-        "## Source",
+        "## Source, licence and attribution",
         "",
-        f"- {m['source']['dataset']}; project {m['source']['project']}. The episode data's own licence is the "
-        "publisher's; no separate data licence file is in the repository. Cite the ABC project when using this set.",
-        "- Training families only: handover (`sim_inhand_transfer_the_item_to_other_side`), bottles "
-        "(`sim_put_the_plastic_bottles_in_the_bin`, `sim_throw_plastic_bottles_in_bin`), clutter (`grab_clutter`), "
-        "relative (`put_relative`). Never read: `lego_blocks_sorting`, `sim_load_the_plates_into_the_dish_rack`, "
-        "`sim_spell_{agi,xdof}`, any `bair` word.",
+        f"- Episodes: {src['dataset']}, from the ABC project ({src['project']}). Licence: {src['licence']}.",
+        f"- Simulator used to re-run them: {src['simulator']}.",
+        "- This set is a derivative work: scenes rebuilt from the recordings, re-simulated, and rewritten as code "
+        'demonstrations; no recorded frame or trajectory is redistributed. Attribution: "Contains data derived '
+        'from the ABC sim_224 release (Amazon FAR, ABC project), Apache-2.0." Cite the ABC project when using it.',
+        "- Training families only: handover (`sim_inhand_transfer_the_item_to_other_side`), bottle placement "
+        "(`sim_put_the_plastic_bottles_in_the_bin`), clutter (`grab_clutter`), relative (`put_relative`). Never read: "
+        "`lego_blocks_sorting`, `sim_load_the_plates_into_the_dish_rack`, `sim_spell_{agi,xdof}`, any `bair` word.",
         "",
         "## How it was made",
         "",
-        "1. Each recording's scene is rebuilt in our backend from its randomizer seed (record compared field by field); "
-        "the native evaluator on the posed last frame and contact diagnostics keep only successful recordings "
-        "(handover: a completed transfer).",
-        "2. The expert's joints become tool poses (our FK); gripper events cut the motion into named phases "
-        "(approach, descend, close, lift, carry, exchange, release, retreat), RDP key poses per phase.",
-        "3. A demonstrator writes the phases as turns a student could write: probe the uncalibrated camera with "
-        "known gripper moves, read the grasp spot, the object's axis and heights by eye (true projection plus the "
-        "teacher's measured Qwen3.5-9B reading noise, scaled 0.5-1.0x per episode), compute the targets in the cell, "
-        "check and correct, then carry along the expert's displacements and release relative to the goal read off "
-        "the image. Thrown bottles are dropped over the bin instead (the SDK's speed limit cannot throw).",
-        "4. Off-path starts (after SimScale, arXiv 2511.23369): the object nudged with the script retargeted, the "
-        "arm displaced, a gross first misread, and the `mild`/`strong` camera/physics presets.",
-        "5. Every episode was executed in the simulator through `AbcCodeEnv`; only native successes (bottles: the "
-        "episode's own bottle in the bin) are kept, plus a capped share of honest failures (`done('Not completed: ...')`).",
-        "6. Checks: the teacher's leak scan (no cell constant within 1 mm of a privileged value) and causal replay "
-        "(swapping a turn's readings changes the motion) on a sample.",
+        "1. Each recording's scene is rebuilt from its randomizer seed (record compared field by field); only "
+        "recordings the native evaluator scores as successful are used (handover: a completed transfer).",
+        "2. From the recording only the plan is taken: the arm, the grasp tilt/side/finger roll relative to the "
+        "object's long axis, lift and carry heights and the carry pose, the hand-over meeting point, how the giver "
+        "presents the object, the kind of receiver grasp (side / below / above, offset along the axis, slant, dip), "
+        "the release spot and height; all quantised (5 cm, 1-2 cm, 15 degrees). No key pose of the recorded path "
+        "appears in any cell; the executed motion differs from the recording.",
+        "3. The cells call only `robot.look` + `show`, `robot.state()`, a one-arm `robot.move`, `robot.gripper` and "
+        "`done`; everything else is plain Python the demonstration writes (image map, arithmetic, branches, small "
+        "functions with names varied per episode). The check stage rejects any episode that calls anything else.",
+        "4. Every number an assistant turn states as read from the image (grasp spot, gripper, offsets, long-axis "
+        "angle, heights) is the simulator's true value at generation time (`reading_source: true`), so the loss on "
+        "those tokens teaches reading; rows from noised readings, if any, say `reading_source: noised`.",
+        "5. Perturbed starts (SimScale, arXiv 2511.23369, planner-style pseudo-expert): the object relocated on a "
+        "5 cm grid (6-16 cm, turned 30-60 degrees; clear of other objects, reachable, stays put when settled) or the "
+        "grasping arm displaced 8-20 cm and 22-30 cm up, under `none`/`mild`/`strong` camera and physics presets; a "
+        "privileged planner re-plans the program's arguments from the new state (new meeting point, new free spot "
+        "past the centre line, new release spot in the bin, all from sparse grids with reachability and clearance "
+        "checks) and the same program runs.",
+        "6. Every episode was executed through `AbcCodeEnv`; kept: native successes (bottles: the episode's own "
+        "bottle in the bin), at most three per recording and object, plus a capped share of honest failures "
+        "(`done('Not completed: ...')`) from recorded starts. Perturbed-start labels pass a stricter filter: no cell "
+        "error, every motion executed as asked (no unreachable target or orientation fallback), success after "
+        "settling, and the causal replay.",
+        "7. Checks: the teacher's leak scan (no cell constant within 1 mm of a privileged value) on every episode; "
+        "causal replay (swapping a turn's readings changes the motion) on every perturbed-start episode and a sample "
+        "of the rest.",
         "",
         "## Rows",
         "",
@@ -735,37 +858,27 @@ def _card(m: dict) -> str:
         f"tokens per row (max {tr['tokens_est']['max_row']}); val: {va['episodes']} episodes, {va['rows']} rows "
         "(held out by source recording).",
         "- One row per assistant turn, built by replaying each episode through `AbcCodeEnvironment` with the GRPO "
-        f"config's environment settings (`{m['grpo_config']}`), so training and rollout prompts are identical; "
-        "image parts are absolute paths ending in `images/<episode>/...`; "
-        "`abc-halo/infra/sft/relocate_rows.py <rows> <new root>` moves them.",
+        f"config's environment settings (`{m['grpo_config']}`); image parts are absolute paths ending in "
+        "`images/<episode>/...`; `abc-halo/infra/sft/relocate_rows.py <rows> <new root>` moves them.",
         "- Fields: `messages`, `task`, `seed`, `turn`, `sdk_profile`, `family`, `phase`, `phases`, `source_episode`, "
-        "`stage` (verify | perturb), `offpath`, `perturbation`, `row_kind` (success | honest_failure), `noise_scale`.",
+        "`stage`, `origin` (recording-derived | perturbed-start), `offpath`, `perturbation`, `row_kind` "
+        "(success | honest_failure), `reading_source` (true | noised), `noise_scale`, `dataset_version`.",
+        "- `manifest.json` has, per task, cells, tokens and executed moves per episode, the robot calls written per "
+        "episode, and the range of every extracted decision.",
         "",
         "## Intended use",
         "",
-        "Supervised warm start (SFT) before GRPO in the `abc_code` environment, mixed with the privileged "
-        "teacher's rows (same row format). Not an evaluation set: the eval and held-out suites use other seeds "
-        "(catalogue seeds 10,000-29,999; these recordings' seeds lie above 30,000) and other families. `stage` "
-        "separates demonstrations from recorded starts and off-path ones, so the mix can be set at training time "
-        "(SimScale reports gains up to about 1:1 real to synthetic for one planner).",
-        "",
-        "## Noise model",
-        "",
-        "Readings are true projections plus `abc_rl.teacher.noise.ReadingNoise`: per-object and per-gripper "
-        "errors drawn from Qwen3.5-9B's pointing probe (median 10.9 px objects, 19.7 px grippers at 640x480); "
-        "persistence, misreads, offset readings (2 px + 12 %) and height judgements (20 % log-normal) are "
-        "assumed, not measured; the object's axis angle is read with 8 degrees of assumed error. Each episode "
-        "scales the model by 0.5, 0.75 or 1.0 (off-path episodes: 1.0), recorded as `noise_scale`.",
+        "Supervised warm start (SFT) before GRPO in the `abc_code` environment. Not an evaluation set: catalogue "
+        "seeds 10,000-29,999 are the eval and held-out bands; these recordings' seeds lie above 30,000. `origin` "
+        "sets the mix of recorded and perturbed starts at training time (SimScale's gains saturated near 1:1 for "
+        "one planner).",
         "",
         "## Limits",
         "",
-        "- Grasp heights come from a by-eye height judgement (assumed 20 % log-normal error) and are confirmed only "
-        "by the finger gap; grasp directions are the expert's, expressed relative to the object's long axis read off "
-        "the image; carry and hand-over poses are the expert's (chosen constants a student could not derive).",
-        "- Keeping successes selects episodes whose reading errors were small.",
+        "- Keeping successes selects scenes where the quantised plan worked; the yields per task are in `manifest.json`.",
+        "- True readings teach reading but not acting under a misread; the recoveries shown come from changed states.",
         "",
-        "Generated by `abc-halo/scripts/make_traj_dataset.py` (fetch, chunk, verify, perturb, check, rows); counts, "
-        "yields and checks are in `manifest.json`.",
+        "Generated by `abc-halo/scripts/make_traj_dataset.py` (fetch, chunk, verify, perturb, check, rows, report).",
         "",
     ]
     return "\n".join(lines)
@@ -916,9 +1029,19 @@ def main() -> None:
     )
     v.add_argument("--unaided-share", type=float, default=0.6)
     v.add_argument(
-        "--noise-scales", default="0.5,0.75,1.0", help="reading-noise scale drawn per demonstration"
+        "--noise-scales",
+        default=None,
+        help="reading-noise scales drawn per demonstration (default 0, true readings, for v2; "
+        "0.5,0.75,1.0 for v1)",
     )
-    v.add_argument("--parts", default="a,b", help="a: exact expert segments, b: demonstrations")
+    v.add_argument(
+        "--demo", default="v2", choices=["v1", "v2"], help="v1 traj-v1 path cells, v2 goal-level"
+    )
+    v.add_argument(
+        "--parts",
+        default=None,
+        help="a: exact expert segments, b: demonstrations (default b for --demo v2, else a,b)",
+    )
     v.add_argument(
         "--attempts",
         type=_limits,
@@ -931,10 +1054,18 @@ def main() -> None:
     )
     common(q)
     q.add_argument("--seed", type=int, default=1)
-    q.add_argument("--kinds", default="nudge,displaced,misread")
+    q.add_argument(
+        "--kinds",
+        default=None,
+        help="v1: nudge,displaced,misread; v2 (default all): relocate,displaced",
+    )
     q.add_argument("--presets", default="none=0.2,mild=0.4,strong=0.4")
     q.add_argument("--per-script", type=_limits, default="3", help="N, or name=N,...")
+    q.add_argument("--demo", default="v2", choices=["v1", "v2"])
     q.add_argument("--cycle", action="store_true", help="cycle the kinds instead of drawing them")
+    q.add_argument(
+        "--noise-scale", type=float, default=None, help="reading noise (default 0 for v2, 1 for v1)"
+    )
     q.add_argument("--unaided-share", type=float, default=0.6)
     q.set_defaults(func=perturb)
     k = sub.add_parser("check", help="select episodes, leak scan, causal replay sample, val split")
@@ -964,6 +1095,7 @@ def main() -> None:
         "rows", help="SFT rows through AbcCodeEnvironment (needs Halo), manifest, card"
     )
     w.add_argument("--out", required=True)
+    w.add_argument("--dataset-version", default="traj-v2", help="written into every row")
     w.add_argument("--grpo-config", required=True)
     w.add_argument(
         "--image-root", default=None, help="root written into image paths (default: <out>/rows)"
