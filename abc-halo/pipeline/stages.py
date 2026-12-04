@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -83,22 +83,15 @@ class Context:
     profile: dict[str, Any]
     out_root: Path
     stage: str
-    overrides: dict[str, Any] = field(default_factory=dict)
     record: RunRecord | None = None
 
     @property
     def section(self) -> dict[str, Any]:
-        key = self.stage.replace("-", "_")
-        merged = dict(self.profile.get(key, {}))
-        merged.update(self.overrides)
-        return merged
+        return dict(self.profile.get(self.stage.replace("-", "_"), {}))
 
     @property
     def out(self) -> Path:
         return self.out_root / self.stage
-
-    def path(self, stage: str) -> Path:
-        return self.out_root / stage
 
     def run(
         self,
@@ -106,7 +99,6 @@ class Context:
         *,
         log_name: str,
         env: dict[str, str] | None = None,
-        check: bool = True,
     ) -> int:
         """Run one command from the repository root, log to ``<out>/logs/<log_name>.log``."""
         logs = self.out / "logs"
@@ -127,7 +119,7 @@ class Context:
         print(
             f"stage={self.stage} run={log_name} rc={proc.returncode} wall_s={wall:.1f}", flush=True
         )
-        if check and proc.returncode != 0:
+        if proc.returncode != 0:
             tail = log.read_text().splitlines()[-25:]
             raise StageFailed(
                 f"{log_name} exited {proc.returncode}; last lines of {log}:\n" + "\n".join(tail)
@@ -585,7 +577,7 @@ def stage_eval(ctx: Context, *, base_url: str | None = None) -> None:
         _wait_ready(base_url, 60)
         if "tuned" not in models:
             ctx.record.note("no tuned model in the profile: base model only")
-        env = _sim_env(ctx)
+        env = {**os.environ, **_sim_env(ctx)}
         training_config = ABC_HALO / s["training_config"]
         for seed in s["seeds"]:
             for split in s["splits"]:
