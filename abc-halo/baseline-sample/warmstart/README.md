@@ -47,11 +47,13 @@ are to them once numbers are normalised.
 Start from arm (b) (`teacher-v3` true-reading episodes, checkpoint 726, merged
 into the base; adapter on the project host under
 `abc-halo/runs/warmstart/warmstart-v3-true/train/checkpoint-726/`). Unaided it
-puts both reach rungs in the band (0.360 and 0.273, groups with variance 0.84).
-Curriculum rows: reach_above and reach, aided and unaided, plus the resets
-study's near_goal rows (0-2 and 2-8 cm are in the band for every model tested).
-touch, grasp_lift, near_object, stable_grasp and the full tasks give no or almost
-no passes with any adapter here and wait for a warm start that covers them.
+puts reach_above (0.360), reach (0.273) and touch (0.485 [0.338, 0.618], 17 rows)
+in the band; grasp_lift is just below (0.142 [0.058, 0.242], 15 rows); aided it
+reaches 0.475 and 0.370 on the reach rungs (`results/rungs2-v3-true.json`,
+`aided-v3-true.json`). Curriculum rows: reach_above, reach and touch, aided and
+unaided, plus the resets study's near_goal rows (0-2 and 2-8 cm are in the band
+for every model tested), with grasp_lift as the next rung. near_object,
+stable_grasp and the full tasks give no passes with any adapter here.
 What GRPO has to add is the reading in the correction loop: no adapter's
 check-turn offsets carry information about the true offset.
 
