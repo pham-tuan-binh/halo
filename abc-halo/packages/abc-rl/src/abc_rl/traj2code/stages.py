@@ -23,7 +23,7 @@ from ..runner import run_episode
 from ..tasks import get_task
 from ..teacher.interface import get_interface
 from ..teacher.noise import NoiseConfig
-from . import chunk, demo, expert, offpath, oracle, script, source, starts
+from . import chunk, demo, demo2, expert, offpath, oracle, script, source, starts
 
 #: Seeds below this are the catalogue's train/eval/held-out bands (0-29,999); the release's
 #: randomizer seeds lie far above it, and an episode inside it is refused.
@@ -221,6 +221,7 @@ def demo_episode(
     demo_seed: int = 0,
     inject: dict[str, float] | None = None,
     max_turns: int = 7,
+    demo_version: str = "v1",
 ) -> dict[str, Any]:
     """Stage B: one student-plausible demonstration of script ``index`` from its start."""
     body = json.loads(Path(chunk_file).read_text())
@@ -247,6 +248,7 @@ def demo_episode(
         inject,
         max_turns,
         last,
+        demo_version,
     )
 
 
@@ -262,6 +264,8 @@ def perturb_episode(
     perturbation: str = "none",
     demo_seed: int = 0,
     max_turns: int = 7,
+    demo_version: str = "v1",
+    noise_scale: float = 1.0,
 ) -> dict[str, Any]:
     """An off-path start (``offpath.KINDS``) labelled by the pseudo-expert, verified by running it."""
     import numpy as np  # noqa: PLC0415  (numpy is light; keeps the module's imports simulator-only)
@@ -273,8 +277,26 @@ def perturb_episode(
         return {"status": "no_start", "why": body["scripts"][index].get("start_error")}
     rng = np.random.default_rng([demo_seed, 7841])
     ep = source.load_episode(body["episode_path"])
-    edit, inject = None, None
-    if kind == "nudge":
+    edit, inject, planned = None, None, {}
+    if demo_version == "v2":
+        if kind not in offpath.KINDS_V2:
+            raise ValueError(f"Expected kind in {offpath.KINDS_V2}, got {kind!r}")
+        recorded = sc
+
+        def edit(backend: Any) -> dict[str, Any]:
+            rec: dict[str, Any] = {"kind": kind}
+            new = recorded
+            if kind == "relocate":
+                n = offpath.draw_relocate(recorded, backend, rng)
+                new = offpath.retarget(recorded, n)
+                rec = {**offpath.nudge_edit(task, recorded.obj, n)(backend), "kind": kind}
+            elif kind == "displaced":
+                rec = offpath.displaced_edit(task, recorded, rng)(backend)
+            plan, new = offpath.plan_v2(new, demo2.decide(new), backend, rng)
+            planned.update(sc=new, plan=plan)
+            return {**rec, "plan": plan}
+
+    elif kind == "nudge":
         n = offpath.draw_nudge(sc, rng)
         sc = offpath.retarget(sc, n)
         edit = offpath.nudge_edit(task, sc.obj, n)
@@ -294,6 +316,7 @@ def perturb_episode(
         ).to_dict()
     except (starts.StartRejected, expert.SceneMismatch, ValueError) as e:
         return {"status": "no_start", "why": str(e), "kind": kind}
+    sc = planned.get("sc", sc)
     last = index == len(body["scripts"]) - 1
     rec = _run_demo(
         sc,
@@ -303,11 +326,13 @@ def perturb_episode(
         run_dir,
         interface,
         perturbation,
-        1.0,
+        noise_scale,
         demo_seed,
         inject,
         max_turns,
         last,
+        demo_version,
+        planned.get("plan"),
     )
     return {**rec, "kind": kind, "edit": start["params"].get("edit"), "inject": inject}
 
@@ -325,6 +350,8 @@ def _run_demo(
     inject: dict[str, float] | None,
     max_turns: int,
     last: bool,
+    demo_version: str = "v1",
+    plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     spec = get_task(task)
     env = _env(interface, perturbation)
@@ -339,8 +366,10 @@ def _run_demo(
         axis_sigma_deg=demo.DemoConfig.axis_sigma_deg * noise_scale,
         inject=dict(inject or {}),
         subepisode=sc.family == "bottles" and not last,
+        plan=dict(plan or {}),
     )
-    pol = demo.TrajDemonstrator(env, sc, seed=demo_seed, config=cfg)
+    cls = demo2.GoalDemonstrator if demo_version == "v2" else demo.TrajDemonstrator
+    pol = cls(env, sc, seed=demo_seed, config=cfg)
     try:
         s = run_episode(env, pol, spec.name, seed, lim, run_dir, options={"reset": start})
     except Exception as e:  # a crashing demonstration loses one episode, not the stage
@@ -374,6 +403,7 @@ def _run_demo(
         "interface": interface,
         "perturbation": perturbation,
         "family": sc.family,
+        "demo_version": demo_version,
     }
 
 

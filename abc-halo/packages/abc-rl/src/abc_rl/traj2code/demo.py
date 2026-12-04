@@ -66,6 +66,8 @@ class DemoConfig:
     inject: dict[str, float] = field(default_factory=dict)
     #: The episode continues with other objects: end after the release without done().
     subepisode: bool = False
+    #: Planner arguments replacing the recording's choices (``traj-v2`` off-path starts).
+    plan: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {**asdict(self), "noise": self.noise.to_dict()}
