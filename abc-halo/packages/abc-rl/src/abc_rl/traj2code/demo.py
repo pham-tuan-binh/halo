@@ -1,23 +1,24 @@
 """The demonstrator: an expert ``Script`` written as turns a student could have written.
 
 Privileged knowledge (the script, the true camera, object geometry) decides what
-to do; every number a cell uses is either a reading of the observation image
-(true projection plus the teacher's measured reading noise), a logged robot
-pose, a constant the demonstrator chose (5 mm grid; directions rounded to
-0.05), or arithmetic on those inside the cell. Per object:
+to do; every number a cell uses is a reading of an observation image (true
+projection plus the teacher's measured reading noise), a logged robot pose, a
+constant the demonstrator chose (5 mm grid, directions to 0.05), or arithmetic
+on those inside the cell. Per object:
 
-1. probe: log the gripper at four poses (two heights) with an image each, read
-   the grasp spot, the object's long axis and (unaided) the gripper by eye;
-2. approach: fit the 2x3 image map, turn the spot reading plus a height
-   judgement into a grasp point, the axis angle into the grasp yaw (the grasp
-   direction is chosen relative to the object), go to a pre-grasp backed off
-   along the approach;
-3. check: read the spot against the gripper, correct, or descend along the
-   approach and close; a miss (finger gap) re-opens and retries 1 cm deeper;
-4. carry: lift, carry, and either hand over (the receiver meets the giver at a
-   chosen offset, closes, the giver opens) or release at the goal read off
-   the image (bin, box, a spot next to the reference object);
-5. a handover's receiver then carries the object to the far side and sets it down.
+1. probe: four logged gripper poses at two heights, one image each, ending a few
+   centimetres short of the object; the grasp spot read by eye;
+2. approach: fit the image map; the grasp point from the side-by-side offset of
+   spot and gripper (fused 3:1 with the absolute readings) at a judged height, the
+   grasp yaw from a by-eye reading of the object's axis angle (the expert's grasp
+   direction kept relative to that axis); go to a pre-grasp along the approach;
+3. check: correct by the offset reading, or descend below the judged height and
+   close; a miss re-opens and retries 1 cm deeper;
+4. carry: the holding gripper moves by the expert's displacements from where it
+   closed; a hand-over meets it at the logged pose (one deeper retry; the giver
+   opens only after the receiver holds), a goal carry stops above the release
+   point read off the image;
+5. place: read the release spot against the gripper, correct, lower, let go.
 
 Each turn's record (``last_metadata["teacher"]``) has the teacher's layout, so
 its leak scan, causal replay, diversity and row builder apply unchanged.
@@ -36,7 +37,6 @@ from abc_harness.geometry import quat_to_matrix, top_down
 
 from ..teacher.cells import CLOSE_MARK, CORRECT_MARK, CellWriter, Reading, Readings, Style, fmt
 from ..teacher.interface import Interface, get_interface
-from ..teacher.mapping import fit_affine, fit_jacobian
 from ..teacher.noise import NoiseConfig, ReadingNoise
 from ..teacher.plans import Phrases
 from .chunk import KeyPose
@@ -45,7 +45,6 @@ from .script import Script
 _EMPTY_GAP_M = 0.005  # fingers closer than this hold nothing (a 5 mm grid value in cells)
 _MAX_CORRECTIONS = 3
 _MAX_GRASPS = 2
-_NEAR_M = 0.06  # held keys within this path length of the grasp are written relative to it
 _GOAL_NEAR_M = 0.10  # release-side keys within this of the release are relative to the goal
 _PLACE_OFFSET_MAX_PX = 160.0  # a goal's offset from the gripper is read by eye up to this
 UNSEEN_MARK = "marker not seen"
@@ -513,12 +512,6 @@ class TrajDemonstrator:
         self.derived.append(h)
         self.phase = "approach"
         return plan, cell
-
-    def _jacobian(self, upto: int) -> np.ndarray:
-        idx = [i for i, s in enumerate(self.sightings) if s.reading is not None and i < upto]
-        xs = [self.sightings[i].position for i in idx]
-        us = [self.sightings[i].reading for i in idx]
-        return fit_jacobian(xs, us) if self.style.estimator == "diff" else fit_affine(xs, us)[:, :3]
 
     def _turn_approach(self, obs: Any, r: Readings) -> tuple[str, str]:
         n = self.n
