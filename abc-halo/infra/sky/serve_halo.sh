@@ -5,6 +5,9 @@
 #   bash abc-halo/infra/sky/serve_halo.sh Qwen/Qwen3.5-9B                       # text template
 #   TEMPLATE=qwen3.5-native.jinja IMAGES=6 bash abc-halo/infra/sky/serve_halo.sh Qwen/Qwen3.5-9B   # image mode
 #   LORA="abc-tuned=/path/in/scratch" bash abc-halo/infra/sky/serve_halo.sh Qwen/Qwen3.5-9B
+#   VLLM_GPU_MEM=0.40 VLLM_ARGS="--max-num-seqs 128" bash abc-halo/infra/sky/serve_halo.sh Qwen/Qwen3.5-9B
+#       # beside a trainer on one GPU: Qwen3.5's linear-attention layers need one Mamba cache block per
+#       # sequence, so a small memory share also needs fewer sequences
 #
 # qwen3.5-reasoning-effort.jinja refuses image parts (400 "Unexpected item type in content"):
 # image observations need qwen3.5-native.jinja.
@@ -16,9 +19,10 @@ case "$TEMPLATE" in */*) ;; *) TEMPLATE="qwen3/$TEMPLATE" ;; esac
 EXTRA="--chat-template /jinja-templates/$TEMPLATE --max-model-len ${MAX_LEN:-32768} --limit-mm-per-prompt.image ${IMAGES:-2}"
 [ -n "${REVISION:-}" ] && EXTRA="$EXTRA --revision $REVISION"
 [ -n "${LORA:-}" ] && EXTRA="$EXTRA --enable-lora --max-lora-rank ${LORA_RANK:-32} --lora-modules $LORA"
+[ -n "${VLLM_ARGS:-}" ] && EXTRA="$EXTRA $VLLM_ARGS"
 export HALO_SCRATCH="$S" HF_HOME="$S/hf"
 sudo -E docker compose -f docker-compose.vllm.yml down vllm-server >/dev/null 2>&1 || true
-VLLM_MODEL="$MODEL" VLLM_CUDA_DEVICES="${GPU:-1}" VLLM_TOOL_CALLING_FLAGS= \
+VLLM_MODEL="$MODEL" VLLM_CUDA_DEVICES="${GPU:-1}" VLLM_GPU_MEM="${VLLM_GPU_MEM:-0.85}" VLLM_TOOL_CALLING_FLAGS= \
 VLLM_REASONING_PARSER="${VLLM_REASONING_PARSER:-qwen3}" VLLM_EXTRA_ARGS="$EXTRA" \
   sudo -E docker compose -f docker-compose.vllm.yml up -d vllm-server 2>&1 | tail -1
 T0=$(date +%s)

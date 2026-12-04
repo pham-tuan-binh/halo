@@ -470,6 +470,8 @@ def run_host(args: argparse.Namespace, rest: list[str]) -> int:
         extra.append(f"--revision {args.revision}")
     if args.adapter:
         extra.append(f"--enable-lora --max-lora-rank 64 --lora-modules {served}={args.adapter}")
+    if args.server_args:
+        extra.append(args.server_args)
     server_env["VLLM_EXTRA_ARGS"] = " ".join(extra)
     started = False
     if not args.base_url:
@@ -565,6 +567,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--max-model-len", type=int, default=32768)
     p.add_argument("--server-timeout", type=float, default=1200)
     p.add_argument("--keep-server", action="store_true")
+    p.add_argument("--server-args", default="", help="Extra vLLM flags, e.g. '--max-num-seqs 128'.")
     args = p.parse_args(argv)
     args.served = "tuned" if args.adapter else args.model
     if args.out is None:
