@@ -21,7 +21,8 @@
 # Every episode: true readings, absolute gripper and target readings at each check with the offset
 # subtracted in code and the map refitted (offset_mode: subtract), the target kept from an earlier
 # view when the gripper hides it, no history redaction. Rows go through the rollout contract
-# (CONTRACT), so nothing in them depends on the model that will train on them.
+# (CONTRACT, v3: every image kept, no turn count; one row per episode, and no trained turn may read an image
+# the row lacks), so nothing in them depends on the model that will train on them.
 # Outputs under $OUT: episodes/, episodes.jsonl, report.md, checks.json, contamination.json,
 # sft/{train.jsonl,perception.jsonl,images/,manifest.json,README.md}, stages.log. Each stage resumes.
 set -euo pipefail
@@ -32,13 +33,13 @@ CHECK_VIEW=${CHECK_VIEW:-top}
 CARRIED=${CARRIED:-0}                 # share of episodes whose checks carry a static target's reading
 BIG_MISS=${BIG_MISS:-0}               # share of from-scratch episodes with a 30-50 % first move
 PERCEPTION_KINDS=${PERCEPTION_KINDS:-target,object,grippers,half,angle,held,moved,absent}
-CONTRACT=${CONTRACT:-abc-halo/baseline-sample/signal/configs/signal-v2-frozen.yaml}
+CONTRACT=${CONTRACT:-abc-halo/baseline-sample/signal/configs/signal-v3.yaml}  # every image kept, no turn count
 W=${W:-$(( $(nproc --all) - 2 ))}     # teacher simulators
 [ "$W" -ge 1 ] || W=1
 SIM=${ABC_PY:-abc-halo/.venv/bin/python}
 HALO=${HALO_PY:-abc-halo/.venv-halo/bin/python}
 T=abc-halo/scripts/make_teacher_dataset.py
-V5=(--interface minimal_v2 --max-turns 7 --explicit-check-readings --keep-occluded-target
+V5=(--interface minimal_v2 --max-turns 7 --explicit-check-readings --keep-occluded-target --hidden-turns
     --dataset teacher-v5 --check-view "$CHECK_VIEW" --carried-share "$CARRIED" --big-miss-share "$BIG_MISS")
 ABC_ROOT=${ABC_ROOT:-$($SIM -c "import sys; sys.path.insert(0, 'abc-halo'); from pipeline.stages import abc_root; print(abc_root())")}
 export ABC_ROOT LP_NUM_THREADS=1
@@ -109,7 +110,8 @@ log "$(tail -1 "$OUT/generate.log")"
 $SIM $T report --out "$OUT" > "$OUT/report.md"
 $SIM $T check --out "$OUT" --causal-sample "${CAUSAL:-80}" --workers "$W" > "$OUT/check.log" 2>&1
 log "$(grep '^check' "$OUT/check.log")"
-$HALO $T rows --out "$OUT" --grpo-config "$CONTRACT" --history-redaction 0 --workers "${W_ROWS:-$W}" > "$OUT/rows-sft.log" 2>&1
+$HALO $T rows --out "$OUT" --grpo-config "$CONTRACT" --history-redaction 0 --workers "${W_ROWS:-$W}" \
+    --full-episode-rows --require-seen-images > "$OUT/rows-sft.log" 2>&1
 log "$(tail -1 "$OUT/rows-sft.log")"
 $HALO $T perception --out "$OUT" --grpo-config "$CONTRACT" --kinds "$PERCEPTION_KINDS" --workers "${W_ROWS:-$W}" > "$OUT/perception.log" 2>&1
 log "$(tail -1 "$OUT/perception.log")"
