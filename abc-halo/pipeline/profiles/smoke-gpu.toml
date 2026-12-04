@@ -5,6 +5,10 @@ name = "smoke-gpu"
 sdk_profile = "minimal_v2"
 eval_sdk_profile = "minimal_v2_unaided"
 
+[model]
+id = "Qwen/Qwen3.5-2B"
+revision = "15852e8c16360a2fea060d615a32b45270f8a8fc"   # serve with REVISION=<this> to pin it
+
 [data]
 generator_seed = 0
 train_rows = 12

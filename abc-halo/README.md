@@ -49,14 +49,18 @@ invalid episodes, mean reward and success rate with their spread over seeds).
 `abc smoke` prints `stage=<name> status=ok` seven times and exits 0; its scores
 are 0 by construction (the stub ends every episode at once).
 
-The same targets on cloud machines, from the checkout root (outputs stay on the
-VM until fetched with `sky rsync-down`, or set `OUTPUT_URI=gs://...`):
+The same targets on cloud machines, from the checkout root. Outputs stay on the
+VM until fetched with `sky rsync-down` (or set `OUTPUT_URI=gs://...`). Autostop
+counts SkyPilot jobs, not ssh sessions: run long work with `sky exec`, or the VM
+goes down 30 minutes after its last job even while a command started over ssh
+is still running.
 
 ```bash
 sky launch -c abc-cpu   abc-halo/infra/sky/cpu.sky.yaml --infra gcp -y                       # setup + smoke
 sky exec   abc-cpu      abc-halo/infra/sky/cpu.sky.yaml --env TARGET=all --env PROFILE=full --env ARGS="--to teacher-data"
 sky launch -c abc-gpu   abc-halo/infra/sky/gpu.sky.yaml --infra gcp -y                       # smoke-gpu, Qwen3.5-2B, one L4
 sky launch -c abc-train abc-halo/infra/sky/train-h100x2.sky.yaml --use-spot -y --env TARGET=grpo --env PROFILE=full
+sky launch -c abc-judge abc-halo/infra/sky/judged-eval.sky.yaml --use-spot -y                 # the judged eval, one H100
 ```
 
 Measured from a clean clone (`cpu` = GCP n4-highcpu-32 at $1.22/h on demand;
@@ -70,6 +74,8 @@ Measured from a clean clone (`cpu` = GCP n4-highcpu-32 at $1.22/h on demand;
 | `reset-states`, `full`, seeds 0-5 | cpu | 141 s for 30 scenes, 603 states; about 20 min for seeds 0-49 | $0.05; about $0.40 | with `processes = 8` the script hangs after 32 scenes (a CPython 3.12 process-pool issue, reported to its owner); `bottle_placement` takes 50-140 s per scene |
 | `teacher-data`, `full` | cpu | 25 min | $0.51 | generate 1,200 episodes 14 min, check 2.8 min, rows 8.1 min; 644 episodes kept, 3,193 SFT rows, 4,481 images, 4.3 GB |
 | `judged-eval` inside `halo:hopper-1.3.0`, stub model | cpu | 2 min 12 s | $0.05 | all downloads (wheels 2 s, OSMesa 4 s, ABC + assets about 40 s), 2 screenings, 12 episodes |
+| `sky launch` of `gpu.sky.yaml` through `smoke-gpu` | L4 | 18 min 24 s | $0.35 | provisioning with zone failover, `host_setup.sh gpu` (stock vLLM install, `setup` 58 s), Qwen3.5-2B served, then the chain: data 46 s (screened), reset-states 13 s, teacher-data 139 s, sft and grpo checks 32 s, eval 274 s (8 real episodes, 0 invalid) |
+| `host_setup.sh halo` on top | L4 | 10 min 52 s + 58 s | $0.22 | Docker, whitehalo, `whitehalo setup --with-vllm` (pulls the Blackwell image on an L4, 45.7 GB, plus vLLM 33.7 GB), then `halo_container.sh` (our runtime in the image, ABC on scratch, OSMesa renders) |
 
 ## Pipeline
 
@@ -125,6 +131,7 @@ minutes, and everything per run is an `--env`: `TARGET`, `PROFILE`, `ARGS`
 | --- | --- | --- | --- |
 | `cpu.sky.yaml` | 32+ vCPU, 64+ GB | GL libraries, uv, `run.py setup --assets --halo-cpu` | data, reset states, teacher demonstrations, smoke |
 | `gpu.sky.yaml` | one L4, A100 or H100 | as cpu, plus NVIDIA's EGL library and stock vLLM 0.34.0 in `~/vllm-env` | `serve_vllm.sh $MODEL`, then rollouts, eval, smoke-gpu |
+| `judged-eval.sky.yaml` | a3-highgpu-1g, DLVM R580 | what a judge has: Docker + NVIDIA runtime, `whitehalo==1.3.0`, `whitehalo setup --with-vllm`, nothing of ours installed (`host_setup.sh judge`) | `run.py judged-eval` with `MODEL`, `REVISION`, `ADAPTER`, `SEED` |
 | `train-h100x2.sky.yaml` | a3-highgpu-2g, DLVM image with driver R580 | Docker + NVIDIA runtime, `whitehalo==1.3.0`, `whitehalo setup --with-vllm`, container `abc-halo` (`halo_container.sh`: whitehalo shell's flags, our runtime, ABC on scratch) | `serve_halo.sh` (Halo's vLLM on GPU 1), then a target inside the container |
 
 The scratch volume (`scratch.sh`) is `$HALO_SCRATCH`, else the largest
@@ -143,8 +150,10 @@ python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --adapter <hf-repo> -
 From the checkout root on a GPU host with Docker and Halo's images
 (`whitehalo setup --with-vllm`). The command serves the model with Halo's
 vLLM image (`docker-compose.vllm.yml`, `qwen3.5-native.jinja`, the adapter as
-a LoRA module), runs the episodes in a throwaway `halo:hopper-1.3.0`
-container and stops the server. Inside a Halo container it runs the episodes
+a LoRA module), runs the episodes in a throwaway Halo training container
+(`halo:hopper-1.3.0`, or `halo:blackwell-1.3.0` where whitehalo pulled that)
+and stops the server. `ABC_DOCKER="sudo -E docker"` where the user is not in
+the docker group. Inside a Halo container it runs the episodes
 against `--base-url` instead. Items: the fixed eval set (generator seed 0,
 eval split) and fresh eval and held-out items from generator seed `--seed`,
 `--rows` of each (default 24), screened, in the unaided deployment profile,
