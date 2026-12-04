@@ -23,8 +23,8 @@ arm (b)'s own episodes, the offset implied by its turn-1 target reading and its 
 the true offset at 0.75 (direction 0.91, error 19 units, n = 652), against 0.09 / 0.67 / 40 for the stated check
 offsets. At the probe's hover states its grasp-point reading misses by 54-71 units at any distance and height (it
 marks the gripper body, not the point between the fingertips that a top-down gripper hides), and its target
-reading degrades near the gripper (13-15 units more than 10 cm away, 65 within 2 cm); there a subtraction is no better than the stated offset (same replies:
-direction 0.73 vs 0.72, error 74 vs 71). The teacher never trained the gripper's absolute position at check
+reading degrades near the gripper (13-15 units more than 10 cm away, 65 within 2 cm); there a subtraction is no
+better than the stated offset (same replies: direction 0.73 vs 0.72, error 74 vs 71). The teacher never trained the gripper's absolute position at check
 states: in teacher-v3's true unaided rows all 782 check replies state an offset and none a gripper position.
 
 **Supervising the absolutes fixes them; supervising the offset does not.** Arm (c), which adds 3,616 of
@@ -36,8 +36,12 @@ units (arm b: 54-59), and the target minus grasp-point answers then rank with th
 
 **The smallest change**: check turns that re-read both absolutes in the current image and subtract in code (the
 teacher's `--explicit-check-readings`, teacher-v4's check format), with grasp-point and target perception rows (not
-offset rows) beside the episodes. End to end, the check format alone with arm (b)'s recipe and eval: **pending**
-(training on `abc-percept`; this section is updated with the measured reach pass rates and check-turn analysis).
+offset rows) beside the episodes. End to end, the check format alone, with arm (b)'s recipe, data draw and eval,
+raises the unaided pass rate on the fixed reach rows from 0.316 to **0.381** (paired +0.065 [+0.010, +0.117]; reach
++0.080 [+0.015, +0.150], reach_above +0.050 [-0.033, +0.138]). Its check-turn readings improve (rank of the implied
+offset 0.21 vs 0.09, error 33 vs 40 units) but are not solved: when the previous move missed by more than 100
+units (21 % of checks) the target is read next to the gripper (error 213), as in every teacher check turn it was
+trained on. Cost: no new image tokens; the check reply states two coordinate pairs instead of one.
 
 No new primitive is needed: no crop or zoom argument on `look()`, no wrist view at check turns (both measured
 useless without training), no inference-time history redaction (no effect).
@@ -145,6 +149,12 @@ truth and pose) and a subset of the variants:
 Grasp-point error (640 / 1280 / in history): (c) 21 / 23 / 22, (d) 63 / 66 / 63; target: (c) 22 / 18 / 0.0, (d)
 49 / 18 / 0.5. On a swap the stated offset moves 18 (c) and 19 (d) units, the grasp-point answer 98 (c) and 87 (d).
 
+The end-to-end adapter (b') (below; subtraction check turns, no perception rows) on 7 variants: single-turn offset
+0.07 / 0.66 / 78; implied single turn 0.17 / 0.69 / 90; in episode, current image 0.18 / 0.69 / 45, previous
+turn's image 0.06 / 0.59 / 56 (answer moves 15 units); implied in history 0.30 / 0.71 / 44 (731). Grasp-point error
+51 (single turn) and 45 (in history), between arm (b) (59, 71) and arm (c) (21, 22): the check format alone
+supervises the grasp point at check states, but less than the perception rows do.
+
 Parsed counts are 853-864 of 864 for the adapters unless shown. The crop answered in its own coordinates is scaled
 back by the crop's size (1/3), which shrinks every estimate toward zero; its lower error near zero is that scaling,
 not a better reading (rank 0.22). The base model's answers are long and often unparseable in the crop and wrist
@@ -174,15 +184,47 @@ carry height; the target's top centre pixel is visible in 9 % of states at 2.5 c
 1. **Check turns read both absolutes and subtract in code** (teacher-v4's format). It turns an unsupervised prior
    into two readings the model already makes well where it was trained, and it puts grasp-point supervision at
    hover states into the data, which teacher-v3 lacked.
-2. **Read the target from a separated view, not under the gripper**: within 2 cm the target is occluded and
-   misread; the target does not move in reach tasks, so the check cell can carry the earlier reading or re-read it
-   from the hover height (10 cm: 10 % occluded), and descend only in z.
-3. **No new primitive, no crop, no wrist view at check turns** (measured above); no inference-time redaction.
-4. **Training-time redaction** of earlier coordinates (CaPtain's p = 0.2) is untested here; teacher-v4 includes it.
+2. **Carry the target, re-read the gripper.** Within 2 cm of the gripper the target is occluded (single-turn error
+   65 units at 640x480) and, after a missed move, re-read next to the gripper (end-to-end error 213 when the true
+   offset exceeds 100 units). A reach target does not move, and the turn-1 reading is good (19 units): the check
+   cell can carry it, or re-read it only from the hover height (10 cm: 10 % of states under half visible), and
+   descend only in z. Untested end to end.
+3. **Absolute-reading data at off-target states**: grasp-point and target perception rows (arm c: grasp point
+   21-23 units at hover states, arm b 54-59) and check turns from states where the arm missed (teacher-v4's
+   student states).
+4. **No new primitive, no crop, no wrist view at check turns** (measured above); no inference-time redaction.
+5. **Training-time redaction** of earlier coordinates (CaPtain's p = 0.2) is untested here; teacher-v4 includes it.
 
 ## End to end: teacher-v3's draw with subtraction checks, arm (b)'s recipe
 
-Pending.
+**Data.** `make_teacher_dataset.py generate --explicit-check-readings` on teacher-v3's exact draw (`--generator-seed 0
+--episodes 1600 --interface minimal_v2 --unaided-share 0.5 --noised-share 0.25 --max-turns 7`, same spec ids), then
+`check` (leaks 0; causal replay 29/30 episodes, 103/104 turns) and `rows` through `signal-v2-frozen.yaml`: 1,024 kept
+episodes, 4,213 rows. Unaided check turns re-read the grasp point and the target in the current image, refit the map
+by least squares over every logged (pose, reading) pair and compute `rel = np.subtract(target, gripper)` in code;
+aided check turns are unchanged (marker path). Teacher success where the format applies: true unaided 497/627
+(teacher-v3: 500/627); true aided 334/613 (334/613); noised unaided falls from 84/179 to 35/179 (noised absolutes
+subtracted; not trained on). A control with the flag off reproduces teacher-v3's unaided episodes exactly (627/627
+same phases, turns and reading counts, 500 successes); aided episodes differ in 44/613 (teacher code changes since
+teacher-v3), so the aided rows of the two arms are not identical.
+
+**Training and eval** as arm (b): the `reading_source == true` rows (3,443; 3,283 train after the by-episode split,
+arm (b) 3,430), `sft-warmstart-qwen3.5-9b.yaml`, `--max_steps=728` (1 h 43 min on one H100), checkpoint 726
+merged, grpo-pilot's fixed reach rows, unaided, 8 samples, 7 turns (1,007 s, 0 invalid).
+
+| arm | reach_above | reach | pooled | objective | final dist cm | groups with variance | turn-1 target / gripper error |
+|---|---|---|---|---|---|---|---|
+| (b) offset check turns | 0.360 [0.285, 0.445] | 0.273 [0.210, 0.335] | 0.316 [0.263, 0.367] | 0.484 | 9.9 | 0.84 | 21 / 9 |
+| (b') subtraction check turns | 0.410 [0.335, 0.485] | 0.352 [0.282, 0.427] | 0.381 [0.330, 0.435] | 0.562 | 9.2 | 0.86 | 19 / 8 |
+| paired (b') − (b) | +0.050 [-0.033, +0.138] | +0.080 [+0.015, +0.150] | +0.065 [+0.010, +0.117] | | | | |
+
+**Check turns of (b')'s rollouts** (image units, `checkturns.py`): all 1,575 check turns state both absolutes;
+target error 11.7, grasp point 21.8 units. The difference against the true offset: rank 0.21 (arm b's stated offset
+0.09), dx / dy 0.57 / 0.32 (0.42 / 0.29), direction 0.70 (0.67), error 33 (40); through the map in cm
+(`warmstart/offsets.py`): rank 0.105 (0.041), direction 0.46 (0.39). By true offset: under 100 units (1,249 checks)
+target error 8.5 and grasp point 21.3, offset error 22-34; over 100 units (326 checks) target 213 and grasp point
+23.4. The remaining failure is the target re-read when the arm is far from where it meant to be, a state no teacher
+check turn shows; the turn-1 target reading (19 units) would serve, since reach targets do not move.
 
 ## Reproduce
 
@@ -199,6 +241,12 @@ abc-halo/.venv/bin/python abc-halo/baseline-sample/percept/checkturns.py --run <
 ```
 
 Every step appends a record (step, commit, start, seconds, exit code) to `<scratch>/abc-runs/percept/record.jsonl`.
+Results not in git (size): replies, probe JSON, eval rollouts and the (b') adapter under `abc-halo/runs/percept/` on
+the project host (`vm/`, `vm2/`, `e2e/`).
+
+**Spend.** Two spot a3-highgpu-1g VMs (one H100, 26 vCPU). The first ran 14:46-~18:50 UTC and was lost to spot
+during the end-to-end training (SkyPilot's estimate was $8.46 at 2 h 53 min, $3.22/h catalogue; about $13 over its
+~4 h); the second 3 h 42 min, $14.80 by SkyPilot's estimate ($4.20/h catalogue). About $28 in all, both torn down.
 Measured (record.jsonl): states 308 s (120 scenes, 22 simulator processes in the container), requests 127 s,
 serving 230 s to ready, 46,656 replies 7,957 s (~350 per minute, concurrency 64, sharing the CPUs with the
 teacher generation for the first 50 min); teacher generation 2,359 s (treatment) and 2,695 s (control) on 10-12
