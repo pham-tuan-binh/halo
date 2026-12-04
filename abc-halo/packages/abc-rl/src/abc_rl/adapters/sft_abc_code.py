@@ -31,6 +31,7 @@ import random
 import re
 import shutil
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -358,6 +359,20 @@ def episode_rows(
     return rows, used_all
 
 
+def _episode_job(
+    job: tuple[str, str, str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Worker: one episode's rows, its images copied under ``<out_dir>/images/<episode>``."""
+    run_dir, out_dir, root, kw = Path(job[0]), Path(job[1]), job[2], job[3]
+    prefix = f"images/{run_dir.name}"
+    rows, used = episode_rows(run_dir, image_prefix=f"{root}/{prefix}", **kw)
+    for rel in used:
+        target = out_dir / prefix / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(run_dir / rel, target)
+    return rows, used
+
+
 def write_rows(
     run_dirs: Sequence[str | Path],
     out_dir: str | Path,
@@ -367,8 +382,11 @@ def write_rows(
     file_name: str = "train.jsonl",
     image_root: str | None = None,
     history_redaction: float = 0.0,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Write ``<out_dir>/<file_name>`` and copy every referenced image under ``<out_dir>/images``.
+
+    ``workers`` processes replay episodes in parallel; rows keep the order of ``run_dirs``.
 
     Image parts name ``<image_root>/images/<episode>/...``; ``image_root`` defaults to the
     absolute ``out_dir`` (``abc-halo/infra/sft/relocate_rows.py`` moves rows to another root).
@@ -377,21 +395,21 @@ def write_rows(
     out_dir.mkdir(parents=True, exist_ok=True)
     root = image_root or str(out_dir.resolve())
     stats = {"episodes": 0, "rows": 0, "images": 0, "tokens_est": [], "assistant_turns_in_rows": 0}
-    with open(out_dir / file_name, "w") as f:
-        for run_dir in run_dirs:
-            run_dir = Path(run_dir)
-            prefix = f"images/{run_dir.name}"
-            rows, used = episode_rows(
-                run_dir,
-                environment_kwargs=environment_kwargs,
-                max_turns=max_turns,
-                image_prefix=f"{root}/{prefix}",
-                history_redaction=history_redaction,
-            )
-            for rel in used:
-                target = out_dir / prefix / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(run_dir / rel, target)
+    jobs = [
+        (
+            str(d),
+            str(out_dir),
+            root,
+            {
+                "environment_kwargs": environment_kwargs,
+                "max_turns": max_turns,
+                "history_redaction": history_redaction,
+            },
+        )
+        for d in run_dirs
+    ]
+    with open(out_dir / file_name, "w") as f, ProcessPoolExecutor(max(1, workers)) as pool:
+        for rows, used in pool.map(_episode_job, jobs, chunksize=4):
             for row in rows:
                 f.write(json.dumps(row) + "\n")
                 stats["tokens_est"].append(row["tokens_est"])

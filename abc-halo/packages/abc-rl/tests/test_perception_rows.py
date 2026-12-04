@@ -5,7 +5,14 @@ from __future__ import annotations
 import json
 import random
 
-from abc_rl.adapters.sft_perception import QUESTION_KINDS, _qa, blind_baseline
+import pytest
+from abc_rl.adapters.sft_perception import (
+    QUESTION_KINDS,
+    _qa,
+    blind_baseline,
+    is_target_hidden,
+    perception_rows,
+)
 
 
 def _truth(tool_left=(200, 500), tool_right=(800, 520), target=(620, 440), held=(), angle=35.0):
@@ -75,3 +82,34 @@ def test_history_redaction_hides_every_stated_image_coordinate():
     assert "412" not in out and "263" not in out and "390" not in out and "-10" not in out
     assert out.count("(…)") == 3 and "x=…" in out
     assert redact_coordinates("go((p[0] + 0.035, p[1], 0.14))") == "go((p[0] + 0.035, p[1], 0.14))"
+
+
+def test_a_target_hidden_under_a_gripper_is_not_re_read():
+    rng = random.Random(0)
+    near = _truth()
+    near["target"]["tool_dist_m"] = {"left": 0.30, "right": 0.03}
+    far = _truth()
+    far["target"]["tool_dist_m"] = {"left": 0.30, "right": 0.12}
+    assert is_target_hidden(near["target"]) and not is_target_hidden(far["target"])
+    for kind in ("target", "offset", "angle"):
+        assert _qa(kind, [near], rng, []) is None, kind
+        assert _qa(kind, [far], rng, []) is not None, kind
+    assert _qa("grippers", [near], rng, []) is not None
+    held = _truth(held=("right",))
+    held["target"]["tool_dist_m"] = {"left": 0.30, "right": 0.01}
+    assert not is_target_hidden(held["target"])  # a held object is asked about as held
+    assert not is_target_hidden(_truth()["target"])  # truths recorded before the field
+
+
+def test_unknown_question_kinds_are_refused(tmp_path):
+    with pytest.raises(ValueError, match="Expected kinds"):
+        perception_rows(
+            tmp_path,
+            environment_kwargs={},
+            max_turns=7,
+            image_prefix="x",
+            per_turn=2,
+            absent_pool=[],
+            seed=0,
+            kinds=["target", "offsets"],
+        )

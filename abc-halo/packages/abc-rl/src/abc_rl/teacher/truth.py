@@ -80,6 +80,12 @@ def image_truth(oracle: Any, time_s: float) -> dict[str, Any]:
             "angle_deg": angle,
             "aspect": round(ratio, 2),
             "held_by": list(holding_arms(state, target.name)),
+            # Horizontal distance from each grasp point (W, metres): under ~5 cm the gripper
+            # hides the target from the top view, and a reading is kept from an earlier view.
+            "tool_dist_m": {
+                a: round(float(np.hypot(*(np.subtract(oracle.tool(a)[:2], target.center[:2])))), 3)
+                for a in ARMS
+            },
         },
         "objects": objects,
         "labels": sorted({o["label"] for o in objects} | {target.designator}),

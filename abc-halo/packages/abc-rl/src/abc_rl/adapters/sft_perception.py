@@ -23,6 +23,7 @@ import random
 import shutil
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,10 @@ QUESTION_KINDS = (
     "absent",
 )
 _COORDS = "Give image coordinates (x, y), each 0-1000, x from the left edge, y from the top."
+#: Teacher phases whose observation is a check state (hover, close range, over the goal).
+CHECK_PHASES = ("check", "low", "carry_check")
+#: The target counts as hidden under a gripper this close (W, horizontal), as in the teacher.
+OCCLUDED_M = 0.05
 _INTRO = (
     "Before writing any code, answer from the images only; no cell runs for this answer. ",
     "Look first, code later. Answer from the images only: ",
@@ -79,12 +84,21 @@ def _words(d: Sequence[int]) -> str:
     return f"{h}, {v}"
 
 
+def is_target_hidden(target: dict[str, Any] | None) -> bool:
+    """The target lies within ``OCCLUDED_M`` of a grasp point and is not held (older truths: never)."""
+    if target is None or target.get("held_by"):
+        return False
+    return min((target.get("tool_dist_m") or {}).values(), default=1.0) < OCCLUDED_M
+
+
 def _qa(kind: str, truths: list[dict[str, Any]], rng: random.Random, absent: list[str]):
     """(question, answer, label) for one question kind, or None when it does not apply."""
     last = truths[-1]
     t = last["target"]
     if t is None and kind in ("target", "offset", "half", "angle", "held"):
         return None
+    if kind in ("target", "offset", "angle") and is_target_hidden(t):
+        return None  # taught behaviour: keep the reading from the earlier separated view
     d = t["designator"] if t is not None else ""
     if kind == "target":
         q = f"Where is {d} in the last image? {_COORDS}"
@@ -186,8 +200,16 @@ def perception_rows(
     per_turn: int,
     absent_pool: list[str],
     seed: int,
+    kinds: Sequence[str] | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    """Question rows from every turn's observation of one recorded episode."""
+    """Question rows from every turn's observation of one recorded episode.
+
+    ``kinds`` restricts the question kinds; check-state observations get one more question,
+    weighted toward the target and the grasp points."""
+    allowed = list(kinds or QUESTION_KINDS)
+    unknown = sorted(set(allowed) - set(QUESTION_KINDS))
+    if unknown:
+        raise ValueError(f"Expected kinds in {list(QUESTION_KINDS)}, got {unknown}")
     run_dir = Path(run_dir)
     episode = json.loads((run_dir / "episode.json").read_text())
     tags = episode_tags(episode)
@@ -223,16 +245,20 @@ def perception_rows(
         truths = [truth.get(times.get(r, -1.0)) for r in rels]
         if not parts or any(x is None for x in truths):
             continue
-        kinds = list(_WEIGHTS)
+        phase = ((turn.get("policy_output") or {}).get("teacher") or {}).get("phase")
+        at_check = phase in CHECK_PHASES
+        pool = [x for x in _WEIGHTS if x in allowed]
         weights = dict(_WEIGHTS)
+        if at_check:
+            weights["target"] = weights["grippers"] = 8
         if len(truths) >= 2:
             weights["moved"] = 6  # a probe observation: the gripper's motion is visible
         if (truths[-1]["target"] or {}).get("held_by"):
             weights["held"] = 8  # few states hold the target; ask whenever one does
         chosen: list[str] = []
-        while len(chosen) < per_turn and kinds:
-            kind = rng.choices(kinds, weights=[weights[x] for x in kinds])[0]
-            kinds.remove(kind)
+        while len(chosen) < per_turn + at_check and pool:
+            kind = rng.choices(pool, weights=[weights[x] for x in pool])[0]
+            pool.remove(kind)
             qa = _qa(kind, truths, rng, absent_pool)
             if qa is None:
                 continue
@@ -256,6 +282,7 @@ def perception_rows(
                     "row_kind": "perception",
                     "source": "reset_state" if episode.get("state_truth") else "teacher_episode",
                     "question": kind,
+                    "phase": phase,
                     "label": json.dumps(label),
                     **{**tags, "reading_source": "true", "noise_scale": 0.0},
                     "n_assistant": 1,
@@ -319,6 +346,19 @@ def blind_baseline(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _perception_job(job: tuple[str, str, str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Worker: one episode's perception rows, its images copied under ``<out_dir>/images``."""
+    run_dir, out_dir, root, kw = Path(job[0]), Path(job[1]), job[2], job[3]
+    prefix = f"images/{run_dir.name}"
+    rows, used = perception_rows(run_dir, image_prefix=f"{root}/{prefix}", **kw)
+    for rel in used:
+        target = out_dir / prefix / rel
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(run_dir / rel, target)
+    return rows
+
+
 def write_perception(
     run_dirs: Sequence[str | Path],
     out_dir: str | Path,
@@ -329,32 +369,28 @@ def write_perception(
     seed: int = 0,
     image_root: str | None = None,
     file_name: str = "perception.jsonl",
+    kinds: Sequence[str] | None = None,
+    workers: int = 1,
 ) -> dict[str, Any]:
-    """Write perception rows (and the images they use) next to the episode rows."""
+    """Write perception rows (and the images they use) next to the episode rows; ``workers``
+    processes replay episodes in parallel, rows in the order of ``run_dirs``."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     root = image_root or str(out_dir.resolve())
     episodes = [json.loads((Path(d) / "episode.json").read_text()) for d in run_dirs]
     pool = label_pool(episodes)
     rows_all: list[dict[str, Any]] = []
-    with open(out_dir / file_name, "w") as f:
-        for run_dir in run_dirs:
-            run_dir = Path(run_dir)
-            prefix = f"images/{run_dir.name}"
-            rows, used = perception_rows(
-                run_dir,
-                environment_kwargs=environment_kwargs,
-                max_turns=max_turns,
-                image_prefix=f"{root}/{prefix}",
-                per_turn=per_turn,
-                absent_pool=pool,
-                seed=seed,
-            )
-            for rel in used:
-                target = out_dir / prefix / rel
-                if not target.exists():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(run_dir / rel, target)
+    shared = {
+        "environment_kwargs": environment_kwargs,
+        "max_turns": max_turns,
+        "per_turn": per_turn,
+        "absent_pool": pool,
+        "seed": seed,
+        "kinds": list(kinds) if kinds else None,
+    }
+    jobs = [(str(d), str(out_dir), root, shared) for d in run_dirs]
+    with open(out_dir / file_name, "w") as f, ProcessPoolExecutor(max(1, workers)) as ex:
+        for rows in ex.map(_perception_job, jobs, chunksize=4):
             for row in rows:
                 f.write(json.dumps(row) + "\n")
             rows_all += rows
@@ -362,6 +398,7 @@ def write_perception(
         "rows": len(rows_all),
         "episodes": len(run_dirs),
         "by_question": dict(Counter(r["question"] for r in rows_all)),
+        "at_check_state": sum(r["phase"] in CHECK_PHASES for r in rows_all),
         "by_profile": dict(Counter(r["sdk_profile"] for r in rows_all)),
         "by_perturbation": dict(Counter(str(r["perturbation"]) for r in rows_all)),
         "absent_label_pool": len(pool),
