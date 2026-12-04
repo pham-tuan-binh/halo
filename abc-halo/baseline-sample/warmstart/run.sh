@@ -6,7 +6,9 @@
 #   bash abc-halo/baseline-sample/warmstart/run.sh data            # eval rows (grpo-pilot's), touch/grasp_lift rows, reset rows
 #   bash abc-halo/baseline-sample/warmstart/run.sh train           # Halo SFT, an adapter every third of an epoch
 #   bash abc-halo/baseline-sample/warmstart/run.sh model step363 main aided   # serve one model, run suites on it
+#   bash abc-halo/baseline-sample/warmstart/run.sh merge step121 step242      # merge adapters ahead of serving
 #   bash abc-halo/baseline-sample/warmstart/run.sh all             # prep, data, train, base + every adapter on main
+#   bash abc-halo/baseline-sample/warmstart/run.sh study           # what this study ran, in its order (see the case)
 #
 # Models: base, or stepN (checkpoint-N merged into the base). Suites (rows x samples, profile, contract):
 #   main    grpo-pilot's fixed eval rows (eval split, generator seed 1602, 100 rows, mild), 8 samples, unaided
@@ -33,7 +35,7 @@ MODEL=Qwen/Qwen3.5-9B
 REVISION=c202236235762e1c871ad0ccb60c8ee5ba337b9a
 PILOT_CONTRACT=abc-halo/configs/grpo-pilot-9b-reach.yaml
 RESET_CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v2-frozen.yaml
-PROCS="${PROCS:-8}" CONC="${CONC:-5}"
+PROCS="${PROCS:-8}" CONC="${CONC:-6}"
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
 log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
@@ -89,6 +91,11 @@ EOF
 train() {
     local dir="$OUT/train" cfg="$OUT/train.yaml"
     [ -f "$dir/done" ] && { log "train: done already"; return 0; }
+    if sudo docker exec abc-halo pgrep -f "[s]cripts/training/sft.py" >/dev/null; then
+        log "train: a trainer is running; waiting for $dir/done"
+        until [ -f "$dir/done" ]; do sleep 60; done
+        return 0
+    fi
     mkdir -p "$dir"
     python3 - "$CONFIG" "$cfg" "$OUT/split/dataset" <<'EOF'
 import re, sys
@@ -105,29 +112,57 @@ EOF
     log "train: done"
 }
 
-stop_server() { sudo docker compose -f docker-compose.vllm.yml down vllm-server >/dev/null 2>&1 || true; }
+stop_server() { sudo HALO_SCRATCH="$S" docker compose -f docker-compose.vllm.yml down vllm-server >/dev/null 2>&1 || true; }
+
+merge() {  # merge stepN: checkpoint-N merged into the base (CPU, streaming), with the processor beside it
+    local name="$1" step="${1#step}" merged="$OUT/merged/$1"
+    [ -f "$merged/config.json" ] && return 0
+    log "merge checkpoint-$step"
+    record "merge-$name" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
+        --adapter_dir "$OUT/train/checkpoint-$step" --output_dir "$merged" --base_revision "$REVISION"
+    "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
+AutoProcessor.from_pretrained('$MODEL', revision='$REVISION').save_pretrained(sys.argv[1])" "$merged"
+}
 
 serve() {  # serve NAME; sets SERVED
     local name="$1"
     if [ "$name" = base ]; then
         SERVED="$MODEL"
     else
-        local step="${name#step}" merged="$OUT/merged/$name"
-        SERVED="$merged"
-        if [ ! -f "$merged/config.json" ]; then
-            stop_server
-            log "merge checkpoint-$step"
-            record "merge-$name" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
-                --adapter_dir "$OUT/train/checkpoint-$step" --output_dir "$merged" --base_revision "$REVISION"
-            "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
-AutoProcessor.from_pretrained('$MODEL', revision='$REVISION').save_pretrained(sys.argv[1])" "$merged"
-        fi
+        merge "$name"
+        SERVED="$OUT/merged/$name"
     fi
     if curl -sf localhost:8000/v1/models 2>/dev/null | grep -q "\"id\":\"$SERVED\""; then return 0; fi
     local rev=""
     [ "$name" = base ] && rev="$REVISION"
-    record "serve-$name" env REVISION="$rev" GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES=4 \
-        bash abc-halo/infra/sky/serve_halo.sh "$SERVED"
+    if [ -n "${SIDE_MEM:-}" ]; then
+        record "serve-$name" serve_beside_training "$SERVED" "$rev"
+    else
+        record "serve-$name" env REVISION="$rev" GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES=4 \
+            bash abc-halo/infra/sky/serve_halo.sh "$SERVED"
+    fi
+}
+
+serve_beside_training() {  # serve_halo.sh's server with a share of the GPU the trainer leaves free (SIDE_MEM=0.40)
+    # Qwen3.5's linear-attention layers take one Mamba cache block per sequence: at 40 % of an H100 there are
+    # 616, below vLLM's default max_num_seqs (1024), so the sequence count is capped as well.
+    local model="$1" rev="$2"
+    local extra="--chat-template /jinja-templates/qwen3/qwen3.5-native.jinja --max-model-len 32768 \
+--limit-mm-per-prompt.image 4 --max-num-seqs ${SIDE_SEQS:-128}"
+    [ -n "$rev" ] && extra="$extra --revision $rev"
+    stop_server
+    HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES=0 VLLM_TOOL_CALLING_FLAGS= \
+    VLLM_REASONING_PARSER=qwen3 VLLM_EXTRA_ARGS="$extra" VLLM_GPU_MEM="$SIDE_MEM" \
+        sudo -E docker compose -f docker-compose.vllm.yml up -d vllm-server 2>&1 | tail -1
+    local t0
+    t0=$(date +%s)
+    until curl -sf localhost:8000/health >/dev/null; do
+        sleep 5
+        if [ $(( $(date +%s) - t0 )) -gt 900 ] || ! sudo docker ps --format '{{.Status}}' | grep -q .; then
+            echo "serve failed"; stop_server; return 1
+        fi
+    done
+    echo "served model=$model beside training mem=$SIDE_MEM after=$(( $(date +%s) - t0 ))s"
 }
 
 rollouts() {  # rollouts NAME SUITE ROWS SAMPLES CONTRACT [extra rollouts.py flags]
@@ -174,6 +209,19 @@ prep) prep ;;
 data) data ;;
 train) train ;;
 model) shift; model "$@" ;;
+merge) shift; for m in "$@"; do merge "$m"; done ;;
+curve)  # loss curves from the last checkpoint's trainer_state.json (the console log may be partial)
+    last=$(ls -d "$OUT/train"/checkpoint-* | sort -t- -k2 -n | tail -1)
+    python3 - "$last/trainer_state.json" <<'EOF2' | tee "$OUT/curve.json"
+import json, sys
+h = json.load(open(sys.argv[1]))["log_history"]
+train = [(e["step"], round(float(e["loss"]), 4)) for e in h if "loss" in e]
+evals = [(e["step"], round(float(e["eval_loss"]), 4), round(float(e["eval_mean_token_accuracy"]), 4)) for e in h if "eval_loss" in e]
+def mean(xs): return round(sum(xs) / len(xs), 4)
+print(json.dumps({"train_loss_mean_per_121_steps": [(lo, mean([l for s, l in train if lo < s <= lo + 121])) for lo in range(0, max(s for s, _ in train), 121)],
+                  "train_loss_first": train[:3], "eval": evals}, indent=1))
+EOF2
+    ;;
 stop) stop_server ;;
 all)
     prep
@@ -181,6 +229,18 @@ all)
     train
     model base main aided
     for c in "$OUT/train"/checkpoint-*; do model "step${c##*-}" main; done
+    ;;
+study)  # the study's order after train: both epoch ends first, then base, then the other adapters, then extras
+    prep
+    data
+    train
+    for c in "$OUT/train"/checkpoint-*; do merge "step${c##*-}"; done
+    model step726 main
+    model step363 main
+    model base main aided probe rungs2 strong
+    for s in 121 242 484 605; do model "step$s" main; done
+    model step726 aided probe
+    model step363 aided probe
     ;;
 *) echo "unknown step $1"; exit 2 ;;
 esac
