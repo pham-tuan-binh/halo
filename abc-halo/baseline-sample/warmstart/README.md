@@ -1,0 +1,292 @@
+# Warm start: does SFT on teacher demonstrations put the reach rungs in the pass band?
+
+The question (Q7 and Q8 in the project's experiment ledger): does a supervised warm
+start on the privileged teacher's demonstrations (`teacher-v2`) lift Qwen3.5-9B into
+a learnable pass band (roughly 0.2-0.8) on the reach rungs, unaided, and is what it
+learns skill or a memorised script?
+
+## Answer
+
+**Partly.** Two epochs of LoRA SFT (`step726`) raise the unaided pass rate on
+grpo-pilot's fixed eval rows from 0.030 to **0.193** on `reach_above` (the lower
+edge of the band) and from 0.022 to **0.043** on `reach` (still below it); 85 % of
+groups of 8 now carry reward variance (base 45 %). With the gripper position given
+(`minimal_v2`, aided) the same adapter reaches **0.365** and **0.290**: both reach
+rungs are in the band.
+
+What the warm start teaches: valid cells (1.00, base 0.93), the probe-and-map
+procedure (one probe cell, a fitted 2x3 image map, a first move to the target),
+**absolute readings of the target and the gripper from the image** at turn 1
+(median error 30 grid units against the true projection, base 165; the readings
+move when the image is swapped), and honest stops (`done("Not completed: ...")` in
+303 of 347 stops; the base model claims success in 140 of 140 stops, 139 of them wrongly).
+
+What it does not teach: **perception in the correction loop.** The offset readings
+of the check turns ("the target sits 39 grid units right of and 50 below the
+gripper tip") do not depend on the true offset at all: rank correlation -0.001
+between the model's estimated and the true distance over 1,407 checks; the
+estimate's median is 3.5 cm whether the target is 2 cm or 35 cm away, and it
+points the right way in 24 % of checks (a random direction: 33 %). The same
+measurement on the teacher's own episodes: 0.54 and 67 %. The model learned the
+distribution of the teacher's offset numbers, not the reading: its stated offsets
+have the teacher's median (-2, +24) grid units exactly. Passes come almost
+entirely from the first, map-based move.
+
+It is not a memorised script in the earlier sense (`runs/posttrain`): no cell
+other than the fixed stop line equals a training cell with its numbers, and the
+cells are as close to the training cells as the teacher's own held-out episodes
+are to them once numbers are normalised.
+
+## What was run
+
+**Training.** `configs/sft-warmstart-qwen3.5-9b.yaml`: the teacher's recipe
+(stock Halo SFT-VLM, LoRA r 32 / alpha 64 on q/k/v/o/gate/up/down, lr 1e-4 cosine,
+10 warm-up steps, batch 8 rows, 16k tokens, `qwen3.5-native.jinja`) on
+`teacher-v2`, 2 epochs, seed 0, an adapter and a validation loss every 121 steps.
+The LoRA reaches the MLP of all 32 layers and the attention of the 8
+full-attention layers (128 merged tensors), not the linear-attention projections
+or the vision tower. 728 steps took 6,755 s on one H100 the first time (that VM
+and its adapters were lost, below) and about 1 h 48 min the second; validation
+loss 0.0726 at step 121 against 0.0720 the first time.
+
+Validation is held out **by episode**: `split_rows.py` puts 34 of the 677
+episodes (147 of 3,052 rows) in the `test` split of a `save_to_disk` dataset,
+which Halo keeps when `test_size` is unset. Halo's VLM SFT trains every
+assistant turn of a row (`train_on_last_assistant_only` is refused there) and a
+row repeats the episode's earlier turns, so a turn is trained 3.0 times on
+average: turn 1 (the probe cell) 4.5 times, turn 7 once (`split.json`).
+
+| step | 121 | 242 | 363 | 484 | 605 | 726 |
+| --- | --- | --- | --- | --- | --- | --- |
+| validation loss | 0.0726 | 0.0685 | 0.0680 | 0.0673 | 0.0679 | 0.0679 |
+
+(second run; the first run's values agree to 0.0006). Training loss falls from
+1.16 to 0.064 and opens no gap to validation; the floor is the noised reading
+numbers.
+
+**Evaluation.** Closed loop through `rollouts.py` (Halo's eval episode loop,
+`abc_code`, image observations); each adapter merged into the base
+(`merge_peft_adapters.py --streaming`, about a minute) and served by Halo's vLLM
+image. Rows and contract are grpo-pilot's: eval split, generator seed 1602, 100
+rows (reach_above and reach, 20 per family), `mild`, `minimal_v2_unaided`,
+`grpo-pilot-9b-reach.yaml` (T=0.7, 7 turns, 15k tokens per episode); the rows
+regenerated on the VM are byte-identical to grpo-pilot's (sha256 `c125e421`).
+Eight samples per row, so a row is a GRPO group of 8. Intervals are 95 %
+bootstraps over rows (`analyze.py`, which imports grpo-pilot's metric code and
+reproduces its base table from its own episodes). 0 invalid episodes in every run.
+
+## Results
+
+Unaided, 800 episodes per model (`results/main.json`):
+
+| model | reach_above pass | reach pass | groups with variance | final distance cm | valid cells | turns |
+| --- | --- | --- | --- | --- | --- | --- |
+| base | 0.030 [0.015, 0.048] | 0.022 [0.007, 0.043] | 0.45 | 27.0 | 0.94 | 6.7 |
+| step121 | 0.058 [0.033, 0.087] | 0.007 [0.000, 0.018] | 0.47 | 29.9 | 0.98 | 6.8 |
+| step242 | 0.087 [0.058, 0.120] | 0.037 [0.015, 0.062] | 0.68 | 22.5 | 1.00 | 6.6 |
+| step363 (1 epoch) | 0.138 [0.098, 0.180] | 0.050 [0.027, 0.077] | 0.81 | 18.0 | 1.00 | 6.4 |
+| step484 | 0.130 [0.092, 0.168] | 0.025 [0.007, 0.048] | 0.76 | 18.2 | 1.00 | 6.5 |
+| step605 | 0.155 [0.117, 0.193] | 0.037 [0.020, 0.058] | 0.83 | 17.1 | 1.00 | 6.3 |
+| step726 (2 epochs) | **0.193 [0.145, 0.240]** | **0.043 [0.022, 0.068]** | 0.85 | 16.4 | 1.00 | 6.3 |
+
+Paired against base on the same rows, step726: reach_above +0.163
+[+0.112, +0.215], reach +0.020 [-0.003, +0.043]; mean objective 0.170 against
+0.042. Closed-loop skill keeps growing after the validation loss flattens:
+step121 is no better than base although its loss is within 0.005 of the end.
+Groups with variance counts rows whose 8 objectives are not all equal (partial
+credit included).
+
+Aided (`--sdk-profile minimal_v2`, same rows, 4 samples; `results/aided.json`):
+
+| model | reach_above pass | reach pass | final distance cm |
+| --- | --- | --- | --- |
+| base | 0.010 [0.000, 0.025] | 0.025 [0.005, 0.050] | 23.3 |
+| step363 | 0.245 [0.170, 0.325] | 0.215 [0.135, 0.295] | 13.1 |
+| step726 | 0.365 [0.265, 0.465] | 0.290 [0.210, 0.370] | 11.9 |
+
+Further rungs, starts and the `strong` band, unaided, 8 samples unless marked
+(`results/rungs2.json`, `strong.json`, `resets-step726.json`, `resets3.json`,
+`full.json`):
+
+| rows | base | step726 | in the band |
+| --- | --- | --- | --- |
+| touch (eval split, generator seed 1603, 17 rows) | 0.015 | 0.059 [0.022, 0.103] | no |
+| grasp_lift (15 rows) | 0.000 | 0.017 [0.000, 0.042] | no |
+| reach_above / reach under `strong` (4 samples) | 0.020 / 0.010 | 0.120 / 0.055 | no |
+| reset near_goal 0-2 / 2-8 / 8-15 cm (6 rows each) | 0.39 / 0.29 / 0.21 (resets study) | 0.56 / 0.27 / 0.08 | 0-2 and 2-8 cm |
+| reset near_object 1-5 / 5-10 / 10-25 cm | 0/48 each (resets study) | 0/48 each | no |
+| reset stable_grasp | 0/112 (resets study) | 0/48 | no |
+| full tasks (42 rows: 10 per task, 6 for each bottle task) | 0/336 | 0/336 | no |
+
+The reset rows are the resets study's (`resets/rows/study.jsonl`, train seeds
+0-9, `mild`, contract `signal-v2-frozen.yaml`); its base numbers include 8 more
+rows per near_goal bin. Full tasks: eval split, generator seed 1604 (`run.sh
+data`), handover, bottle_placement, bottle_throw, grab_from_clutter,
+put_relative, unaided. In handover the base model never grasps (80/80
+`never_grasped`); step726 grasps in 6 of 80 episodes and never transfers.
+
+### The mixed adapter (noised readings, grasp prefixes)
+
+`mix-v1-noised-grasp` (`configs/sft-warmstart-mix-qwen3.5-9b.yaml`): teacher-v2
+plus the `traj-v1` rows (ABC expert recordings written as cells) whose assistant
+turns are all `probe`, `approach` or `check` (11,673 of 18,209 rows, 3,372
+episodes; no carry, hand-over or place turn is trained, because those cells replay
+expert key poses), validation = teacher-v2's held-out episodes plus traj-v1's own
+validation split (held out by source recording). 14,578 rows, one epoch, 1,823
+steps at 8 rows per step on 4 H100 (torchrun, 5,056 s; validation loss 0.0760 to
+0.0684). Every reading in its data is noised, so it is the baseline of the
+ablation below, not the GRPO starting point.
+
+| rows | step726 | mix step1823 |
+| --- | --- | --- |
+| reach_above (main rows) | 0.193 [0.145, 0.240] | 0.237 [0.188, 0.290] |
+| reach | 0.043 [0.022, 0.068] | 0.083 [0.052, 0.115] |
+| touch / grasp_lift | 0.059 / 0.017 | 0.154 [0.103, 0.206] / 0.017 |
+| reset near_goal 0-2 / 2-8 / 8-15 cm | 0.56 / 0.27 / 0.08 | 0.69 / 0.27 / 0.02 |
+| reset near_object, stable_grasp | 0 | 0 |
+| full tasks | 0/336 | 0/336; handover grasped 30/80, put_relative non-zero 24/80 |
+| turn-1 target error, median / within 50 | 30 / 0.65 | 29 / 0.74 |
+| check-turn offsets: rank correlation / right direction | -0.001 / 0.24 | 0.074 / 0.29 |
+
+Paired against step726 on the reach rows: +0.043 [+0.005, +0.079] pooled. The
+grasp prefixes add reaching and closing on the object, and touch rises; nothing
+about perception in the correction loop changes.
+
+### Ablation: noised versus true readings (running)
+
+The owner's hypothesis: the model imitates the distribution of the teacher's
+readings because the readings were noised; supervising them with the true value
+should teach perception. Arms on `teacher-v3` (true projections in every stated
+number in `true` episodes, plus single-turn perception rows), each with
+step726's recipe and evaluated at checkpoint 726 on the same reach rows: (a)
+noised = step726; (b) true episodes only; (c) true episodes + 3,616 perception
+rows (1,456 steps, so the episode rows get (b)'s exposure; also evaluated at
+726); (d) all teacher-v3 episodes (79 % true, 21 % noised). (a) uses teacher-v2's
+cells and (b)-(d) teacher-v3's atomic cells, so (b) against (d) is the clean
+comparison of reading sources. Results go here when the runs finish.
+
+## Memorisation versus skill
+
+**Copies** (`memo.py`, `results/memo.json`). Cells are the code blocks; numbers
+normalised to `N`. The teacher writes from templates, so the reference is how
+close the teacher's own 34 held-out episodes are to the training cells:
+
+| source | 8-grams found in training | near copy (5-gram Jaccard >= 0.8) | equal with numbers, not done() |
+| --- | --- | --- | --- |
+| teacher, held-out episodes | 0.999 | 0.714 | 0.000 |
+| step726 | 0.998 | 0.857 | 0.000 |
+| step363 | 0.998 | 0.849 | 0.000 |
+| base | 0.011 | 0.000 | 0.000 |
+
+The 370 step726 cells that equal a training cell with their numbers are all one
+line, `done('Not completed: This is the last turn and the goal is not
+confirmed.')`. The model writes the teacher's style, a little more uniformly
+than the teacher does, and never replays a training episode's numbers.
+
+**Image dependence of the absolute readings** (`probe.py`, `results/probe-*.json`).
+On the 100 eval rows the first request is sent as the eval loop sends it, twice
+with the row's own reset image and twice with the reset image of a row from
+another family (same text); runner side, the target centre and both grasp points
+are projected into the top view on the 0-1000 grid.
+
+| | base | step363 | step726 |
+| --- | --- | --- | --- |
+| target reading stated | 0.32 | 1.00 | 1.00 |
+| target error vs true projection, median (grid units) | 165 | 28 | 30 |
+| target error within 50 | 0.06 | 0.64 | 0.65 |
+| gripper reading stated / median error | 0.005 / - | 1.00 / 36 | 1.00 / 31 |
+| reading shift, own vs own image (median) | 354 | 27 | 35 |
+| reading shift, own vs swapped image (median) | 304 | 182 | 181 |
+| arm agrees, own vs own / own vs swapped | 0.75 / 0.60 | 0.85 / 0.60 | 0.91 / 0.64 |
+
+The tuned readings follow the image: stable on the same image, moved by about
+180 units when the scene changes. After a swap the reading lands nearer the
+donor scene's target only 54 % of the time, because the instruction usually names
+an object the donor scene does not contain. The teacher's simulated reading noise
+is 10.9 px (about 17 grid units) for objects; the model's median is about twice
+that.
+
+**Offset readings in the correction loop** (`offsets.py`, `results/offsets-*.json`).
+Each check turn prints the model's estimated error to the target (`error X cm
+[dx, dy]`, from its offset reading and map) and the poses it has logged; the true
+error is the target centre (runner side) minus the pose the image was taken at.
+Samples 0-3 of every row:
+
+| | checks | rank correlation, estimated vs true distance | right direction (60 degrees) | median miss cm |
+| --- | --- | --- | --- | --- |
+| teacher-v2 episodes (all / unaided) | 1,065 / 603 | 0.54 / 0.69 | 0.67 / 0.76 | 3.7 / 3.5 |
+| step363 | 1,451 | 0.06 | 0.26 | 15.6 |
+| step726 | 1,407 | -0.001 | 0.24 | 14.6 |
+
+By true distance (step726): estimate median 2.7 / 3.5 / 3.5 / 3.5 / 3.5 cm for
+true 0-3 / 3-6 / 6-10 / 10-20 / over 20 cm. The check loop is a random walk, and
+the "close enough" branch fires on readings, not on proximity: 315 of the 325
+checks where the model estimated under 2 cm were more than 3 cm off. The stated
+offsets themselves (1,401 on samples 0-3) have the same median as the teacher's 919,
+(-2, +24) grid units, with the target "below the gripper tip" in 85 % of them
+(teacher: 76 %, where it follows from the parallax of a gripper held above the
+object). This also
+tests the teacher's assumption that a student reads the target's offset from the
+gripper by eye near the target (2 px + 12 %): after SFT at this scale it does not.
+
+**Generalisation.** Per task, pass rate does not follow the number of
+demonstrations (Pearson -0.17 over the 12 eval tasks; the fewest-demonstration
+task, bottle_placement.reach_above with 24 episodes, passes 0.175). The held-out
+suite was not run.
+
+## What the trajectories show
+
+Read: 11 step726 episodes (6 passes, 5 failures; reach_above, reach, touch and
+grasp_lift; five families) and 5 base episodes on the same rows.
+
+- **Base**: reads a rough target position in a third of first turns, probes the
+  SDK's 5 cm move but confuses image axes ("I moved +x, which is 'up' in the
+  image, but I calculated a shift in y"), steps by hand-made scales, and ends with
+  `done("Grasp point hovers 5-10 cm directly above the cereal jar.")` with the arm
+  about 30 cm away. All 140 of its stops on samples 0-3 claim success; 139 are wrong.
+- **step726, passes**: the teacher's procedure end to end. "In the top view the
+  rolling pin is at about (318, 443), and the left gripper at image coordinates
+  (226, 490)", a probe cell over three logged poses, "the image differences
+  between the four sightings give how the image changes per metre in x, y and z",
+  then `goal above the target: 0.327 0.301` against a true 0.324 0.292; the
+  episode ends on success after two cells. Most passes are this first move.
+- **step726, failures**: the first move lands 5-15 cm off, then the check turns
+  report offsets like (51, 51), (39, 50), (-2, 36) while the true error stays 4-6
+  cm in another direction; gain-0.8 steps wander until the last turn, which says
+  `done('Not completed: This is the last turn and the goal is not confirmed.')`.
+  When a check reading happens to fall under the tolerance it stops with "The left
+  gripper hovers above the whisk; last measured error under tolerance" (42 of its
+  44 success claims are wrong in this way). It re-reads after every move and
+  corrects, but the readings carry no information.
+- **step726, touch and grasp_lift**: the same probe, map and check loop, then the
+  rung's last action. A touch pass (handover, whisk) came from two check readings
+  of 1.5 and 1.3 cm that happened to be right; a grasp_lift failure read
+  offsets (6, 14), (10, 4), (30, 51), (-1, 24) while its estimated error stayed
+  near 5 cm, and it never descended to grasp.
+
+## Reproduce
+
+On one H100 (`warm.sky.yaml`; setup is repro's `host_setup.sh halo`), the whole
+study as one SkyPilot job (autostop counts jobs only):
+
+```bash
+sky launch -c abc-warm abc-halo/baseline-sample/warmstart/warm.sky.yaml --use-spot -i 20 --down -y \
+    --detach-run --env STEP=study                    # prep, data, train, evals in the study's order
+sky exec abc-warm abc-halo/baseline-sample/warmstart/warm.sky.yaml -d \
+    --env STEP="model step726 rungs2 resets strong"  # one model, any suites
+python abc-halo/baseline-sample/warmstart/analyze.py <out>/eval --suite main   # tables
+python abc-halo/baseline-sample/warmstart/offsets.py --run <out>/eval/step726/main
+python abc-halo/baseline-sample/warmstart/memo.py --rows abc-halo/data/teacher-v2/sft/train.jsonl \
+    --split <out>/split/split.json --runs <out>/eval/step726/main
+python abc-halo/baseline-sample/warmstart/stops.py <out>/eval/step726/main
+```
+
+`run.sh` steps: `prep` (rows relocated, by-episode split), `data` (eval rows),
+`train`, `merge stepN`, `model <base|stepN> <suite...>`, `curve`; every step
+appends its command, commit, start, seconds and exit code to
+`<out>/record.jsonl`. Measured on one H100 spot VM (a3-highgpu-1g, $3.22/h
+catalogue): launch to training start 14 min (provisioning, image pulls, the
+1.4 GB row upload); training 6,424 s; merge 69 s per adapter; serving 125-170 s
+to ready; an 800-episode reach suite 1,222-1,572 s; a 400-episode suite 627-788 s;
+touch/grasp_lift (256 episodes) 473-515 s; the probe 144-168 s. Adapters and raw
+results are on the project host under `abc-halo/runs/warmstart/` (not in git).
