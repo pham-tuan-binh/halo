@@ -132,3 +132,43 @@ def test_a_reading_of_an_image_missing_from_the_row_is_counted():
         {"role": "assistant", "content": "Target at x=1, y=2."},
     ]
     assert unseen_image_readings(msgs) == [2, 8]  # code-only numbers are not readings
+
+
+def test_full_history_rows_rebuild_each_turn_with_its_own_images():
+    from abc_rl.adapters.sft_abc_code import full_history_rows  # noqa: PLC0415
+
+    system = {"role": "system", "content": "S turns"}
+
+    def user(t, image):
+        parts = [{"type": "text", "text": f"obs {t} Turns remaining: {7 - t}. "}]
+        return {"role": "user", "content": parts + [image]}
+
+    img = lambda t: {"type": "image", "image": f"i{t}.png"}  # noqa: E731
+    gone = {"type": "text", "text": "(image omitted from older turns)"}
+    replies = ["A at (1, 2)", "B at (3, 4)", "This is the last turn and the goal is not confirmed."]
+    rows = []
+    for t in (1, 2, 3):
+        msgs = [system]
+        for k in range(1, t + 1):
+            msgs.append(user(k, img(k) if k == t else gone))
+            msgs.append({"role": "assistant", "content": replies[k - 1] if k == t else "(…)"})
+        rows.append(
+            {
+                "episode": "e",
+                "turn": t,
+                "id": f"e-t0{t}",
+                "messages": __import__("json").dumps(msgs),
+            }
+        )
+    out = full_history_rows(
+        rows[::-1],
+        system_fn=lambda s: s.replace(" turns", ""),
+        user_text_fn=lambda s: s.split(" Turns")[0],
+        contract="v3",
+    )
+    assert len(out) == 1
+    msgs = __import__("json").loads(out[0]["messages"])
+    assert msgs[0]["content"] == "S"
+    assert [m["content"] for m in msgs if m["role"] == "assistant"] == replies[:2]  # stop dropped
+    assert [m["content"][1]["image"] for m in msgs if m["role"] == "user"] == ["i1.png", "i2.png"]
+    assert out[0]["unseen_image_readings"] == 0 and out[0]["n_images"] == 2

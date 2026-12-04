@@ -410,6 +410,81 @@ def episode_rows(
     return rows, used_all
 
 
+def full_history_rows(
+    rows: Sequence[dict[str, Any]],
+    *,
+    system_fn: Any,
+    user_text_fn: Any,
+    contract: str,
+    image_size: Sequence[int] = (480, 640),
+) -> list[dict[str, Any]]:
+    """One full-history row per episode rebuilt from per-turn rows rendered under a contract
+    that dropped older images: the row of turn t holds user turn t with all its images and the
+    unredacted reply t. ``system_fn`` and ``user_text_fn`` rewrite the system and user text
+    for the target contract; a teacher stop that relies on the turn count is dropped."""
+    by_episode: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_episode.setdefault(row["episode"], []).append(row)
+    out = []
+    for episode, group in by_episode.items():
+        group.sort(key=lambda r: int(r["turn"]))
+        turns = [int(r["turn"]) for r in group]
+        if turns != list(range(1, len(group) + 1)):
+            raise ValueError(f"Episode {episode} has turns {turns}, expected 1..{len(group)}")
+        first = json.loads(group[0]["messages"])
+        messages = [{"role": "system", "content": system_fn(first[0]["content"])}]
+        for row in group:
+            msgs = json.loads(row["messages"])
+            user, reply = msgs[-2], msgs[-1]
+            if user["role"] != "user" or reply["role"] != "assistant":
+                raise ValueError(f"Row {row['id']} does not end with a user turn and its reply")
+            if LAST_TURN_STOP in reply["content"]:
+                break
+            content = user["content"]
+            if isinstance(content, str):
+                content = user_text_fn(content)
+            else:
+                content = [
+                    {**p, "text": user_text_fn(p["text"])} if p.get("type") == "text" else p
+                    for p in content
+                ]
+            messages += [{"role": "user", "content": content}, reply]
+        if len(messages) < 3:
+            continue
+        last = group[len(messages) // 2 - 1]
+        n_images = sum(
+            1
+            for m in messages
+            if not isinstance(m["content"], str)
+            for p in m["content"]
+            if p["type"] == "image"
+        )
+        chars = sum(
+            len(m["content"])
+            if isinstance(m["content"], str)
+            else sum(len(p.get("text", "")) for p in m["content"])
+            for m in messages
+        )
+        out.append(
+            {
+                **last,
+                "messages": json.dumps(messages),
+                "id": episode,
+                "redacted": False,
+                "history_redaction": 0.0,
+                "n_assistant": sum(m["role"] == "assistant" for m in messages),
+                "n_images": n_images,
+                "unseen_image_readings": len(unseen_image_readings(messages)),
+                "turn": sum(m["role"] == "assistant" for m in messages),
+                "tokens_est": chars // _CHARS_PER_TOKEN
+                + n_images * int(image_size[0]) * int(image_size[1]) // _PIXELS_PER_IMAGE_TOKEN,
+                "contract": contract,
+                "rendered_from": "per-turn rows",
+            }
+        )
+    return out
+
+
 def _episode_job(
     job: tuple[str, str, str, dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[str]]:

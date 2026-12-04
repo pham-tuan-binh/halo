@@ -875,6 +875,51 @@ def states(args: argparse.Namespace) -> None:
     print(f"states rendered={ok} of {len(jobs)} out={out / 'states'}")
 
 
+def recontract(args: argparse.Namespace) -> None:
+    """Per-turn rows rendered under a contract that dropped older images -> one full-history row
+    per episode under a contract that keeps every image (rows and images only, no simulator)."""
+    import yaml  # noqa: PLC0415
+    from abc_halo import prompts  # noqa: PLC0415  (Halo venv)
+    from abc_rl.adapters.sft_abc_code import full_history_rows  # noqa: PLC0415
+
+    kwargs = (yaml.safe_load(Path(args.grpo_config).read_text()) or {})["environment_kwargs"]
+    if kwargs.get("image_history_turns") != "all":
+        raise SystemExit(f"{args.grpo_config} does not keep every image (image_history_turns)")
+    hidden = kwargs.get("show_turn_budget") is False
+    rows = [json.loads(line) for line in Path(args.rows).open()]
+    out_rows = full_history_rows(
+        rows,
+        system_fn=prompts.system_without_turns if hidden else (lambda t: t),
+        user_text_fn=prompts.user_text_without_turns if hidden else (lambda t: t),
+        contract=Path(args.grpo_config).stem,
+        image_size=kwargs.get("image_size", (480, 640)),
+    )
+    unseen = sum(r["unseen_image_readings"] for r in out_rows)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    with open(args.out, "w") as f:
+        for r in out_rows:
+            f.write(json.dumps(r) + "\n")
+    import numpy as np  # noqa: PLC0415
+
+    def dist(key: str) -> dict[str, int]:
+        v = [r[key] for r in out_rows]
+        return {"median": int(np.median(v)), "p95": int(np.quantile(v, 0.95)), "max": int(max(v))}
+
+    stats = {
+        "rows_in": len(rows),
+        "rows": len(out_rows),
+        "assistant_turns": sum(r["n_assistant"] for r in out_rows),
+        "unseen_image_readings": unseen,
+        "tokens_est": dist("tokens_est"),
+        "n_images": dist("n_images"),
+        "contract": args.grpo_config,
+    }
+    Path(args.out).with_suffix(".stats.json").write_text(json.dumps(stats, indent=1))
+    print("recontract", json.dumps(stats))
+    if unseen:
+        raise SystemExit(f"{unseen} trained turns read an image the row lacks")
+
+
 def contamination(args: argparse.Namespace) -> None:
     """(task, seed) pairs of every demonstration and student rollout against the eval and
     held-out suites ``make_dataset.py`` draws; exits non-zero on any overlap."""
@@ -1250,6 +1295,10 @@ def main() -> None:
     st.add_argument("--max-states", type=int, default=0)
     st.add_argument("--workers", type=int, default=1)
     st.add_argument("--seed", type=int, default=0)
+    rc = sub.add_parser("recontract")
+    rc.add_argument("--rows", required=True, help="per-turn rows (train.jsonl)")
+    rc.add_argument("--out", required=True)
+    rc.add_argument("--grpo-config", required=True, help="the target contract")
     co = sub.add_parser("contamination")
     co.add_argument("--out", required=True)
     co.add_argument("--rows", type=int, default=2000, help="rows per suite")
@@ -1284,6 +1333,7 @@ def main() -> None:
         "select": select,
         "perception": perception,
         "contamination": contamination,
+        "recontract": recontract,
     }[args.cmd](args)
 
 

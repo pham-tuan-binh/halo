@@ -216,6 +216,21 @@ def hide_turns(feedback: str) -> str:
     return _FEEDBACK_TURNS.sub("budget: ", feedback).replace(_FEEDBACK_TURN_END, "Episode ended.")
 
 
+_TURNS_REMAINING = re.compile(r"Turns remaining: \d+\. ")
+_LAST_TURN_TAIL = "This is your last turn: finish, check, then call done(...)."
+
+
+def system_without_turns(system: str) -> str:
+    """A rendered v2 system turn as ``show_turn_budget: false`` renders it."""
+    return _without_turns(system)
+
+
+def user_text_without_turns(text: str) -> str:
+    """A rendered user turn's text as ``show_turn_budget: false`` renders it."""
+    text = _TURNS_REMAINING.sub("", hide_turns(text))
+    return text.replace(_LAST_TURN_TAIL, "Write the next cell.")
+
+
 def budget_text(
     turns_remaining: int | None, physics_steps_remaining: int, physics_dt_s: float
 ) -> str:
