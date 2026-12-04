@@ -20,7 +20,7 @@ workdir: .
 
 envs:
   OUT: traj-v1                 # under ~/abc-runs
-  STAGES: "fetch"              # in order: fetch chunk verify perturb check rows
+  STAGES: "fetch"              # in order: fetch chunk verify perturb check rows report
   TASKS: "handover,bottles_place,bottles_throw,clutter,relative"
   WORKERS: "40"
   ARGS: ""                     # extra flags for chunk, verify and perturb, e.g. "--limit 500"

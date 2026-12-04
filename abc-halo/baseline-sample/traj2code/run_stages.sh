@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run make_traj_dataset.py stages in order on a set-up host (traj.sky.yaml's run). From the checkout root:
-#   OUT=traj-v1 STAGES="fetch chunk verify perturb check rows" WORKERS=40 bash abc-halo/baseline-sample/traj2code/run_stages.sh
+#   OUT=traj-v1 STAGES="fetch chunk verify perturb check rows report" WORKERS=40 bash abc-halo/baseline-sample/traj2code/run_stages.sh
 # Simulator stages run in abc-halo/.venv (ABC_ROOT from `run.py setup`); rows needs Halo (.venv-halo).
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH" LP_NUM_THREADS="${LP_NUM_THREADS:-1}" MUJOCO_GL="${MUJOCO_GL:-egl}"
@@ -24,6 +24,7 @@ for STAGE in ${STAGES:?set STAGES}; do
     verify) $SIM_PY abc-halo/scripts/make_traj_dataset.py verify --out "$OUT_DIR" --tasks "${TASKS}" --workers "${WORKERS}" "${EXTRA[@]}" ${VERIFY_ARGS:-} ;;
     perturb) $SIM_PY abc-halo/scripts/make_traj_dataset.py perturb --out "$OUT_DIR" --tasks "${TASKS}" --workers "${WORKERS}" "${EXTRA[@]}" ${PERTURB_ARGS:-} ;;
     check) $SIM_PY abc-halo/scripts/make_traj_dataset.py check --out "$OUT_DIR" --tasks "${TASKS}" ${CHECK_ARGS:-} ;;
+    report) $SIM_PY abc-halo/scripts/make_traj_dataset.py report --out "$OUT_DIR" ;;
     rows) $HALO_PY abc-halo/scripts/make_traj_dataset.py rows --out "$OUT_DIR" --grpo-config "${GRPO_CONFIG}" ;;
     *) echo "unknown stage $STAGE"; exit 2 ;;
     esac
