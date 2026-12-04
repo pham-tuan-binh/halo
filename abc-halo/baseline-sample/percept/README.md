@@ -25,7 +25,8 @@ offsets. At the probe's hover states its grasp-point reading misses by 54-71 uni
 marks the gripper body, not the point between the fingertips that a top-down gripper hides), and its target
 reading degrades near the gripper (13-15 units more than 10 cm away, 65 within 2 cm); there a subtraction is no
 better than the stated offset (same replies: direction 0.73 vs 0.72, error 74 vs 71). The teacher never trained
-the gripper's absolute position at check states: in teacher-v3's true unaided rows all 782 check replies state an offset and none a gripper position.
+the gripper's absolute position at check states: in teacher-v3's true unaided rows all 782 check replies state an
+offset and none a gripper position.
 
 **Supervising the absolutes fixes them; supervising the offset does not.** Arm (c), which adds 3,616 of
 teacher-v3's single-turn perception rows to arm (b)'s data, reads the grasp point at the probe states to 21-23
