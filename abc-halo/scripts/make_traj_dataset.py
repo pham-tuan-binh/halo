@@ -488,7 +488,6 @@ def check(args: argparse.Namespace) -> None:
 
     from abc_rl.traj2code import checks as tchecks
     from abc_rl.traj2code.source import get_source
-    from abc_rl.traj2code.stages import _env
 
     out = Path(args.out)
     t0 = time.time()
@@ -517,17 +516,26 @@ def check(args: argparse.Namespace) -> None:
             r["split"] = "val" if _val(r["source_episode"], args.val_percent) else "train"
             kept.append(r)
         sample = rng.sample(kept, min(args.causal_sample, len(kept)))
-        causal = []
-        for r in sample:
-            ep = json.loads((Path(r["run_dir"]) / "episode.json").read_text())
-            env = _env(r["interface"], r.get("perturbation") or "none")
-            try:
-                c = tchecks.causal_check(env, ep, seed=args.seed)
-            except Exception as e:  # report, do not hide
-                c = {"causal": False, "error": f"{type(e).__name__}: {e}"[:300]}
-            finally:
-                env.close()
-            causal.append({"key": r["key"], **c})
+        jobs = [
+            (
+                r["key"],
+                (
+                    "causal_episode",
+                    r["run_dir"],
+                    r["interface"],
+                    r.get("perturbation") or "none",
+                    args.seed,
+                ),
+                {},
+            )
+            for r in sample
+        ]
+        causal = _run_pool(
+            jobs,
+            _workers(task, args.workers),
+            out / "check" / f"{task}.causal.jsonl",
+            args.timeout * 4,
+        )
         summary[task] = {
             "runs": len(res),
             "successes": len(good),
@@ -545,7 +553,6 @@ def check(args: argparse.Namespace) -> None:
                 ),
             ],
         }
-        (out / "check" / f"{task}.causal.json").write_text(json.dumps(causal, indent=1))
         kept_all += [{**r, "task": task} for r in kept]
         print(f"check task={task} {json.dumps(summary[task])}", flush=True)
     with (out / "check" / "kept.jsonl").open("w") as f:
@@ -934,6 +941,8 @@ def main() -> None:
     k.add_argument(
         "--val-percent", type=float, default=5.0, help="share of source recordings held out"
     )
+    k.add_argument("--workers", type=int, default=20, help="parallel causal replays")
+    k.add_argument("--timeout", type=float, default=300.0, help="seconds per episode")
     k.set_defaults(func=check)
     w = sub.add_parser(
         "rows", help="SFT rows through AbcCodeEnvironment (needs Halo), manifest, card"

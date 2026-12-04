@@ -390,3 +390,15 @@ def rebuild_start(body: dict[str, Any], key: str, perturbation: str) -> dict[str
         ).to_dict()
     except (starts.StartRejected, expert.SceneMismatch) as e:
         return str(e)
+
+
+def causal_episode(run_dir: str, interface: str, perturbation: str, seed: int) -> dict[str, Any]:
+    """The teacher's causal replay of one recorded episode from its own start state."""
+    from .checks import causal_check  # noqa: PLC0415  (same package; keeps stage imports light)
+
+    ep = json.loads((Path(run_dir) / "episode.json").read_text())
+    env = _env(interface, perturbation or "none")
+    try:
+        return {"status": "ok", **causal_check(env, ep, seed=seed)}
+    finally:
+        env.close()
