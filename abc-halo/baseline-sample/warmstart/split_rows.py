@@ -1,13 +1,16 @@
 #!/usr/bin/env python
 """Split SFT row files into train and validation by episode, and save them as one DatasetDict.
 
-    python abc-halo/baseline-sample/warmstart/split_rows.py --out <dir> --rows a.jsonl [b.jsonl ...] \
-        [--val-frac 0.05] [--seed 0]
+    python abc-halo/baseline-sample/warmstart/split_rows.py --out <dir> --rows a.jsonl [b.jsonl=b_val.jsonl ...] \
+        [--val-frac 0.05] [--seed 0] [--keep-phases probe,approach,check]
 
 Rows are the ``make_teacher_dataset.py rows`` format (``messages`` as a JSON string, ``episode``,
 ``turn``, ``n_assistant``); any number of row files with that format are mixed (the teacher's and,
 later, the recorded-trajectory set). Every episode lands wholly in one split, drawn per file with
-``--seed``, so validation loss is measured on episodes the model never saw. Halo keeps a
+``--seed``, so validation loss is measured on episodes the model never saw; ``a.jsonl=a_val.jsonl`` uses a
+file's own validation rows instead (traj2code holds out whole source recordings). ``--keep-phases`` keeps
+only rows whose ``phases`` (the phase of every assistant turn in the row) all lie in the set, so no kept row
+trains another phase; rows without ``phases`` are kept. Halo keeps a
 ``save_to_disk`` dataset's own ``test`` split when ``test_size`` is unset.
 
 Writes ``<out>/dataset/`` (train, test), ``<out>/split.json`` (episode ids per split, counts, and the
@@ -50,32 +53,49 @@ def _weights(rows: list[dict]) -> dict:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--rows", nargs="+", required=True, type=Path)
+    p.add_argument("--rows", nargs="+", required=True, help="row files, each optionally =<its val file>")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--val-frac", type=float, default=0.05)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--keep-phases", default=None, help="comma list; e.g. probe,approach,check")
     args = p.parse_args()
+    keep = set(args.keep_phases.split(",")) if args.keep_phases else None
+
+    def load(path: Path) -> list[dict]:
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        if keep is not None:
+            rows = [r for r in rows if "phases" not in r or set(r["phases"]) <= keep]
+        return rows
 
     rng = random.Random(args.seed)
     splits: dict[str, list[dict]] = {"train": [], "test": []}
     record: dict = {"seed": args.seed, "val_frac": args.val_frac, "files": {}}
-    for path in args.rows:
-        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-        episodes = sorted({r["episode"] for r in rows})
-        n_val = max(1, round(args.val_frac * len(episodes)))
-        val = set(rng.sample(episodes, n_val))
+    for spec in args.rows:
+        path, _, val_path = spec.partition("=")
+        rows = load(Path(path))
         for r in rows:
             missing = [k for k in _KEEP if k not in r]
             if missing:
                 raise SystemExit(f"{path}: row {r.get('id')} lacks {missing}")
+        if val_path:
+            val_rows = load(Path(val_path))
+            val = {r["episode"] for r in val_rows}
+            if val & {r["episode"] for r in rows}:
+                raise SystemExit(f"{path} and {val_path} share episodes")
+            rows = rows + val_rows
+        else:
+            episodes = sorted({r["episode"] for r in rows})
+            val = set(rng.sample(episodes, max(1, round(args.val_frac * len(episodes)))))
+        for r in rows:
             splits["test" if r["episode"] in val else "train"].append({k: r[k] for k in _KEEP})
-        record["files"][str(path)] = {
+        record["files"][spec] = {
             "rows": len(rows),
-            "episodes": len(episodes),
+            "episodes": len({r["episode"] for r in rows}),
             "val_episodes": sorted(val),
             "train_rows": sum(r["episode"] not in val for r in rows),
             "val_rows": sum(r["episode"] in val for r in rows),
         }
+    record["keep_phases"] = sorted(keep) if keep else None
     record["train"] = {"rows": len(splits["train"]), **_weights(splits["train"])}
     record["test"] = {"rows": len(splits["test"]), **_weights(splits["test"])}
     args.out.mkdir(parents=True, exist_ok=True)

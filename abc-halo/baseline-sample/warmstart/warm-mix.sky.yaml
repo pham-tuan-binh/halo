@@ -1,0 +1,38 @@
+# Four H100 for the mixed warm start (teacher-v2 + traj-v1 grasp prefixes): torchrun SFT in the Halo image, then
+# Halo's vLLM image with data parallelism over the four GPUs for the evals. From the checkout root:
+#
+#   sky launch -c abc-warm4 abc-halo/baseline-sample/warmstart/warm-mix.sky.yaml --use-spot -i 20 --down -y \
+#       --detach-run --env STEP=study-mix
+#
+# Both row sets are git-ignored and travel as file mounts (1.4 GB + 3.1 GB). Run long work as SkyPilot jobs
+# (sky exec): autostop counts jobs only.
+name: abc-warm4
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-4g
+  accelerators: H100:4
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 600
+  disk_tier: high
+
+workdir: .
+
+file_mounts:
+  ~/teacher-v2: abc-halo/data/teacher-v2
+  ~/traj-v1: abc-halo/runs/traj2code/traj-v1/rows
+
+envs:
+  STEP: study-mix
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  S="$(bash abc-halo/infra/sky/scratch.sh)"
+  export OUT="$S/abc-runs/warmstart-mix" CONFIG=abc-halo/configs/sft-warmstart-mix-qwen3.5-9b.yaml NGPU=4 MIX=1 \
+      PROCS=16 CONC=6
+  [ "$STEP" = none ] || bash abc-halo/baseline-sample/warmstart/run.sh $STEP

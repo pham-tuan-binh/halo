@@ -9,6 +9,8 @@
 #   bash abc-halo/baseline-sample/warmstart/run.sh merge step121 step242      # merge adapters ahead of serving
 #   bash abc-halo/baseline-sample/warmstart/run.sh all             # prep, data, train, base + every adapter on main
 #   bash abc-halo/baseline-sample/warmstart/run.sh study           # what this study ran, in its order (see the case)
+#   OUT=<scratch>/abc-runs/warmstart-mix CONFIG=abc-halo/configs/sft-warmstart-mix-qwen3.5-9b.yaml NGPU=4 \
+#     MIX=1 bash abc-halo/baseline-sample/warmstart/run.sh study-mix      # teacher-v2 + traj-v1 grasp prefixes (4 GPUs)
 #
 # Models: base, or stepN (checkpoint-N merged into the base). Suites (rows x samples, profile, contract):
 #   main    grpo-pilot's fixed eval rows (eval split, generator seed 1602, 100 rows, mild), 8 samples, unaided
@@ -18,9 +20,14 @@
 #   resets  resets/rows/study.jsonl near_object (3 bins), stable_grasp and near_goal 2-8 cm, 8 samples, unaided,
 #           the resets study's contract (signal-v2-frozen.yaml)
 #   probe   first-turn readings: own image vs another scene's image (probe.py)
+#   full    the five core catalogue tasks (eval split, generator seed 1604, 10 rows each, mild), 8 samples,
+#           unaided, signal-v2-frozen.yaml (the contract the traj-v1 rows were built with)
+#   resets3 resets/rows/study.jsonl near_goal (3 bins), near_object (3 bins), stable_grasp, 8 samples, unaided
 #
-# Environment: OUT (<scratch>/abc-runs/warmstart), ROWS (row files to mix; default the teacher's), CONFIG
-# (configs/sft-warmstart-qwen3.5-9b.yaml), PROCS/CONC (rollout processes and episodes per process).
+# Environment: OUT (<scratch>/abc-runs/warmstart), ROWS (row files to mix, each optionally =<val file>; default the
+# teacher's), MIX=1 (ROWS = teacher-v2 + traj-v1 with its val, phases probe/approach/check only), CONFIG
+# (configs/sft-warmstart-qwen3.5-9b.yaml), NGPU (GPUs: torchrun for training with the same effective batch of 8 rows,
+# one vLLM server with data parallelism for evals), PROCS/CONC (rollout processes and episodes per process).
 # Every step appends one line to $OUT/record.jsonl (command, commit, start, seconds, exit code).
 set -euo pipefail
 ROOT="$(pwd)"
@@ -30,7 +37,14 @@ OUT="${OUT:-$S/abc-runs/warmstart}"
 HERE=abc-halo/baseline-sample/warmstart
 CONFIG="${CONFIG:-abc-halo/configs/sft-warmstart-qwen3.5-9b.yaml}"
 TEACHER="$S/teacher-v2"
+TRAJ="$S/traj-v1"
+KEEP_PHASES=""
+if [ "${MIX:-0}" = 1 ]; then
+    ROWS="$TEACHER/sft/train.jsonl $TRAJ/train.jsonl=$TRAJ/val.jsonl"
+    KEEP_PHASES="probe,approach,check"   # carry / hand-over / place cells replay expert key poses: left out
+fi
 ROWS="${ROWS:-$TEACHER/sft/train.jsonl}"
+NGPU="${NGPU:-1}"
 MODEL=Qwen/Qwen3.5-9B
 REVISION=c202236235762e1c871ad0ccb60c8ee5ba337b9a
 PILOT_CONTRACT=abc-halo/configs/grpo-pilot-9b-reach.yaml
@@ -59,8 +73,14 @@ prep() {
         mkdir -p "$TEACHER" && cp -r "$HOME/teacher-v2/." "$TEACHER/"
         python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER/sft/train.jsonl" "$TEACHER/sft"
     fi
+    if [ "${MIX:-0}" = 1 ] && [ ! -f "$TRAJ/train.jsonl" ]; then
+        log "prep: copy traj-v1 rows to $TRAJ"
+        mkdir -p "$TRAJ" && cp -r "$HOME/traj-v1/." "$TRAJ/"
+        for f in train val; do python3 abc-halo/infra/sft/relocate_rows.py "$TRAJ/$f.jsonl" "$TRAJ"; done
+    fi
     # shellcheck disable=SC2086  # ROWS is a list of files
-    record prep "${EXEC[@]}" python "$HERE/split_rows.py" --rows $ROWS --out "$OUT/split" --seed 0 --val-frac 0.05
+    record prep "${EXEC[@]}" python "$HERE/split_rows.py" --rows $ROWS --out "$OUT/split" --seed 0 --val-frac 0.05 \
+        ${KEEP_PHASES:+--keep-phases $KEEP_PHASES}
 }
 
 data() {
@@ -76,6 +96,27 @@ data() {
             --generator-seed 1603 --eval-rows 32 --rung-mix touch=0.5,grasp_lift=0.5 \
             --eval-perturbation mild --eval-sdk-profile minimal_v2_unaided --screen
     fi
+    if [ ! -s "$d/full/eval.jsonl" ]; then
+        record data-full "${EXEC[@]}" python abc-halo/scripts/make_dataset.py --out "$d/full-all" --splits eval \
+            --generator-seed 1604 --eval-rows 60 --rung-mix full=1.0 \
+            --eval-perturbation mild --eval-sdk-profile minimal_v2_unaided --screen
+        # The five families traj-v1 covers; the first 10 rows of each.
+        python3 - "$d/full-all/eval.jsonl" <<'EOF' | sudo tee "$d/full.jsonl" > /dev/null
+import json, sys
+tasks = ("handover", "bottle_placement", "bottle_throw", "grab_from_clutter", "put_relative")
+rows = [r for r in map(json.loads, open(sys.argv[1])) if r["task"] in tasks]
+for t in tasks:
+    for r in [r for r in rows if r["task"] == t][:10]:
+        print(json.dumps(r))
+EOF
+        sudo mkdir -p "$d/full" && sudo mv "$d/full.jsonl" "$d/full/eval.jsonl"
+    fi
+    python3 - abc-halo/baseline-sample/resets/rows/study.jsonl <<'EOF' | sudo tee "$d/resets3.jsonl" > /dev/null
+import json, sys
+for r in map(json.loads, open(sys.argv[1])):
+    if r.get("reset_type") in ("near_goal", "near_object", "stable_grasp"):
+        print(json.dumps(r))
+EOF
     # The data directory belongs to the container's root user.
     python3 - abc-halo/baseline-sample/resets/rows/study.jsonl <<'EOF' | sudo tee "$d/resets.jsonl" > /dev/null
 import json, sys
@@ -84,8 +125,9 @@ for r in map(json.loads, open(sys.argv[1])):
     if r.get("reset_bin") in keep:
         print(json.dumps(r))
 EOF
-    wc -l "$d/eval/eval.jsonl" "$d/rungs2/eval.jsonl" "$d/resets.jsonl"
-    sha256sum "$d/eval/eval.jsonl" "$d/rungs2/eval.jsonl" "$d/resets.jsonl" | sudo tee "$d/sha256.txt"
+    wc -l "$d/eval/eval.jsonl" "$d/rungs2/eval.jsonl" "$d/full/eval.jsonl" "$d/resets.jsonl" "$d/resets3.jsonl"
+    sha256sum "$d/eval/eval.jsonl" "$d/rungs2/eval.jsonl" "$d/full/eval.jsonl" "$d/resets.jsonl" "$d/resets3.jsonl" \
+        | sudo tee "$d/sha256.txt"
 }
 
 train() {
@@ -106,8 +148,13 @@ open(dst, "w").write(text)
 EOF
     stop_server
     log "train: $cfg -> $dir"
-    record train "${EXEC[@]}" bash -c "python scripts/training/sft.py '$cfg' --output_dir='$dir' --report_to=none \
-        ${TRAIN_ARGS:-} > '$dir.log' 2>&1"
+    local launcher="python" extra=""
+    if [ "$NGPU" -gt 1 ]; then
+        launcher="torchrun --nproc_per_node=$NGPU"
+        extra="--gradient_accumulation_steps=$(( 8 / NGPU ))"   # the configs' 8 rows per step on one GPU
+    fi
+    record train "${EXEC[@]}" bash -c "$launcher scripts/training/sft.py '$cfg' --output_dir='$dir' --report_to=none \
+        $extra ${TRAIN_ARGS:-} > '$dir.log' 2>&1"
     touch "$dir/done"
     log "train: done"
 }
@@ -135,24 +182,31 @@ serve() {  # serve NAME; sets SERVED
     if curl -sf localhost:8000/v1/models 2>/dev/null | grep -q "\"id\":\"$SERVED\""; then return 0; fi
     local rev=""
     [ "$name" = base ] && rev="$REVISION"
-    if [ -n "${SIDE_MEM:-}" ]; then
-        record "serve-$name" serve_beside_training "$SERVED" "$rev"
+    if [ -n "${SIDE_MEM:-}" ] || [ "$NGPU" -gt 1 ]; then
+        record "serve-$name" serve_own "$SERVED" "$rev"
     else
         record "serve-$name" env REVISION="$rev" GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES=4 \
             bash abc-halo/infra/sky/serve_halo.sh "$SERVED"
     fi
 }
 
-serve_beside_training() {  # serve_halo.sh's server with a share of the GPU the trainer leaves free (SIDE_MEM=0.40)
-    # Qwen3.5's linear-attention layers take one Mamba cache block per sequence: at 40 % of an H100 there are
-    # 616, below vLLM's default max_num_seqs (1024), so the sequence count is capped as well.
+serve_own() {  # serve_halo.sh's server with flags it does not pass: data parallelism over NGPU GPUs, or a share of
+    # one GPU beside the trainer (SIDE_MEM=0.40). Qwen3.5's linear-attention layers take one Mamba cache block per
+    # sequence: at 40 % of an H100 there are 616, below vLLM's default max_num_seqs (1024), so that is capped too.
     local model="$1" rev="$2"
     local extra="--chat-template /jinja-templates/qwen3/qwen3.5-native.jinja --max-model-len 32768 \
---limit-mm-per-prompt.image 4 --max-num-seqs ${SIDE_SEQS:-128}"
+--limit-mm-per-prompt.image 4"
+    local devices=0 mem="${SIDE_MEM:-0.85}"
+    if [ -n "${SIDE_MEM:-}" ]; then
+        extra="$extra --max-num-seqs ${SIDE_SEQS:-128}"
+    else
+        devices=$(seq -s, 0 $(( NGPU - 1 )))
+        extra="$extra --data-parallel-size $NGPU"
+    fi
     [ -n "$rev" ] && extra="$extra --revision $rev"
     stop_server
-    HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES=0 VLLM_TOOL_CALLING_FLAGS= \
-    VLLM_REASONING_PARSER=qwen3 VLLM_EXTRA_ARGS="$extra" VLLM_GPU_MEM="$SIDE_MEM" \
+    HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES="$devices" VLLM_TOOL_CALLING_FLAGS= \
+    VLLM_REASONING_PARSER=qwen3 VLLM_EXTRA_ARGS="$extra" VLLM_GPU_MEM="$mem" \
         sudo -E docker compose -f docker-compose.vllm.yml up -d vllm-server 2>&1 | tail -1
     local t0
     t0=$(date +%s)
@@ -162,7 +216,7 @@ serve_beside_training() {  # serve_halo.sh's server with a share of the GPU the 
             echo "serve failed"; stop_server; return 1
         fi
     done
-    echo "served model=$model beside training mem=$SIDE_MEM after=$(( $(date +%s) - t0 ))s"
+    echo "served model=$model devices=$devices mem=$mem after=$(( $(date +%s) - t0 ))s"
 }
 
 rollouts() {  # rollouts NAME SUITE ROWS SAMPLES CONTRACT [extra rollouts.py flags]
@@ -186,6 +240,8 @@ suite() {  # suite NAME SUITE (the model is served)
     strong) rollouts "$1" strong "$d/eval/eval.jsonl" 4 "$PILOT_CONTRACT" --perturbation strong ;;
     rungs2) rollouts "$1" rungs2 "$d/rungs2/eval.jsonl" 8 "$PILOT_CONTRACT" ;;
     resets) rollouts "$1" resets "$d/resets.jsonl" 8 "$RESET_CONTRACT" --sdk-profile minimal_v2_unaided ;;
+    resets3) rollouts "$1" resets3 "$d/resets3.jsonl" 8 "$RESET_CONTRACT" --sdk-profile minimal_v2_unaided ;;
+    full) rollouts "$1" full "$d/full/eval.jsonl" 8 "$RESET_CONTRACT" ;;
     probe)
         local res="$OUT/eval/$1/probe"
         [ -f "$res/probe.json" ] && { log "$1/probe: done already"; return 0; }
@@ -217,8 +273,9 @@ import json, sys
 h = json.load(open(sys.argv[1]))["log_history"]
 train = [(e["step"], round(float(e["loss"]), 4)) for e in h if "loss" in e]
 evals = [(e["step"], round(float(e["eval_loss"]), 4), round(float(e["eval_mean_token_accuracy"]), 4)) for e in h if "eval_loss" in e]
+every = json.load(open(sys.argv[1]))["save_steps"]
 def mean(xs): return round(sum(xs) / len(xs), 4)
-print(json.dumps({"train_loss_mean_per_121_steps": [(lo, mean([l for s, l in train if lo < s <= lo + 121])) for lo in range(0, max(s for s, _ in train), 121)],
+print(json.dumps({"train_loss_mean_per_save_interval": [(lo, mean([l for s, l in train if lo < s <= lo + every])) for lo in range(0, max(s for s, _ in train), every)],
                   "train_loss_first": train[:3], "eval": evals}, indent=1))
 EOF2
     ;;
@@ -241,6 +298,16 @@ study)  # the study's order after train: both epoch ends first, then base, then 
     for s in 121 242 484 605; do model "step$s" main; done
     model step726 aided probe
     model step363 aided probe
+    ;;
+study-mix)  # the mixed adapter (MIX=1 NGPU=4): train, the last adapter on everything, every adapter on main, base
+    prep
+    data
+    train
+    for c in "$OUT/train"/checkpoint-*; do merge "step${c##*-}"; done
+    last=$(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n | tail -1)
+    model "step$last" main full resets3 rungs2 probe
+    for c in $(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n); do model "step$c" main; done
+    model base full
     ;;
 *) echo "unknown step $1"; exit 2 ;;
 esac

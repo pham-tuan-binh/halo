@@ -1,0 +1,67 @@
+# Mixed warm start (Q7/Q8 follow-up, abc-halo/baseline-sample/warmstart/): sft-warmstart-qwen3.5-9b.yaml on teacher-v2 +
+# the traj-v1 rows (ABC recorded expert trajectories as cells) whose assistant turns are all probe / approach / check
+# (split_rows.py --keep-phases probe,approach,check: the grasp prefix; carry, hand-over and place cells replay expert key
+# poses and are left out). 14,578 train rows, validation = teacher-v2's 34 held-out episodes + traj-v1's own val
+# (held out by source recording), 690 rows. One epoch, an adapter and a validation loss every 304 steps (a sixth).
+# Effective batch 8 rows as in the teacher-only run: gradient_accumulation_steps 8 on one GPU; on 4 GPUs
+#   torchrun --nproc_per_node=4 scripts/training/sft.py abc-halo/configs/sft-warmstart-mix-qwen3.5-9b.yaml \
+#       --gradient_accumulation_steps=2
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-9B
+chat_template: jinja-templates/qwen3/qwen3.5-native.jinja  # the template the GRPO run serves and trains with
+force_chat_template: true
+attn_implementation: flash_attention_2
+
+# --- LoRA (language-model attention + MLP; the vision tower stays frozen) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# --- Dataset (abc-halo/scripts/make_teacher_dataset.py rows; image paths absolute, see infra/sft/relocate_rows.py) ---
+dataset:
+- abc-halo/data/warmstart-mix/split/dataset
+conversation_field: messages
+train_on_completions_only: true
+assistant_message_template: "<|im_start|>assistant\n"
+
+# --- Sequence budget ---
+# Rows hold at most max_prompt_images (6) frames of 300 tokens each plus ~4-9k text tokens; the VLM collator
+# raises on an over-length row (images cannot be truncated).
+max_length: 16384
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 1.0
+learning_rate: 1.0e-04          # shipped SFT LoRA recipes run 1e-4
+seed: 0
+lr_scheduler_type: cosine
+warmup_steps: 10
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/abc-warmstart-mix-qwen3.5-9b
+save_strategy: steps
+save_steps: 304                 # a sixth of the epoch: 14,578 train rows / 8 = 1,822 steps
+save_only_model: true
+eval_strategy: steps
+eval_steps: 304
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Data ---
+dataloader_num_workers: 2
+remove_unused_columns: false
+
+# --- Tokens ---
+pad_token: <|endoftext|>
+eos_token: <|im_end|>
