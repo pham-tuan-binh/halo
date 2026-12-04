@@ -165,7 +165,28 @@ noised = step726; (b) true episodes only; (c) true episodes + 3,616 perception
 rows (1,456 steps, so the episode rows get (b)'s exposure; also evaluated at
 726); (d) all teacher-v3 episodes (79 % true, 21 % noised). (a) uses teacher-v2's
 cells and (b)-(d) teacher-v3's atomic cells, so (b) against (d) is the clean
-comparison of reading sources. Results go here when the runs finish.
+comparison of reading sources.
+
+| arm, checkpoint 726, unaided | reach_above | reach | pooled | final dist cm | turn-1 target / gripper error | check offsets: rank corr., right direction |
+| --- | --- | --- | --- | --- | --- | --- |
+| base | 0.030 | 0.022 | 0.026 | 27.0 | 165 / - | - |
+| (a) noised (teacher-v2) | 0.193 [0.145, 0.242] | 0.043 [0.022, 0.065] | 0.117 | 16.4 | 30 / 31 | -0.001 / 0.24 |
+| (b) true | 0.360 [0.282, 0.443] | 0.273 [0.210, 0.338] | 0.316 | 9.9 | 21 / 9 | 0.041 / 0.39 |
+| (c) true + perception | running | | | | | |
+| (d) true + noised | running | | | | | |
+| teacher-v2 / teacher-v3 own episodes | | | | | | 0.54 / 0.67, 0.65 / 0.74 |
+
+Errors are medians in grid units against the runner-side projection (`probe.py`);
+check offsets from `offsets.py` (random direction: 0.33). Paired (b) - (a): +0.199
+[+0.146, +0.254] pooled. With true readings both reach rungs are in the band
+unaided. The gain comes from the absolute readings: the gripper reading's median
+error falls from 31 to 9 units and two samples on the same image differ by 6
+units, so the probe-fitted map and the first move land closer (final distance
+9.9 cm); the check turns mostly report "close enough" and lower the gripper. The
+offset readings of the check turns are still not read from the image: their
+estimate has a median of 1.6 cm whether the target is 2 cm or 38 cm away. True
+labels teach absolute perception; they do not, at this scale, teach the offset
+reading.
 
 ## Memorisation versus skill
 
