@@ -1,0 +1,39 @@
+# CPU VM for the demonstrations from ABC trajectories (abc-halo/scripts/make_traj_dataset.py). From the checkout root:
+#
+#   sky launch -c abc-traj abc-halo/baseline-sample/traj2code/traj.sky.yaml --infra gcp -i 30 --down -y \
+#       --env STAGES="fetch chunk verify perturb rows" --env OUT=traj-v1
+#   sky rsync-down abc-traj '~/abc-runs/traj-v1/' ./abc-halo/runs/traj2code/traj-v1/
+#
+# Setup is repro's CPU host setup (GL libraries, uv, workspace, CPU Halo venv, ABC fork + assets).
+# Every stage is one command of make_traj_dataset.py; STAGES and the per-stage flags are --env values.
+name: abc-traj
+
+resources:
+  cpus: 48+
+  memory: 128+
+  disk_size: 200
+  autostop:
+    idle_minutes: 30
+    down: true
+
+workdir: .
+
+envs:
+  OUT: traj-v1                 # under ~/abc-runs
+  STAGES: "fetch"              # in order: fetch chunk verify perturb check rows
+  TASKS: "handover,bottles_place,bottles_throw,clutter,relative"
+  WORKERS: "40"
+  ARGS: ""                     # extra flags for chunk, verify and perturb, e.g. "--limit 500"
+  CHUNK_ARGS: ""               # extra flags for one stage only
+  VERIFY_ARGS: ""              #   e.g. "--attempts 4"
+  PERTURB_ARGS: ""             #   e.g. "--per-script 2"
+  CHECK_ARGS: ""
+  GRPO_CONFIG: abc-halo/baseline-sample/signal/configs/signal-v2-frozen.yaml
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh cpu
+
+run: |
+  set -euo pipefail
+  bash abc-halo/baseline-sample/traj2code/run_stages.sh
