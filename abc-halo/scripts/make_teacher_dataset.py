@@ -659,6 +659,21 @@ def rows(args: argparse.Namespace) -> None:
         "by_task": count("task"),
         "by_interface": count("interface"),
         "by_reading_source": count("reading_source"),
+        "by_state_bin": dict(
+            sorted(Counter(str(r.get("state_bin")) for r in kept if r.get("state_bin")).items())
+        ),
+        "origin": sorted({(r.get("tags") or {}).get("origin", "teacher") for r in kept}),
+        "round": sorted(
+            {(r.get("tags") or {}).get("round") for r in kept if (r.get("tags") or {}).get("round")}
+        ),
+        "student_adapter": sorted(
+            {
+                str((r.get("tags") or {}).get("student_adapter"))
+                for r in kept
+                if (r.get("tags") or {}).get("student_adapter")
+            }
+        ),
+        "history_redaction": args.history_redaction,
         "rows": stats["rows"],
         "images": stats["images"],
         "tokens_est": stats["tokens_est"],
@@ -926,6 +941,12 @@ def _card(m: dict[str, Any]) -> str:
         f"- generated {m['generated_episodes']} episodes, {m['generated_successes']} successes",
         f"- checks: {json.dumps(checks)}",
     ]
+    if m.get("by_state_bin"):
+        lines += [
+            f"- teacher-v4: episodes start at the student's own states (origin {m.get('origin')}, DAgger round {m.get('round')}, student {m.get('student_adapter')}); by gripper-to-target distance at the start: {json.dumps(m['by_state_bin'])}",
+            "- every check turn re-reads the gripper's and the target's image positions, computes the offset by subtraction and refits the map by least squares over all logged (pose, reading) pairs (`offset_mode: subtract`)",
+            f"- history redaction: in a share {m.get('history_redaction')} of rows the earlier turns' image coordinates read `(…)` (`redacted`); Halo's VLM SFT trains those history turns too",
+        ]
     if perc:
         lines += [
             f"- perception rows (`perception.jsonl`): {perc['rows']} from {perc['episodes']} episodes; by question {json.dumps(perc['by_question'])}",
@@ -938,7 +959,9 @@ def _card(m: dict[str, Any]) -> str:
         "Every row carries `row_kind` (`episode` | `perception`), `reading_source` (`true` |",
         "`noised`), `noise_scale`, `sdk_profile` (`minimal_v2` aided | `minimal_v2_unaided`),",
         "`family`, `rung`, `perturbation`, `phase` (episode rows) or `question` and `label`",
-        "(perception rows). Ablations: noised-only, true-only, mixed at a chosen ratio.",
+        "(perception rows), and on teacher-v4 rows `origin` (`student-state`), `student_adapter`,",
+        "`round`, `state_bin`, `state_flags`, `offset_mode`, `check_view`, `history_redaction`,",
+        "`redacted`. Ablations: noised-only, true-only, mixed at a chosen ratio.",
         "",
         "## Splits and contamination",
         "",
@@ -985,7 +1008,9 @@ def main() -> None:
     g.add_argument(
         "--interface", default="minimal", help="the aided interface (or one without aids)"
     )
-    g.add_argument("--starts", default=None, help="select's starts.jsonl: teach from student states")
+    g.add_argument(
+        "--starts", default=None, help="select's starts.jsonl: teach from student states"
+    )
     g.add_argument("--round", type=int, default=1, help="DAgger round recorded in the rows")
     g.add_argument("--check-view", default="top", choices=["top", "wrist", "crop"])
     g.add_argument(
@@ -1044,7 +1069,9 @@ def main() -> None:
     su.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     su.add_argument("--model", required=True, help="served model name (the LoRA name)")
     su.add_argument("--samples", type=int, default=1)
-    su.add_argument("--student-id", default=None, help="adapter id recorded in the rows (default: --model)")
+    su.add_argument(
+        "--student-id", default=None, help="adapter id recorded in the rows (default: --model)"
+    )
     su.add_argument("--workers", type=int, default=8)
     su.add_argument("--temperature", type=float, default=None)
     su.add_argument("--sdk-profile", default="minimal_v2_unaided")
