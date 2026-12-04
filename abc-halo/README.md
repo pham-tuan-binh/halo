@@ -888,6 +888,77 @@ offset 276 (16.8 %), motion between images 65 (1.3 %), long-axis angle 46.5 degr
 (15.9 % within 15), half of the table 51.6 %, held 69.3 %, presence of a named object
 74.5 %. No (task, seed) pair is shared with 4,000 eval and held-out pairs.
 
+**`teacher-v4`: teacher labels on the student's own states (DAgger round 1).** The
+student fails where its first move leaves it, states the clean demonstrations rarely
+visit. `teacher_v4.sh` serves the student (a LoRA on vLLM) and rolls it out on train
+rows through `AbcCodeEnvironment` and the frozen contract (`student`). The simulator is
+snapshotted after every student turn, with runner-side metrics: distance and direction
+to the target, height above it, moved away, unreachable, object nudged. `select`
+stratifies the snapshots by gripper-to-target distance (0.5-2, 2-5, 5-10, 10-20,
+20-40 cm), all eight directions and the failure flags first. `generate --starts`
+restores each state as a new episode and lets the teacher finish the rung. True
+readings, atomic calls, unaided.
+
+The taught correction pattern is self-contained, with no numbers carried over from earlier turns:
+
+1. Describe what the camera shows ("the left gripper about 6 cm short of the mug, 3 cm
+   to its right, 9 cm above its top").
+2. Read the target and the gripper, and log that pair.
+3. Go straight to just above the object's top (the rung's own height for `reach_above`),
+   then make two small known steps (3-5 cm), logging each with an image.
+4. Fit the local map by least squares from the logged pairs, then move.
+5. Every check turn re-reads both positions from the current image, computes the offset
+   by subtraction, refits the map from all pairs so far, and corrects or finishes.
+   No offset is read directly (`offset_mode: subtract`).
+
+`rows --history-redaction p` replaces the image coordinates of earlier turns with `(…)`
+in a share p of rows (default 0.2 here; tags `history_redaction`, `redacted`). Halo's
+VLM SFT trains those history turns too. `--check-view top|wrist|crop` adds a view to
+correction looks (tag `check_view`). Readings stay in top-image coordinates, so a
+non-top view needs its own truth convention before it carries readings.
+
+```bash
+sky launch -c abc-teacher abc-halo/infra/sky/gpu.sky.yaml --infra gcp --gpus H100:1 --cpus 24+ --use-spot -i 20 --down -y --env TARGET=setup
+rsync -a abc-halo/runs/warmstart/warmstart-v3-true/train/checkpoint-726/ abc-teacher:student-adapter/
+sky exec abc-teacher --name teacher-v4 --env ADAPTER=/home/gcpuser/student-adapter \
+    --env STUDENT_ID=warmstart-v3-true/checkpoint-726 'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v4.sh'
+```
+
+Measured, round 1:
+- **Setup:** student warmstart-v3-true checkpoint-726, unaided, frozen contract at T 0.7.
+  600 train rows x 2 samples, one H100 spot VM: about 2 h, about $6.5 at $3.22/h.
+- **Student rollouts:** 1,200 episodes, 1,036 valid, 293 successes; 4,598 snapshots
+  between 0.5 and 40 cm of the target.
+- **Selected starts:** 3,666, of which 191 at 0.5-2 cm, 900 each at 2-5, 5-10 and
+  10-20 cm, 775 at 20-40 cm. Flags: moved away 715, too high 575, unreachable 332,
+  nudged 313.
+
+Teacher successes from those states, 3,195 of 3,664:
+
+| start | successes |
+| --- | --- |
+| 0.5-2 cm | 161/191 |
+| 2-5 cm | 797/900 |
+| 5-10 cm | 770/900 |
+| 10-20 cm | 809/900 |
+| 20-40 cm | 658/773 |
+| reach | 1,061/1,157 |
+| reach_above | 663/735 |
+| touch | 709/824 |
+| grasp_lift | 762/948 |
+| nudged starts | 151/313 |
+
+- **First move after the local probe:** median error at the first check 0.6-2.1 cm for
+  starts within 20 cm, 4.2 cm for 20-40 cm; at most 1 % over 15 cm.
+- **Kept:** 3,231 episodes (2,908 successes reached by a goal-directed cell, 323 honest
+  failures), 11,073 rows (1,603 redacted), 17,535 images, about 4.9k tokens per row.
+- **Checks:** leak scan 0/3,231; causal replay 59/60 episodes, 194/195 turns.
+- **Contamination:** no (task, seed) pair, of the teacher episodes or of the student's
+  rows, meets 4,000 eval and held-out pairs.
+
+percept's probe found no view that makes the offset question readable (higher
+resolution, crops, wrist camera), so round 1 uses `check_view: top`.
+
 **SFT** (`configs/sft-teacher-qwen3.5-9b.yaml`, stock Halo SFT-VLM path, LoRA
 r 32 on the language model's q/k/v/o/gate/up/down, matching
 `docs/halo_gpu/abc-9b-image.yaml`; nothing from the abc-halo GRPO patch):
