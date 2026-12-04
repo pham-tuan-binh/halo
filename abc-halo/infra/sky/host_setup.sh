@@ -5,11 +5,13 @@
 #   bash abc-halo/infra/sky/host_setup.sh gpu     # cpu + NVIDIA EGL, stock vLLM in ~/vllm-env
 #   bash abc-halo/infra/sky/host_setup.sh halo    # Docker + NVIDIA runtime, whitehalo 1.3.0, Halo + vLLM images,
 #                                                 # long-lived container `abc-halo` with our runtime installed
+#   bash abc-halo/infra/sky/host_setup.sh judge   # what a judge has: Docker + NVIDIA runtime, whitehalo 1.3.0,
+#                                                 # Halo + vLLM images, and nothing of ours installed
 #
 # Idempotent: a rerun skips what is in place. Environment: HALO_SCRATCH (default: the largest
 # non-root local volume over 20 GB, else ~/scratch), VLLM_VERSION (gpu, default 0.34.0).
 set -euo pipefail
-SHAPE="${1:?usage: host_setup.sh cpu|gpu|halo}"
+SHAPE="${1:?usage: host_setup.sh cpu|gpu|halo|judge}"
 ROOT="$(pwd)"
 [ -f "$ROOT/abc-halo/run.py" ] || { echo "run from the checkout root (abc-halo/run.py not found)"; exit 2; }
 export DEBIAN_FRONTEND=noninteractive PATH="$HOME/.local/bin:$PATH"
@@ -42,7 +44,7 @@ cpu|gpu)
         uv pip install --python "$HOME/vllm-env/bin/python" -U "huggingface_hub[hf_xet]"
     fi
     ;;
-halo)
+halo|judge)
     if ! command -v docker >/dev/null; then
         # The DLVM image ships the NVIDIA container toolkit but no Docker.
         curl -fsSL https://get.docker.com -o /tmp/get-docker.sh && sudo sh /tmp/get-docker.sh
@@ -52,7 +54,7 @@ halo)
     S="$(bash abc-halo/infra/sky/scratch.sh)"
     mkdir -p "$S/hf" "$S/tmp" "$S/abc-runs"
     sudo env "PATH=$PATH" whitehalo setup --with-vllm
-    bash abc-halo/infra/sky/halo_container.sh
+    [ "$SHAPE" = halo ] && bash abc-halo/infra/sky/halo_container.sh
     ;;
 *) echo "unknown shape $SHAPE"; exit 2 ;;
 esac

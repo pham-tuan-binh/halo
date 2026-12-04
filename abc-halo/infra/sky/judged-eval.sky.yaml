@@ -1,0 +1,43 @@
+# The judged eval as the judges run it: one GPU host with Docker and Halo's public images
+# (`whitehalo setup --with-vllm`) and nothing of ours installed, then the one eval command.
+# From the checkout root:
+#
+#   sky launch -c abc-judge abc-halo/infra/sky/judged-eval.sky.yaml -y --use-spot                     # base, seed 1
+#   sky exec   abc-judge abc-halo/infra/sky/judged-eval.sky.yaml --env ADAPTER=<hf-repo> --env SEED=2
+#   sky rsync-down abc-judge '~/scratch/abc-judged/' ./abc-judged/
+#
+# The command serves the model with Halo's vLLM image, runs the episodes in a throwaway Halo container,
+# downloads what the image lacks onto scratch (README, "The judged eval and installs nothing") and prints
+# `result metric=success_rate value=...`. Outputs: <scratch>/abc-judged/<model>-s<seed>/.
+name: abc-judge
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 300
+  disk_tier: high
+  autostop:
+    idle_minutes: 30
+    down: true
+
+workdir: .
+
+envs:
+  MODEL: Qwen/Qwen3.5-9B
+  REVISION: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+  ADAPTER: ""          # Hub id of a LoRA adapter; empty = the base model
+  SEED: "1"            # generator seed of the fresh items
+  ARGS: ""             # extra judged-eval flags, e.g. "--rows 8 --workers 8"
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh judge
+
+run: |
+  set -euo pipefail
+  export PATH="$HOME/.local/bin:$PATH" ABC_DOCKER="sudo -E docker"
+  # shellcheck disable=SC2086  # ARGS is a list of flags
+  uv run --no-project --python 3.12 python abc-halo/run.py judged-eval --model "$MODEL" \
+      ${REVISION:+--revision "$REVISION"} ${ADAPTER:+--adapter "$ADAPTER"} --seed "$SEED" $ARGS
