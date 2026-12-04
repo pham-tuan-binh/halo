@@ -240,6 +240,36 @@ def episode_views(
         env.close()
 
 
+def reset_view(
+    run_dir: str | Path,
+    *,
+    environment_kwargs: dict[str, Any],
+    max_turns: int,
+    image_prefix: str,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The first request of a recorded episode (system prompt and the reset observation)."""
+    run_dir = Path(run_dir)
+    episode = json.loads((run_dir / "episode.json").read_text())
+    env = build_replay_environment(environment_kwargs, max_turns, run_dir, episode)
+    ctx = {
+        "task": episode["task"],
+        "seed": episode["seed"],
+        "sdk_profile": (episode.get("env_config") or {}).get("sdk_profile") or env.sdk_profile,
+    }
+    ids, steps = env.reset([episode["instruction"]], [ctx])
+    try:
+        images = env._abc_episodes[env._trajectories[ids[0]].info["abc_episode"]].env.images
+        messages, used = [], []
+        for m in steps[0].observation:
+            content, u = _parts(m["content"], images, image_prefix)
+            messages.append({"role": m["role"], "content": content})
+            used += u
+    finally:
+        env.cleanup(ids)
+        env.close()
+    return messages, used
+
+
 def episode_rows(
     run_dir: str | Path,
     *,

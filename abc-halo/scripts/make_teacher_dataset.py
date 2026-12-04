@@ -436,6 +436,107 @@ def rows(args: argparse.Namespace) -> None:
     print(f"rows episodes={len(kept)} rows={stats['rows']} images={stats['images']} out={data}")
 
 
+def _state_one(row: dict[str, Any], out: str, interface: str) -> dict[str, Any]:
+    """Child process: restore one reset state, record its top view and what it shows."""
+    from abc_harness.contract import EpisodeLimits
+    from abc_rl.env import AbcCodeEnv, EnvConfig
+    from abc_rl.tasks import get_task
+    from abc_rl.teacher import get_interface
+    from abc_rl.teacher.truth import scene_truth
+    from abc_rl.trace import TraceRecorder
+
+    iface = get_interface(interface)
+    spec = get_task(row["task"])
+    env = AbcCodeEnv(
+        EnvConfig(
+            sdk_profile=iface.sdk_profile,
+            image_size=iface.image_size,
+            auto_views=("top",),
+            sandbox="subprocess",
+            record_video=False,
+            perturbation=row.get("perturbation", "mild"),
+        )
+    )
+    rid = f"state-{row['id'].removeprefix('reset-')}-{'unaided' if iface.gripper_by == 'eye' else 'aided'}"
+    try:
+        limits = EpisodeLimits(
+            max_turns=7,
+            max_physics_steps=spec.default_limits.max_physics_steps,
+            session=spec.default_limits.session,
+        )
+        obs, info = env.reset(
+            task=row["task"], seed=int(row["seed"]), limits=limits, options={"reset": row["reset"]}
+        )
+        truth = [scene_truth(env, im.time_s) for im in obs.images if im.camera == "top"]
+        rec = TraceRecorder(Path(out) / "states" / rid)
+        rec.start(obs=obs, info=info, policy_name="perception-state")
+        rec.doc["state_truth"] = truth
+        rec.doc["reset_type"] = row.get("reset_type")
+        rec.finish({"task": row["task"], "seed": row["seed"]})
+        return {
+            "id": rid,
+            "task": row["task"],
+            "seed": int(row["seed"]),
+            "interface": interface,
+            "ok": True,
+        }
+    except Exception as e:  # a state that does not restore is skipped, with its reason
+        return {
+            "id": rid,
+            "task": row["task"],
+            "seed": int(row["seed"]),
+            "ok": False,
+            "error": f"{type(e).__name__}: {e}"[:300],
+        }
+    finally:
+        env.close()
+
+
+def states(args: argparse.Namespace) -> None:
+    """Render reset states (``make_reset_states.py`` rows) for perception rows; train seeds only."""
+    from abc_rl.teacher.interface import UNAIDED
+
+    rows = [json.loads(line) for path in args.rows for line in Path(path).read_text().splitlines()]
+    bad = [
+        r
+        for r in rows
+        if not (TRAIN_SEEDS[0] <= int(r["seed"]) < TRAIN_SEEDS[1])
+        or r.get("perturbation") == HELDOUT_PERTURBATION
+    ]
+    if bad:
+        raise SystemExit(f"{len(bad)} reset rows outside the train split / with the heldout band")
+    rng = random.Random(args.seed)
+    rng.shuffle(rows)
+    rows = rows[: args.max_states] if args.max_states else rows
+    out = Path(args.out)
+    (out / "states").mkdir(parents=True, exist_ok=True)
+    done = set()
+    index = out / "states.jsonl"
+    if index.exists():
+        done = {json.loads(line)["source_id"] for line in index.open()}
+    unaided = UNAIDED[args.interface]
+    ctx = mp.get_context("spawn")
+    with ctx.Pool(args.workers, maxtasksperchild=1) as pool, index.open("a") as f:
+        jobs = []
+        for r in rows:
+            if r["id"] in done:
+                continue
+            iface = unaided if rng.random() < args.unaided_share else args.interface
+            jobs.append((r, pool.apply_async(_state_one, (r, str(out), iface))))
+        ok = 0
+        for r, job in jobs:
+            try:
+                rec = job.get(timeout=600)
+            except Exception as e:
+                rec = {"id": r["id"], "ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
+            rec["source_id"] = r["id"]
+            rec["reset_type"] = r.get("reset_type")
+            f.write(json.dumps(rec) + "\n")
+            f.flush()
+            ok += bool(rec.get("ok"))
+    print(f"states rendered={ok} of {len(jobs)} out={out / 'states'}")
+
+
 def perception(args: argparse.Namespace) -> None:
     """Perception rows from every valid episode's observations; adds them to the manifest and card."""
     from abc_rl.adapters.sft_perception import write_perception
@@ -451,10 +552,17 @@ def perception(args: argparse.Namespace) -> None:
     rng = random.Random(args.seed)
     rng.shuffle(recs)
     recs = recs[: args.max_episodes] if args.max_episodes else recs
+    state_dirs = []
+    if (out / "states.jsonl").exists():
+        state_dirs = [
+            out / "states" / json.loads(line)["id"]
+            for line in (out / "states.jsonl").open()
+            if json.loads(line).get("ok")
+        ]
     kwargs, max_turns = _env_settings(args)
     data = out / "sft"
     stats = write_perception(
-        [out / "episodes" / r["id"] for r in recs],
+        [out / "episodes" / r["id"] for r in recs] + state_dirs,
         data,
         environment_kwargs=kwargs,
         max_turns=max_turns,
@@ -462,7 +570,17 @@ def perception(args: argparse.Namespace) -> None:
         seed=args.seed,
         image_root=args.image_root,
     )
-    stats["pairs"] = sorted([r["task"], r["seed"]] for r in recs)
+    stats["pairs"] = sorted(
+        [[r["task"], r["seed"]] for r in recs]
+        + [
+            [
+                json.loads((d / "episode.json").read_text())["task"],
+                json.loads((d / "episode.json").read_text())["seed"],
+            ]
+            for d in state_dirs
+        ]
+    )
+    stats["reset_states"] = len(state_dirs)
     (data / "perception_manifest.json").write_text(json.dumps(stats, indent=1))
     manifest_path = data / "manifest.json"
     if manifest_path.exists():
@@ -653,6 +771,16 @@ def main() -> None:
         help="prefix of image paths in rows (default: absolute sft dir)",
     )
     w.add_argument("--failure-share", type=float, default=0.1)
+    st = sub.add_parser("states")
+    st.add_argument("--out", required=True)
+    st.add_argument(
+        "--rows", nargs="+", required=True, help="make_reset_states.py rows.jsonl files"
+    )
+    st.add_argument("--interface", default="minimal_v2")
+    st.add_argument("--unaided-share", type=float, default=0.5)
+    st.add_argument("--max-states", type=int, default=0)
+    st.add_argument("--workers", type=int, default=1)
+    st.add_argument("--seed", type=int, default=0)
     q = sub.add_parser("perception")
     q.add_argument("--out", required=True)
     q.add_argument(
@@ -669,6 +797,7 @@ def main() -> None:
         "report": report,
         "check": check,
         "rows": rows,
+        "states": states,
         "perception": perception,
     }[args.cmd](args)
 

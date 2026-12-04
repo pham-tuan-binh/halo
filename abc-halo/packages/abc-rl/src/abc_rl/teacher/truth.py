@@ -84,3 +84,77 @@ def image_truth(oracle: Any, time_s: float) -> dict[str, Any]:
         "objects": objects,
         "labels": sorted({o["label"] for o in objects} | {target.designator}),
     }
+
+
+def scene_truth(env: Any, time_s: float) -> dict[str, Any]:
+    """``image_truth`` for a scene without a rung (a restored reset state).
+
+    The named object is the one a gripper holds, else a labelled object; scenes whose
+    objects carry no unique label (bottles) name a held one "the bottle" and ask
+    nothing about the others' positions.
+    """
+    from ..rung_scene import SceneReader  # noqa: PLC0415  (mujoco)
+
+    backend = env.backend
+    spec = env.task
+    cams = backend.cameras
+    cams.sync(backend.sim.model, backend.sim.data)
+    (fx, fy, cx, cy), cam_to_w = cams.calibration(backend.sim.data, "top")
+    inv = np.linalg.inv(cam_to_w)
+    size = tuple(int(v) for v in env.config.image_size)
+
+    def project(xyz: Any) -> tuple[float, float]:
+        p = inv @ np.r_[np.asarray(xyz, float), 1.0]
+        return float(fx * p[0] / p[2] + cx), float(fy * p[1] / p[2] + cy)
+
+    reader = SceneReader(backend, spec.object_joint_pattern)
+    state = reader.read()
+    st = backend.get_state()
+    tools = {a: to_grid(project(st.arm(a).pose.position), size) for a in ARMS}
+    names = [n for n, box in state.objects.items() if _on_table(box) or holding_arms(state, n)]
+    labels = _labels(spec.name, backend, names) or {}
+    noun = "bottle" if "bottle" in spec.name else "object"
+    objects, named = [], None
+    for n in names:
+        box = state.objects[n]
+        c = box.center
+        uv = to_grid(project((c[0], c[1], box.hi[2])), size)
+        held = list(holding_arms(state, n))
+        # An unlabelled object (several bottles) is named by the gripper that holds it.
+        label = (
+            f"the {labels[n]}"
+            if labels.get(n)
+            else (f"the {noun} in the {held[0]} gripper" if held else None)
+        )
+        if label is None:
+            continue
+        entry = {
+            "label": label,
+            "uv": uv,
+            "held_by": held,
+            "half": "left" if c[1] > 0 else "right",
+            "by_hold": not labels.get(n),
+        }
+        if held and named is None:
+            named = entry
+        objects.append(entry)
+    if named is None and objects:
+        named = objects[0]
+    target = None
+    if named is not None:
+        target = {
+            "designator": named["label"],
+            "uv": named["uv"],
+            "half": named["half"],
+            "angle_deg": None,
+            "aspect": None,
+            "held_by": named["held_by"],
+            "named_by_hold": named["by_hold"],
+        }
+    return {
+        "time_s": float(time_s),
+        "tools": tools,
+        "target": target,
+        "objects": [{"label": o["label"], "uv": o["uv"]} for o in objects if o is not named],
+        "labels": sorted({o["label"] for o in objects}),
+    }

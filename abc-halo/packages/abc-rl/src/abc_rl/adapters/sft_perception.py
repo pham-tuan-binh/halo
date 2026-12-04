@@ -28,7 +28,7 @@ from typing import Any
 
 import numpy as np
 
-from .sft_abc_code import episode_tags, episode_views
+from .sft_abc_code import episode_tags, episode_views, reset_view
 
 QUESTION_KINDS = (
     "target",
@@ -83,7 +83,9 @@ def _qa(kind: str, truths: list[dict[str, Any]], rng: random.Random, absent: lis
     """(question, answer, label) for one question kind, or None when it does not apply."""
     last = truths[-1]
     t = last["target"]
-    d = t["designator"]
+    if t is None and kind in ("target", "offset", "half", "angle", "held"):
+        return None
+    d = t["designator"] if t is not None else ""
     if kind == "target":
         q = f"Where is {d} in the last image? {_COORDS}"
         return q, f"{_cap(d)} is at ({t['uv'][0]}, {t['uv'][1]}) in the last image.", list(t["uv"])
@@ -123,6 +125,8 @@ def _qa(kind: str, truths: list[dict[str, Any]], rng: random.Random, absent: lis
         q = f"At what angle does the long axis of {d} lie in the last image, in degrees from the image's horizontal, counter-clockwise (0-180)?"
         return q, f"About {a} degrees.", a
     if kind == "held":
+        if t.get("named_by_hold"):
+            return None  # "the bottle in the right gripper" answers itself
         arm = (
             rng.choice(t["held_by"])
             if t["held_by"] and rng.random() < 0.7
@@ -190,12 +194,24 @@ def perception_rows(
     times = _time_of(episode)
     rng = random.Random(f"{seed}:{run_dir.name}")
     rows, used_all = [], set()
-    for k, turn, messages, _used in episode_views(
-        run_dir,
-        environment_kwargs=environment_kwargs,
-        max_turns=max_turns,
-        image_prefix=image_prefix,
-    ):
+    if episode.get("state_truth"):
+        # A restored reset state: one observation, the reset view, labelled at render time.
+        messages, _ = reset_view(
+            run_dir,
+            environment_kwargs=environment_kwargs,
+            max_turns=max_turns,
+            image_prefix=image_prefix,
+        )
+        meta = {"policy_output": {"teacher": {"image_truth": episode["state_truth"]}}}
+        views: Any = [(0, meta, messages, [])]
+    else:
+        views = episode_views(
+            run_dir,
+            environment_kwargs=environment_kwargs,
+            max_turns=max_turns,
+            image_prefix=image_prefix,
+        )
+    for k, turn, messages, _used in views:
         truth = {
             float(x["time_s"]): x
             for x in ((turn.get("policy_output") or {}).get("teacher") or {}).get("image_truth")
@@ -211,7 +227,7 @@ def perception_rows(
         weights = dict(_WEIGHTS)
         if len(truths) >= 2:
             weights["moved"] = 6  # a probe observation: the gripper's motion is visible
-        if truths[-1]["target"]["held_by"]:
+        if (truths[-1]["target"] or {}).get("held_by"):
             weights["held"] = 8  # few states hold the target; ask whenever one does
         chosen: list[str] = []
         while len(chosen) < per_turn and kinds:
@@ -238,6 +254,7 @@ def perception_rows(
                     "seed": int(episode["seed"]),
                     "turn": k + 1,
                     "row_kind": "perception",
+                    "source": "reset_state" if episode.get("state_truth") else "teacher_episode",
                     "question": kind,
                     "label": json.dumps(label),
                     **{**tags, "reading_source": "true", "noise_scale": 0.0},
