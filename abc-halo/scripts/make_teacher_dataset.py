@@ -368,6 +368,28 @@ def _from_starts(args: argparse.Namespace) -> list[dict[str, Any]]:
     return specs
 
 
+def _check_modes(specs: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
+    """teacher-v5 check variants, drawn per episode id (the main draw is unchanged): a share
+    carries a static target's reading forward at checks (``target_mode: carried``), and a share
+    of from-scratch episodes makes a short first move so the first check follows a large miss."""
+    carried = float(getattr(args, "carried_share", 0.0) or 0.0)
+    big_miss = float(getattr(args, "big_miss_share", 0.0) or 0.0)
+    if not carried and not big_miss:
+        return specs
+    for spec in specs:
+        if not spec.get("explicit_check_readings"):
+            continue
+        rng = random.Random(f"{args.generator_seed}:{spec['id']}")
+        mode = "carried" if rng.random() < carried else "reread"
+        spec["target_mode"] = mode
+        spec["tags"] = {**spec.get("tags", {}), "target_mode": mode}
+        if "start" not in spec and rng.random() < big_miss:
+            spec["first_gain"] = rng.choice([0.3, 0.35, 0.4, 0.45, 0.5])
+            spec["tags"]["first_move"] = "big_miss"
+            spec["id"] += "-bigmiss"
+    return specs
+
+
 def _run_one(
     spec: dict[str, Any], out: str, noise_scale: float, max_turns: int, offset_readings: bool
 ) -> dict[str, Any]:
@@ -392,6 +414,8 @@ def _run_one(
         offset_readings=bool(spec.get("offset_readings", offset_readings)),
         explicit_check_readings=bool(spec.get("explicit_check_readings")),
         keep_occluded_target=bool(spec.get("keep_occluded_target")),
+        target_mode=spec.get("target_mode", "reread"),
+        first_gain=spec.get("first_gain"),
         check_view=spec.get("check_view", "top"),
         tags=dict(spec.get("tags") or {}),
     )
@@ -449,7 +473,7 @@ def _run_one(
 def generate(args: argparse.Namespace) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    specs = _from_starts(args) if args.starts else _draw(args)
+    specs = _check_modes(_from_starts(args) if args.starts else _draw(args), args)
     from abc_harness.profiles import PROFILES
     from abc_rl.teacher import get_interface
 
@@ -1096,6 +1120,18 @@ def main() -> None:
         help="checks within 5 cm of the target keep its earlier, separated reading (teacher-v5)",
     )
     g.add_argument("--dataset", default=None, help="dataset name recorded in every row's tags")
+    g.add_argument(
+        "--carried-share",
+        type=float,
+        default=0.0,
+        help="share of episodes whose checks carry a static target's reading forward (teacher-v5)",
+    )
+    g.add_argument(
+        "--big-miss-share",
+        type=float,
+        default=0.0,
+        help="share of from-scratch episodes whose first move stops at 30-50 %% of the way",
+    )
     g.add_argument("--round", type=int, default=1, help="DAgger round recorded in the rows")
     g.add_argument("--check-view", default="top", choices=["top", "wrist", "crop"])
     g.add_argument(

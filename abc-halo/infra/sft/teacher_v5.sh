@@ -6,6 +6,9 @@
 #       -i 20 --down -y --env TARGET=setup
 #   sky exec abc-teacher --name v5-scratch --env STAGE=scratch 'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v5.sh'
 #
+#   STAGE=starts   any host: the teacher from an existing starts.jsonl (STARTS) of a student stage, e.g. the
+#   same states in target_mode carried for an ablation against the student stage's reread episodes
+#
 #   STAGE=student  GPU host: serve any student (MODEL [+ REVISION] [+ LORA adapter dir]), roll it out
 #   with snapshots, select states (close range and nudged weighted up), the teacher from each state
 #   sky launch -c abc-teacher-gpu abc-halo/infra/sky/gpu.sky.yaml --infra gcp --gpus H100:1 --cpus 24+ \
@@ -26,6 +29,8 @@ STAGE=${STAGE:?set STAGE to scratch or student}
 OUT=${OUT:-$HOME/abc-runs/teacher-v5-$STAGE}
 SEED=${SEED:-505}                     # generator seed (v3 used 0-3, v4 0)
 CHECK_VIEW=${CHECK_VIEW:-top}
+CARRIED=${CARRIED:-0}                 # share of episodes whose checks carry a static target's reading
+BIG_MISS=${BIG_MISS:-0}               # share of from-scratch episodes with a 30-50 % first move
 PERCEPTION_KINDS=${PERCEPTION_KINDS:-target,object,grippers,half,angle,held,moved,absent}
 CONTRACT=${CONTRACT:-abc-halo/baseline-sample/signal/configs/signal-v2-frozen.yaml}
 W=${W:-$(( $(nproc --all) - 2 ))}     # teacher simulators
@@ -34,7 +39,7 @@ SIM=${ABC_PY:-abc-halo/.venv/bin/python}
 HALO=${HALO_PY:-abc-halo/.venv-halo/bin/python}
 T=abc-halo/scripts/make_teacher_dataset.py
 V5=(--interface minimal_v2 --max-turns 7 --explicit-check-readings --keep-occluded-target
-    --dataset teacher-v5 --check-view "$CHECK_VIEW")
+    --dataset teacher-v5 --check-view "$CHECK_VIEW" --carried-share "$CARRIED" --big-miss-share "$BIG_MISS")
 ABC_ROOT=${ABC_ROOT:-$($SIM -c "import sys; sys.path.insert(0, 'abc-halo'); from pipeline.stages import abc_root; print(abc_root())")}
 export ABC_ROOT LP_NUM_THREADS=1
 if [ -z "${MUJOCO_GL:-}" ]; then
@@ -91,8 +96,12 @@ elif [ "$STAGE" = student ]; then
     log "$(tail -1 "$OUT/select.log")"
     $SIM $T generate --out "$OUT" --starts "$OUT/starts.jsonl" --round "$ROUND" --workers "$W" \
         "${V5[@]}" > "$OUT/generate.log" 2>&1
+elif [ "$STAGE" = starts ]; then
+    STARTS=${STARTS:?set STARTS to a starts.jsonl written by select}
+    $SIM $T generate --out "$OUT" --starts "$STARTS" --round "${ROUND:-1}" --workers "$W" \
+        "${V5[@]}" > "$OUT/generate.log" 2>&1
 else
-    echo "STAGE must be scratch or student, got $STAGE" >&2; exit 2
+    echo "STAGE must be scratch, student or starts, got $STAGE" >&2; exit 2
 fi
 log "$(tail -1 "$OUT/generate.log")"
 

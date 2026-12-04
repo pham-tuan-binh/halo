@@ -164,3 +164,19 @@ def test_ladder_demonstrations_with_full_tasks_avoid_the_heldout_and_eval_suites
         suite = {(r["task"], r["seed"]) for r in _suite(tmp_path, split)}
         assert suite and not pairs & suite, split
     assert max(d["seed"] for d in demos) < 10_000
+
+
+def test_check_modes_tag_episodes_without_changing_the_draw():
+    m = _teacher_module()
+    base = dict(explicit_check_readings=True, noised_share=0.0)
+    plain = _draw(**base)
+    args = argparse.Namespace(generator_seed=0, carried_share=0.5, big_miss_share=0.3)
+    moded = m._check_modes(_draw(**base), args)
+    assert [(d["task"], d["seed"]) for d in plain] == [(d["task"], d["seed"]) for d in moded]
+    modes = [d["tags"]["target_mode"] for d in moded]
+    assert set(modes) == {"carried", "reread"} and 0.4 < modes.count("carried") / len(modes) < 0.6
+    big = [d for d in moded if d["tags"].get("first_move") == "big_miss"]
+    assert 0.2 < len(big) / len(moded) < 0.4
+    assert all(0.3 <= d["first_gain"] <= 0.5 and d["id"].endswith("-bigmiss") for d in big)
+    none = argparse.Namespace(generator_seed=0, carried_share=0.0, big_miss_share=0.0)
+    assert m._check_modes(_draw(**base), none) == plain
