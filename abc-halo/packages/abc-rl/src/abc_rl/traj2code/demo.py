@@ -25,6 +25,7 @@ its leak scan, causal replay, diversity and row builder apply unchanged.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -46,6 +47,7 @@ _MAX_CORRECTIONS = 3
 _MAX_GRASPS = 2
 _NEAR_M = 0.06  # held keys within this path length of the grasp are written relative to it
 _GOAL_NEAR_M = 0.10  # release-side keys within this of the release are relative to the goal
+_PLACE_OFFSET_MAX_PX = 160.0  # a goal's offset from the gripper is read by eye up to this
 UNSEEN_MARK = "marker not seen"
 #: Held motion runs at this fraction of the expert's pace (a slower carry keeps the grip).
 HELD_PACE = 0.5
@@ -250,6 +252,7 @@ class TrajDemonstrator:
         else:
             self.A_obj, self.C_obj = A, C
         self.gz_extra = 0.0  # a retry grasps deeper
+        self.place: dict[str, Any] | None = None  # set when a carry stops above a goal
         self.metadata["episode"] = {
             "arm": self.arm,
             "style": {**self.style.to_dict(), **self.wstyle},
@@ -898,7 +901,11 @@ class TrajDemonstrator:
         lines += goal_lines
         lines += self._release_lines(self.sc.held, self.arm, from_grasp=True)
         lines += self.w._log_view(None)
-        how = "drop it in from above" if self.sc.release_kind == "throw" else "set it down"
+        how = (
+            "hold it over the goal, check its position in the image, then let go"
+            if self.sc.goal is not None
+            else "set it down"
+        )
         held = self.say.pick(
             [
                 f"The fingers stopped {gap * 1000:.1f} mm apart, so the {self.sc.noun} is held.",
@@ -914,7 +921,7 @@ class TrajDemonstrator:
             ]
         )
         plan = self.say.join(held, move, goal_words)
-        self.phase = "after"
+        self.phase = "place" if self.sc.goal is not None else "after"
         return plan, r.fill("\n".join(lines)) + "\n"
 
     def _release_lines(
@@ -949,6 +956,20 @@ class TrajDemonstrator:
                 arms.append(_Arm(other, None, tuple(ko.pos), tuple(Ao), tuple(Co)))
             entries.append((arms, _pace(k.t - t_prev)))
             t_prev = k.t
+        if goal:
+            # Stop above the release point: the next turn checks it in the image and lets go.
+            above = _grid(float(self.rng.uniform(0.05, 0.09)))
+            last, sec = entries[-1]
+            entries[-1] = (
+                [dataclasses.replace(last[0], d=tuple(np.asarray(last[0].d) + [0, 0, above]))]
+                + last[1:],
+                sec,
+            )
+            lines += _render_waypoints(
+                entries, self.wstyle, f"carry to {above * 100:.0f} cm above the release point"
+            )
+            self.place = {"arm": arm, "above": above, "q": last[0]}
+            return lines
         lines += _render_waypoints(entries, self.wstyle, "carry to the release point")
         lines.append(f"robot.gripper({arm}=1.0)")
         if self.sc.retreat:
@@ -979,11 +1000,84 @@ class TrajDemonstrator:
         clear = _grid(float(self.rng.uniform(0.08, 0.14)))
         lines += [f"OVER = (R[0], R[1], R[2] + {fmt(clear)})  # above the {self.sc.goal.kind}"]
         lines += self.w._guarded(f"robot.move({arm}=OVER, duration=2.0)")
-        lines += [f"robot.gripper({arm}=1.0)"]
-        lines += self.w._guarded(
-            f"robot.move({arm}=(OVER[0], OVER[1], OVER[2] + 0.05))  # back off"
-        )
+        self.place = {"arm": arm, "above": clear, "q": None}
         return lines
+
+    def _turn_place(self, obs: Any, r: Readings) -> tuple[str, str]:
+        """Above the goal: read the release spot against the gripper, correct, lower, let go."""
+        arm, goal, n = self.place["arm"], self.sc.goal, self.n
+        gap = float(getattr(obs.robot_state, arm).gripper_width_m)
+        if gap <= _EMPTY_GAP_M:
+            return self._honest_stop(f"The {self.sc.noun} is no longer in the {arm} gripper.")
+        drop = self.sc.release_kind == "throw"
+        spot = np.asarray(goal.centre if drop else goal.spot)
+        off = np.zeros(3) if drop else np.asarray(self.sc.release.pos) - np.asarray(goal.spot)
+        t_uv = np.asarray(self._project(spot))
+        g_uv = np.asarray(self.last_uv[arm])
+        truth = t_uv - g_uv
+        h, w = self.interface.image_size
+        k = (1000.0 / w, 1000.0 / h)
+        lines = []
+        if self.style.comments:
+            lines.append(f"# Where is the release spot relative to the {arm} gripper now?")
+        lines.append(f"p = np.asarray(robot.state().{arm}.pose.position)")
+        # A goal is large and in view next to the gripper: its offset is read by eye from
+        # farther apart than a small grasp spot (same assumed noise, 2 px + 12 %).
+        if np.hypot(*truth) <= _PLACE_OFFSET_MAX_PX:
+            noisy = self.noise.read_offset(tuple(truth))
+            rel = Reading(
+                "place_offset",
+                "offset",
+                (round(noisy[0] * k[0]), round(noisy[1] * k[1])),
+                (round(truth[0] * k[0]), round(truth[1] * k[1])),
+            )
+            lines += [
+                f"rel = {r.slot(rel)}  # release spot minus gripper tip, latest view",
+                f"dd = np.asarray(rel, float) - {n['jac']}[:, 2] * (GOAL_Z - p[2])",
+                f"e = np.linalg.solve({n['jac']}[:, :2], dd)",
+            ]
+            seen = f"Above the {goal.kind} now: the release spot is ({rel.value[0]}, {rel.value[1]}) from the gripper tip in the latest view."
+        else:
+            spot_r = self._read_point("place_spot", spot, "object:goal")
+            grip = self.noise.read(f"gripper:{arm}:place", "gripper", tuple(g_uv))
+            grip_r = Reading(
+                "place_gripper",
+                "gripper",
+                self.interface.to_coords(grip),
+                self.interface.to_coords(tuple(g_uv)),
+            )
+            lines += [
+                f"spot, grip = {r.slot(spot_r)}, {r.slot(grip_r)}  # release spot and gripper, latest view",
+                f"e = {n['under']}(spot, GOAL_Z, p, grip) - p[:2]",
+            ]
+            seen = f"The release spot reads {self._coords(spot_r.value)} and the {arm} gripper {self._coords(grip_r.value)}."
+        z = "p[2]" if drop else "R[2]"
+        lines += [
+            f"T = (p[0] + e[0] + {_num(off[0], 0.005)}, p[1] + e[1] + {_num(off[1], 0.005)}, {z})",
+            "print('let go at', np.round(T, 3).tolist())",
+        ]
+        lines += [
+            "try:",
+            f"    robot.move({arm}=Pose(T, robot.state().{arm}.pose.quat))",
+            "except UnreachableError:",
+            f"    robot.move({arm}=T)  # let the robot pick an orientation that reaches it",
+        ]
+        lines += [f"robot.gripper({arm}=1.0)"]
+        lines += self.w._guarded(f"robot.move({arm}=(T[0], T[1], T[2] + 0.06))  # back off")
+        lines += self.w._log_view(None)
+        plan = (
+            seen
+            + " "
+            + self.say.pick(
+                [
+                    "The map turns that into a correction; I move over the spot, lower to the release height and open.",
+                    "Correct by that offset, go down to the release height, open, back off.",
+                    f"One small correction over the {goal.kind}, then lower and let go.",
+                ]
+            )
+        )
+        self.phase = "after"
+        return plan, r.fill("\n".join(lines)) + "\n"
 
     def _turn_second(self, obs: Any, r: Readings) -> tuple[str, str]:
         recv = self.sc.receiver
@@ -1013,7 +1107,7 @@ class TrajDemonstrator:
             ),
             goal_words,
         )
-        self.phase = "after"
+        self.phase = "place" if self.sc.goal is not None else "after"
         return plan, r.fill("\n".join(lines)) + "\n"
 
     def _turn_after(self, obs: Any, r: Readings) -> tuple[str, str]:

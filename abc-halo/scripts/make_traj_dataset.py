@@ -90,6 +90,24 @@ def _merge_summary(path: Path, new: dict) -> dict:
     return old
 
 
+def _limits(text: str) -> dict[str, int]:
+    """``N`` for every task, or ``handover=N,bottles_place=M`` (tasks not named: 0)."""
+    if "=" not in text:
+        return {name: int(text) for name in TASKS}
+    out = {}
+    for item in text.split(","):
+        name, _, n = item.partition("=")
+        if name.strip() not in TASKS:
+            raise argparse.ArgumentTypeError(f"unknown task {name!r}")
+        out[name.strip()] = int(n)
+    return out
+
+
+def _cap(recs: list, args: argparse.Namespace, name: str) -> list:
+    n = args.limit.get(name, 0)
+    return recs[:n] if n else recs
+
+
 def _task_names(text: str) -> list[str]:
     names = [t.strip() for t in text.split(",") if t.strip()]
     bad = [t for t in names if t not in TASKS]
@@ -141,7 +159,10 @@ def _run_pool(
     done = {}
     if index.exists():
         for line in index.open():
-            r = json.loads(line)
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:  # a line cut short by an interrupted run: redo it
+                continue
             done[r["key"]] = r
     todo = [j for j in jobs if j[0] not in done]
     print(f"pool jobs={len(jobs)} todo={len(todo)} workers={workers}", flush=True)
@@ -187,8 +208,7 @@ def chunk(args: argparse.Namespace) -> None:
     for name in _task_names(args.tasks):
         ds = TASKS[name]
         paths = episode_dirs(out / "abc_sim224", ds, splits=tuple(args.splits.split(",")))
-        if args.limit:
-            paths = paths[: args.limit]
+        paths = _cap(paths, args, name)
         task = get_source(ds).task
         jobs = [
             (
@@ -225,9 +245,19 @@ def _chunk_summary(res: list[dict]) -> dict:
 
 
 # --------------------------------------------------------------------------- verify
+def _jsonl(path: Path) -> list[dict]:
+    """Records of a pool index, without a line an interrupted run cut short."""
+    out = []
+    for line in path.open() if path.exists() else []:
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
 def _chunk_records(out: Path, task: str) -> list[dict]:
-    path = out / "chunk" / f"{task}.jsonl"
-    return [json.loads(line) for line in path.open()] if path.exists() else []
+    return _jsonl(out / "chunk" / f"{task}.jsonl")
 
 
 def _keep_source(r: dict) -> bool:
@@ -252,8 +282,7 @@ def verify(args: argparse.Namespace) -> None:
     for name in _task_names(args.tasks):
         task = get_source(TASKS[name]).task
         recs = [r for r in _chunk_records(out, task) if _keep_source(r)]
-        if args.limit:
-            recs = recs[: args.limit]
+        recs = _cap(recs, args, name)
         cdir = out / "chunk" / task
         jobs_a, jobs_b = [], []
         for r in recs:
@@ -273,7 +302,7 @@ def verify(args: argparse.Namespace) -> None:
                     )
                 )
             for i in range(r.get("scripts", 0) if "b" in args.parts.split(",") else 0):
-                for a in range(args.attempts):
+                for a in range(args.attempts.get(name, 0)):
                     iface = (
                         "minimal_v2_unaided" if rng.random() < args.unaided_share else "minimal_v2"
                     )
@@ -333,13 +362,12 @@ def perturb(args: argparse.Namespace) -> None:
     for name in _task_names(args.tasks):
         task = get_source(TASKS[name]).task
         recs = [r for r in _chunk_records(out, task) if _keep_source(r)]
-        if args.limit:
-            recs = recs[: args.limit]
+        recs = _cap(recs, args, name)
         jobs = []
         for r in recs:
             f = str(out / "chunk" / task / f"{r['episode']}.json")
             for i in range(r.get("scripts", 0)):
-                for a in range(args.per_script):
+                for a in range(args.per_script.get(name, 0)):
                     kind = kinds[(i + a) % len(kinds)] if args.cycle else rng.choice(kinds)
                     preset = rng.choices(list(presets), weights=list(presets.values()))[0]
                     iface = (
@@ -398,8 +426,7 @@ def _results(out: Path, task: str) -> list[dict]:
         if not path.exists():
             continue
         sub = "episodes"
-        for line in path.open():
-            r = json.loads(line)
+        for r in _jsonl(path):
             if r.get("status") != "ok":
                 continue
             r["stage"] = stage
@@ -716,7 +743,12 @@ def main() -> None:
         q.add_argument("--out", required=True)
         q.add_argument("--tasks", default=",".join(TASKS))
         q.add_argument("--workers", type=int, default=8)
-        q.add_argument("--limit", type=int, default=0, help="first N episodes per task (0: all)")
+        q.add_argument(
+            "--limit",
+            type=_limits,
+            default={},
+            help="first N recordings per task: N for every task, or name=N,... (default: all)",
+        )
         q.add_argument("--timeout", type=float, default=1800.0, help="seconds per episode job")
 
     c = sub.add_parser("chunk", help="source checks, phases, scripts and start states")
@@ -742,7 +774,10 @@ def main() -> None:
     )
     v.add_argument("--parts", default="a,b", help="a: exact expert segments, b: demonstrations")
     v.add_argument(
-        "--attempts", type=int, default=4, help="demonstrations per script (fresh noise and style)"
+        "--attempts",
+        type=_limits,
+        default="4",
+        help="demonstrations per script (fresh noise and style): N, or name=N,...",
     )
     v.set_defaults(func=verify)
     q = sub.add_parser(
@@ -752,7 +787,7 @@ def main() -> None:
     q.add_argument("--seed", type=int, default=1)
     q.add_argument("--kinds", default="nudge,displaced,misread")
     q.add_argument("--presets", default="none=0.2,mild=0.4,strong=0.4")
-    q.add_argument("--per-script", type=int, default=3)
+    q.add_argument("--per-script", type=_limits, default="3", help="N, or name=N,...")
     q.add_argument("--cycle", action="store_true", help="cycle the kinds instead of drawing them")
     q.add_argument("--unaided-share", type=float, default=0.6)
     q.set_defaults(func=perturb)
