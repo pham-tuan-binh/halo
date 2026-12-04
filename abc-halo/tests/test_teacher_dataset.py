@@ -33,6 +33,8 @@ def _draw(**overrides):
         perturbations="none=0.2,mild=0.4,strong=0.4",
         interface="minimal_v2",
         unaided_share=0.5,
+        noised_share=0.25,
+        noise_scale=1.0,
     )
     for k, v in overrides.items():
         setattr(args, k, v)
@@ -98,3 +100,12 @@ def test_unaided_share_splits_the_two_profiles():
     assert 0.4 < share < 0.6
     assert {d["interface"] for d in _draw(unaided_share=1.0)} == {"minimal_v2_unaided"}
     assert all(d["aided"] for d in _draw(unaided_share=0.0))
+
+
+def test_noised_share_tags_every_episode():
+    demos = _draw(noised_share=0.25)
+    tags = {d["reading_source"] for d in demos}
+    assert tags == {"true", "noised"}
+    share = sum(d["reading_source"] == "noised" for d in demos) / len(demos)
+    assert 0.15 < share < 0.35
+    assert all(d["noise_scale"] == 0.0 for d in demos if d["reading_source"] == "true")

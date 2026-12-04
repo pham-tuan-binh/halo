@@ -32,6 +32,11 @@ class NoiseConfig:
     """Reading-noise parameters; ``to_dict`` goes into the dataset manifest."""
 
     scale: float = 1.0
+    #: True readings: every by-eye number is the privileged value at the convention's
+    #: resolution (positions 0-1000 integers, heights on the 5 mm grid); no misreads.
+    exact: bool = False
+    #: A long-axis angle judged by eye (assumed, not measured), degrees.
+    angle_sigma_deg: float = 15.0
     persist: float = 0.85
     gross_px: float = 60.0
     misread_prob: float = 0.08
@@ -63,6 +68,8 @@ class ReadingNoise:
         self._bias: dict[str, np.ndarray] = {}
 
     def _draw(self, kind: str) -> np.ndarray:
+        if self.config.exact:
+            return np.zeros(2)
         radius = float(self.rng.choice(self._core[kind])) * self.config.scale
         angle = float(self.rng.uniform(0.0, 2.0 * math.pi))
         return radius * np.array([math.cos(angle), math.sin(angle)])
@@ -81,6 +88,8 @@ class ReadingNoise:
         """The target's offset from the gripper judged in one image (assumed, not measured:
         ``offset_base_px`` plus ``offset_frac`` of the offset, per coordinate)."""
         c = self.config
+        if c.exact:
+            return float(true_offset[0]), float(true_offset[1])
         sigma = c.offset_base_px + c.offset_frac * math.hypot(*true_offset)
         return (
             float(true_offset[0] + self.rng.normal(0.0, sigma) * c.scale),
@@ -94,9 +103,16 @@ class ReadingNoise:
     def height(self, true_m: float) -> float:
         """An object's height judged from its appearance, metres, rounded to 5 mm."""
         c = self.config
+        if c.exact:
+            return max(0.01, round(true_m * 200.0) / 200.0)
         est = true_m * math.exp(self.rng.normal(0.0, c.height_log_sigma))
         est += self.rng.normal(0.0, c.height_add_sigma_m)
         return max(0.01, round(est * 200.0) / 200.0)
 
     def misread(self) -> bool:
-        return bool(self.rng.random() < self.config.misread_prob)
+        return not self.config.exact and bool(self.rng.random() < self.config.misread_prob)
+
+    @property
+    def source(self) -> str:
+        """The ``reading_source`` tag of rows built from these readings."""
+        return "true" if self.config.exact or self.config.scale == 0 else "noised"

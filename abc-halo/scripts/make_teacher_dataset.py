@@ -79,6 +79,7 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
         used.add((task.name, seed))
         preset = rng.choices(list(presets), weights=list(presets.values()))[0]
         iface = unaided if rng.random() < args.unaided_share else args.interface
+        reading = "noised" if rng.random() < args.noised_share else "true"
         tag = (
             ""
             if iface == args.interface and unaided == args.interface
@@ -86,8 +87,10 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
         )
         specs.append(
             {
-                "id": f"{task.name}-s{seed}-{preset}{tag}",
+                "id": f"{task.name}-s{seed}-{preset}{tag}-{reading}",
                 "interface": iface,
+                "reading_source": reading,
+                "noise_scale": args.noise_scale if reading == "noised" else 0.0,
                 "aided": iface != unaided,
                 "task": task.name,
                 "family": task.family,
@@ -112,9 +115,12 @@ def _run_one(
     t0 = time.time()
     task = get_task(spec["task"])
     interface = spec["interface"]
-    teacher = TeacherConfig(
-        interface=interface, noise=NoiseConfig(scale=noise_scale), offset_readings=offset_readings
+    noise = (
+        NoiseConfig(scale=noise_scale)
+        if spec.get("reading_source", "noised") == "noised"
+        else NoiseConfig(scale=0.0, exact=True)
     )
+    teacher = TeacherConfig(interface=interface, noise=noise, offset_readings=offset_readings)
     from abc_rl.teacher import get_interface
 
     iface = get_interface(interface)
@@ -397,6 +403,7 @@ def rows(args: argparse.Namespace) -> None:
         "by_perturbation": count("perturbation"),
         "by_task": count("task"),
         "by_interface": count("interface"),
+        "by_reading_source": count("reading_source"),
         "rows": stats["rows"],
         "images": stats["images"],
         "tokens_est": stats["tokens_est"],
@@ -429,6 +436,45 @@ def rows(args: argparse.Namespace) -> None:
     print(f"rows episodes={len(kept)} rows={stats['rows']} images={stats['images']} out={data}")
 
 
+def perception(args: argparse.Namespace) -> None:
+    """Perception rows from every valid episode's observations; adds them to the manifest and card."""
+    from abc_rl.adapters.sft_perception import write_perception
+
+    out = Path(args.out)
+    recs = [
+        r
+        for r in _records(out)
+        if not r.get("error")
+        and not (r.get("summary") or {}).get("infrastructure_failure")
+        and r.get("phases")
+    ]
+    rng = random.Random(args.seed)
+    rng.shuffle(recs)
+    recs = recs[: args.max_episodes] if args.max_episodes else recs
+    kwargs, max_turns = _env_settings(args)
+    data = out / "sft"
+    stats = write_perception(
+        [out / "episodes" / r["id"] for r in recs],
+        data,
+        environment_kwargs=kwargs,
+        max_turns=max_turns,
+        per_turn=args.per_turn,
+        seed=args.seed,
+        image_root=args.image_root,
+    )
+    stats["pairs"] = sorted([r["task"], r["seed"]] for r in recs)
+    (data / "perception_manifest.json").write_text(json.dumps(stats, indent=1))
+    manifest_path = data / "manifest.json"
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text())
+        manifest["perception"] = {k: v for k, v in stats.items() if k != "pairs"}
+        manifest_path.write_text(json.dumps(manifest, indent=1))
+        (data / "README.md").write_text(_card(manifest))
+    print(
+        f"perception rows={stats['rows']} episodes={stats['episodes']} out={data / 'perception.jsonl'}"
+    )
+
+
 def _git_revision() -> str | None:
     import subprocess
 
@@ -448,79 +494,106 @@ def _card(m: dict[str, Any]) -> str:
     rung = ", ".join(f"{k} {v}" for k, v in m["by_rung"].items())
     fam = ", ".join(f"{k} {v}" for k, v in m["by_family"].items())
     pert = ", ".join(f"{k} {v}" for k, v in m["by_perturbation"].items())
+    src = ", ".join(f"{k} {v}" for k, v in (m.get("by_reading_source") or {}).items())
+    prof = ", ".join(f"{k} {v}" for k, v in (m.get("by_interface") or {}).items())
     checks = m.get("checks") or {}
-    return "\n".join(
-        [
-            "---",
-            "license: apache-2.0",
-            "task_categories: [robotics, image-text-to-text]",
-            "tags: [halo-competition, white-circle, code-as-policy, abc-sim, sft, warm-start]",
-            "---",
-            "",
-            "# ABC-Sim privileged-teacher demonstrations (abc_code, image observations)",
-            "",
-            "Made for the White Circle Halo Competition: supervised warm-start data for multi-turn",
-            "GRPO of Qwen/Qwen3.5-9B in the `abc_code` environment of `abc-halo`. Each row is one",
-            "turn: the exact request the environment sends at rollout time (system prompt, task,",
-            "earlier turns, cell feedback, robot state, budgets, top-view images) and the",
-            "teacher's reply (a short plan and one Python cell).",
-            "",
-            "## How it was generated",
-            "",
-            "Generator: `abc-halo/scripts/make_teacher_dataset.py` (code in `abc_rl/teacher/`), no",
-            "language model and no paid API. A scripted teacher reads simulator state to decide",
-            "what to do (the rung target, its height, the true camera) and writes each turn as a",
-            "student could have written it from its own observations: it states pixel readings of",
-            "the target and its own gripper, probes the image-to-workspace map by moving the",
-            "gripper by known steps, fits a local 2x3 map (height included) from four sightings,",
-            "moves, looks again and corrects until the stated error is small, and, on grasp rungs,",
-            "reads the finger gap to decide between lifting and re-grasping. Readings are the true",
-            "projections plus noise drawn from the base model's measured pointing errors",
-            "(Qwen3.5-9B, median 10.9 px on objects and 19.7 px on grippers at 640x480; a",
-            "per-object bias plus a smaller per-look part; occasional misread targets that a later",
-            "look corrects). No cell contains a simulator-only number; `checks.json` holds the leak",
-            "scan and the replay test that readings change the motion.",
-            "",
-            "Every episode ran through `AbcCodeEnv` (traces with rewards and replays exist), and only",
-            "episodes the rung evaluator scored as successes are kept, plus a capped share of",
-            "honest failures (the teacher reports that it did not finish).",
-            "",
-            "## Contents",
-            "",
-            f"- {m['episodes']} episodes ({', '.join(f'{k} {v}' for k, v in m['kinds'].items())}), {m['rows']} rows, {m['images']} images",
-            f"- rungs: {rung}",
-            f"- families: {fam}",
-            f"- perturbations: {pert}",
-            f"- estimated tokens per row: mean {m['tokens_est']['mean_row']}, max {m['tokens_est']['max_row']}",
-            f"- generated {m['generated_episodes']} episodes, {m['generated_successes']} successes",
-            f"- checks: {json.dumps(checks)}",
-            "",
-            "## Splits and contamination",
-            "",
-            "Training split only: core families, seeds 0-9,999, perturbation presets none/mild/strong.",
-            "Never used: the held-out families (lego sorting, dish rack), the held-out spell words",
-            "(bair, xdof, agi), seeds >= 10,000 (eval and held-out splits) and the `heldout`",
-            "perturbation band. `manifest.json` lists every (task, seed) pair.",
-            "",
-            "## Format",
-            "",
-            "`train.jsonl`: `messages` is a JSON string of OpenAI-style messages; image parts are",
-            '`{"type": "image", "image": "images/<episode>/images/<file>.png"}`, relative to this',
-            "folder. Halo's SFT-VLM path reads it with `conversation_field: messages`.",
-            "",
-            "## Limitations",
-            "",
-            "- The noise model's per-look part and direction are assumptions; only the radial",
-            "  error of one answer per scene was measured.",
-            "- Keeping only successes selects episodes whose reading errors happened to be small.",
-            "- The teacher knows which object the instruction names; a student must recognise it.",
-            "- Halo's VLM SFT trains every assistant turn of a row, so earlier turns repeat across",
-            f"  rows (mean {m['assistant_turn_repetition']} assistant turns per row).",
-            "",
-            "Licence: Apache-2.0 (code and data). ABC-Sim assets keep their own licences.",
-            "",
+    perc = m.get("perception")
+    lines = [
+        "---",
+        "license: apache-2.0",
+        "task_categories: [robotics, image-text-to-text]",
+        "tags: [halo-competition, white-circle, code-as-policy, abc-sim, sft, warm-start, perception]",
+        "---",
+        "",
+        "# ABC-Sim privileged-teacher demonstrations and perception rows (abc_code, image observations)",
+        "",
+        "Made for the White Circle Halo Competition: supervised warm-start data for multi-turn",
+        "GRPO of Qwen/Qwen3.5-9B in the `abc_code` environment of `abc-halo`. Episode rows are",
+        "one turn each: the exact request the environment sends at rollout time (system prompt,",
+        "task, earlier turns, cell feedback, robot state, budgets, top-view images) and the",
+        "teacher's reply (a short plan and one Python cell). Perception rows are single-turn:",
+        "the same request up to one observation, a question about its images, and the true answer.",
+        "",
+        "## How it was generated",
+        "",
+        "Generator: `abc-halo/scripts/make_teacher_dataset.py` (code in `abc_rl/teacher/` and",
+        "`abc_rl/adapters/sft_{abc_code,perception}.py`), no language model and no paid API. A",
+        "scripted teacher reads simulator state to decide what to do and writes each turn as a",
+        "student could: it states what it reads off the image (the target's and its gripper's",
+        "image coordinates, the target's offset from the gripper, the object's height and",
+        "long-axis angle), probes the image-to-workspace map by moving the gripper by known",
+        "steps, fits a local 2x3 map (height included) from four sightings, moves, looks again",
+        "and corrects, and on grasp rungs reads the finger gap to lift or re-grasp. Cells use",
+        "only one-arm `move`, one-arm `gripper`, `look`/`show`, `state` and `done`.",
+        "",
+        "**Readings.** `reading_source: true` rows state the exact privileged value of every",
+        "by-eye number (the projection through that episode's true camera, rounded to integer",
+        "0-1000 image coordinates; heights on the 5 mm grid; angles in whole degrees), computed",
+        "at data-generation time only. The remaining error then comes from the linear map over",
+        "a perspective camera, crude probes (`probe_scale`), first moves that deliberately stop",
+        "short (`first_gain`), the painted-finger marker's offset from the grasp point (aided",
+        "profile) and unreachable poses; corrections are driven by a re-read that is correct.",
+        "`reading_source: noised` rows (a tagged subset) add the v2 noise: the base model's",
+        "measured pointing errors (Qwen3.5-9B, median 10.9 px objects, 19.7 px grippers at",
+        "640x480), a persistent per-object bias, occasional misreads.",
+        "",
+        "Every episode ran through `AbcCodeEnv` (traces with rewards and replays exist); only",
+        "episodes the rung evaluator scored as successes are kept, plus a capped share of",
+        "honest failures. `checks.json` holds the leak scan (no simulator-only number in any",
+        "cell) and the replay test that each turn's readings change the motion.",
+        "",
+        "## Contents",
+        "",
+        f"- {m['episodes']} episodes ({', '.join(f'{k} {v}' for k, v in m['kinds'].items())}), {m['rows']} episode rows, {m['images']} images",
+        f"- reading source: {src}; profiles: {prof}",
+        f"- rungs: {rung}",
+        f"- families: {fam}",
+        f"- perturbations: {pert}",
+        f"- estimated tokens per episode row: mean {m['tokens_est']['mean_row']}, max {m['tokens_est']['max_row']}",
+        f"- generated {m['generated_episodes']} episodes, {m['generated_successes']} successes",
+        f"- checks: {json.dumps(checks)}",
+    ]
+    if perc:
+        lines += [
+            f"- perception rows (`perception.jsonl`): {perc['rows']} from {perc['episodes']} episodes; by question {json.dumps(perc['by_question'])}",
+            f"- blind baseline (what a prior-only answer scores): {json.dumps(perc['blind_baseline'])}",
         ]
-    )
+    lines += [
+        "",
+        "## Tags for mixing",
+        "",
+        "Every row carries `row_kind` (`episode` | `perception`), `reading_source` (`true` |",
+        "`noised`), `noise_scale`, `sdk_profile` (`minimal_v2` aided | `minimal_v2_unaided`),",
+        "`family`, `rung`, `perturbation`, `phase` (episode rows) or `question` and `label`",
+        "(perception rows). Ablations: noised-only, true-only, mixed at a chosen ratio.",
+        "",
+        "## Splits and contamination",
+        "",
+        "Training split only: core families, seeds 0-9,999, perturbation presets none/mild/strong.",
+        "Never used: the held-out families (lego sorting, dish rack), the held-out spell words",
+        "(bair, xdof, agi), seeds >= 10,000 (eval and held-out splits) and the `heldout`",
+        "perturbation band. `manifest.json` lists every (task, seed) pair.",
+        "",
+        "## Format",
+        "",
+        "`train.jsonl` and `perception.jsonl`: `messages` is a JSON string of OpenAI-style",
+        'messages; image parts are `{"type": "image", "image": "<root>/images/<episode>/images/<file>.png"}`',
+        "(`abc-halo/infra/sft/relocate_rows.py` moves the root). Halo's SFT-VLM path reads them",
+        "with `conversation_field: messages`.",
+        "",
+        "## Limitations",
+        "",
+        "- The teacher knows which object the instruction names; a student must recognise it.",
+        "- Keeping only successes selects the episodes whose remaining errors were small.",
+        "- Occlusion of the target by the arm is not modelled in readings or questions.",
+        "- Halo's VLM SFT trains every assistant turn of a row, so earlier turns repeat across",
+        f"  rows (mean {m['assistant_turn_repetition']} assistant turns per row).",
+        "",
+        "Licence: scenes and assets from ABC (amazon-far/abc, ABC-Sim at the pinned fork commit),",
+        "Apache-2.0, with attribution to ABC; this derived dataset and its code are Apache-2.0.",
+        "",
+    ]
+    return "\n".join(lines)
 
 
 def main() -> None:
@@ -544,6 +617,13 @@ def main() -> None:
         type=float,
         default=0.5,
         help="share of episodes in the interface's unaided twin (minimal is unaided already)",
+    )
+    g.add_argument(
+        "--noised-share",
+        type=float,
+        default=0.25,
+        help="share of episodes with noised readings (v2 style, tagged reading_source=noised); "
+        "the rest state the true values",
     )
     g.add_argument(
         "--no-offset-readings",
@@ -573,8 +653,24 @@ def main() -> None:
         help="prefix of image paths in rows (default: absolute sft dir)",
     )
     w.add_argument("--failure-share", type=float, default=0.1)
+    q = sub.add_parser("perception")
+    q.add_argument("--out", required=True)
+    q.add_argument(
+        "--grpo-config", default=None, help="take environment_kwargs and max_turns from it"
+    )
+    q.add_argument("--max-turns", type=int, default=8)
+    q.add_argument("--image-root", default=None)
+    q.add_argument("--per-turn", type=int, default=2, help="questions per observation")
+    q.add_argument("--max-episodes", type=int, default=0, help="0 = every valid episode")
+    q.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
-    {"generate": generate, "report": report, "check": check, "rows": rows}[args.cmd](args)
+    {
+        "generate": generate,
+        "report": report,
+        "check": check,
+        "rows": rows,
+        "perception": perception,
+    }[args.cmd](args)
 
 
 if __name__ == "__main__":

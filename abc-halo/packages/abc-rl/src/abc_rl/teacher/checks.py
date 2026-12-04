@@ -118,6 +118,8 @@ def perturb_cell(cell: str, readings: list[dict[str, Any]], rng: random.Random) 
         if r["kind"] == "height":
             v = float(r["value"][0]) * rng.choice([0.67, 1.33])
             out.append(f"{v:.3f}")
+        elif r["kind"] == "angle":
+            out.append(f"{int(round(r['value'][0] + rng.choice([-1, 1]) * rng.uniform(25, 45)))}")
         else:
             du, dv = (rng.choice([-1, 1]) * rng.uniform(15, 30) for _ in range(2))
             out.append(f"({int(round(r['value'][0] + du))}, {int(round(r['value'][1] + dv))})")

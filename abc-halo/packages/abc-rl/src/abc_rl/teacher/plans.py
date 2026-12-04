@@ -269,6 +269,22 @@ class Phrases:
         )
         return f"{head} {rule}"
 
+    def angle(self, designator: str, deg: int) -> str:
+        return self.pick(
+            [
+                f"Its long axis lies at about {deg} degrees from the image's horizontal, so the fingers close across it.",
+                f"{designator[0].upper() + designator[1:]} is elongated at about {deg} degrees in the image; I turn the gripper to close across that axis.",
+            ]
+        )
+
+    def coarse(self, gain: float) -> str:
+        return self.pick(
+            [
+                f"I go only {gain * 100:.0f} % of the way first and look again before closing in.",
+                f"First a coarse move ({gain * 100:.0f} % of the way), then a fresh look.",
+            ]
+        )
+
     def unreachable(self) -> str:
         return self.pick(
             [

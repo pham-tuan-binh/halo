@@ -87,6 +87,8 @@ class Readings:
     def slot(self, reading: Reading) -> str:
         if isinstance(reading.value, tuple) and len(reading.value) == 2:
             reading.literal = f"({int(reading.value[0])}, {int(reading.value[1])})"
+        elif reading.kind == "angle":
+            reading.literal = f"{int(round(reading.value[0]))}"
         else:
             reading.literal = f"{float(reading.value[0]):.3f}"
         self.items.append(reading)
@@ -212,16 +214,21 @@ class CellWriter:
         """``go(p, grip=None)``: the first orientation that reaches ``p`` (straight down, the
         same turned half a turn, then tilted toward +x as the SDK's unreachable message advises)."""
         go = self.n["go"]
+        # Atomic calls only: a one-arm move, and the gripper as its own one-arm call.
+        grip = [
+            "    if grip is not None:",
+            "        robot.gripper(**{ARM: grip})",
+        ]
         if self.i.position_only_moves:
             return [
                 f"def {go}(p, grip=None):",
-                "    extra = {} if grip is None else {ARM + '_gripper': grip}",
+                *grip,
                 "    if YAW is not None:  # a chosen finger direction, if the arm can hold it there",
                 "        try:",
-                "            return robot.move(**{ARM: Pose(tuple(p), top_down(YAW))}, **extra)",
+                "            return robot.move(**{ARM: Pose(tuple(p), top_down(YAW))})",
                 "        except UnreachableError:",
                 "            pass",
-                "    return robot.move(**{ARM: tuple(p)}, **extra)",
+                "    return robot.move(**{ARM: tuple(p)})",
             ]
         orients = [
             "def orients():",
@@ -232,13 +239,11 @@ class CellWriter:
         if self.s.dyn_kwargs:
             body = [
                 f"def {go}(p, grip=None):",
+                *grip,
                 "    last = None",
                 "    for q in orients():",
-                "        kw = {ARM: Pose(tuple(p), q)}",
-                "        if grip is not None:",
-                "            kw[ARM + '_gripper'] = grip",
                 "        try:",
-                "            return robot.move(**kw)",
+                "            return robot.move(**{ARM: Pose(tuple(p), q)})",
                 "        except UnreachableError as e:",
                 "            last = e",
                 "    raise last",
@@ -246,11 +251,11 @@ class CellWriter:
         else:
             body = [
                 f"def {go}(p, grip=None):",
-                "    extra = {} if grip is None else {ARM + '_gripper': grip}",
+                *grip,
                 "    qs = orients()",
                 "    for i, q in enumerate(qs):",
                 "        try:",
-                "            return robot.move(**{ARM: Pose(tuple(p), q)}, **extra)",
+                "            return robot.move(**{ARM: Pose(tuple(p), q)})",
                 "        except UnreachableError:",
                 "            if i == len(qs) - 1:",
                 "                raise",
@@ -374,8 +379,15 @@ class CellWriter:
         target: Reading | None,
         above_m: float,
         yaw: float | None,
+        angle: Reading | None = None,
+        first_gain: float = 1.0,
     ) -> str:
-        """Fit the map from sightings 0-3, go above the target at ``height + above_m``."""
+        """Fit the map from sightings 0-3, go above the target at ``height + above_m``.
+
+        ``angle``: the target's long axis read in the image; the cell turns it into a
+        workspace direction with the map and closes the fingers across it.
+        ``first_gain`` < 1: go only part of the way first, then look.
+        """
         n = self.n
         lines = []
         if self.s.comments:
@@ -397,7 +409,20 @@ class CellWriter:
         lines.append(
             f"print('goal above the target:', round(gx, 3), round(gy, 3), round({n['hover']}, 3))"
         )
-        if yaw is not None:
+        if first_gain < 1.0:
+            p = f"{n['log']}[3]"
+            lines.append(
+                f"gx, gy = {p}[0] + {fmt(first_gain)} * (gx - {p}[0]), {p}[1] + {fmt(first_gain)} * (gy - {p}[1])"
+                "  # most of the way first, then look"
+            )
+        if angle is not None:
+            lines += [
+                f"axis_deg = {r.slot(angle)}  # long axis in the image, degrees from horizontal, counter-clockwise",
+                "a = math.radians(axis_deg)",
+                f"d = np.linalg.solve({n['jac']}[:, :2], [math.cos(a) * 1000 / 640, -math.sin(a) * 1000 / 480])",
+                "YAW = (math.atan2(d[1], d[0]) + math.pi / 2) % math.pi - math.pi / 2  # fingers close across the long axis",
+            ]
+        elif yaw is not None:
             lines.append(f"YAW = {_yaw(yaw)}")
         lines += self._guarded(self.move(f"(gx, gy, {n['hover']})"))
         lines += self._log_view(None)

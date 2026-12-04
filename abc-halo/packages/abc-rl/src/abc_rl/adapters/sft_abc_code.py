@@ -182,6 +182,64 @@ def _parts(content: Any, images: dict[str, str], prefix: str) -> tuple[Any, list
     return out, used
 
 
+def episode_tags(episode: dict[str, Any]) -> dict[str, Any]:
+    """Columns that let training mix rows: profile, task family, rung, preset, reading source."""
+    first = ((episode.get("turns") or [{}])[0].get("policy_output") or {}).get("teacher") or {}
+    meta = first.get("episode") or {}
+    spec = episode.get("task_spec") or {}
+    scene = episode.get("scene_config") or {}
+    pert = scene.get("perturbation")
+    return {
+        "sdk_profile": (episode.get("env_config") or {}).get("sdk_profile"),
+        "family": spec.get("family"),
+        "rung": spec.get("rung"),
+        "perturbation": (pert.get("preset") if isinstance(pert, dict) else pert) or "none",
+        # v2 traces carry no tag: their readings were noised at the measured scale.
+        "reading_source": meta.get("reading_source", "noised"),
+        "noise_scale": float(meta.get("noise_scale", 1.0)),
+    }
+
+
+def episode_views(
+    run_dir: str | Path,
+    *,
+    environment_kwargs: dict[str, Any],
+    max_turns: int,
+    image_prefix: str,
+):
+    """Yield ``(k, turn, messages, images_used)`` for every turn of a recorded episode: the
+    request the environment sends before turn ``k`` (image parts as file paths), replayed
+    through ``AbcCodeEnvironment`` itself."""
+    run_dir = Path(run_dir)
+    episode = json.loads((run_dir / "episode.json").read_text())
+    env = build_replay_environment(environment_kwargs, max_turns, run_dir, episode)
+    ctx = {
+        "task": episode["task"],
+        "seed": episode["seed"],
+        "perturbation": (episode.get("options") or {}).get("perturbation"),
+        "sdk_profile": (episode.get("env_config") or {}).get("sdk_profile") or env.sdk_profile,
+    }
+    ids, steps = env.reset([episode["instruction"]], [ctx])
+    eid, step = ids[0], steps[0]
+    try:
+        for k, turn in enumerate(episode["turns"]):
+            reply = (turn.get("policy_output") or {}).get("raw_text")
+            if not reply:
+                raise ValueError(f"Turn {turn['turn']} of {run_dir} has no recorded reply")
+            images = env._abc_episodes[env._trajectories[eid].info["abc_episode"]].env.images
+            messages, used = [], []
+            for m in step.observation:
+                content, u = _parts(m["content"], images, image_prefix)
+                messages.append({"role": m["role"], "content": content})
+                used += u
+            yield k, turn, messages, used
+            if k + 1 < len(episode["turns"]):
+                step = env.step([eid], [reply])[0]
+    finally:
+        env.cleanup([eid])
+        env.close()
+
+
 def episode_rows(
     run_dir: str | Path,
     *,
@@ -192,63 +250,48 @@ def episode_rows(
     """One row per assistant turn of a recorded teacher episode; returns rows and image paths used."""
     run_dir = Path(run_dir)
     episode = json.loads((run_dir / "episode.json").read_text())
-    env = build_replay_environment(environment_kwargs, max_turns, run_dir, episode)
-    ctx = {
-        "task": episode["task"],
-        "seed": episode["seed"],
-        "perturbation": (episode.get("options") or {}).get("perturbation"),
-        "sdk_profile": (episode.get("env_config") or {}).get("sdk_profile") or env.sdk_profile,
-    }
-    replay = env  # the stand-in's image index lives on the episode's env object
-    ids, steps = env.reset([episode["instruction"]], [ctx])
-    eid, step = ids[0], steps[0]
+    tags = episode_tags(episode)
     rows, used_all = [], set()
-    try:
-        for k, turn in enumerate(episode["turns"]):
-            reply = (turn.get("policy_output") or {}).get("raw_text")
-            if not reply:
-                raise ValueError(f"Turn {turn['turn']} of {run_dir} has no recorded reply")
-            images = replay._abc_episodes[replay._trajectories[eid].info["abc_episode"]].env.images
-            messages, used = [], []
-            for m in step.observation:
-                content, u = _parts(m["content"], images, image_prefix)
-                messages.append({"role": m["role"], "content": content})
-                used += u
-            messages.append({"role": "assistant", "content": reply})
-            used_all |= set(used)
-            n_images = sum(
-                1
-                for m in messages
-                if not isinstance(m["content"], str)
-                for p in m["content"]
-                if p["type"] == "image"
-            )
-            chars = sum(
-                len(m["content"])
-                if isinstance(m["content"], str)
-                else sum(len(p.get("text", "")) for p in m["content"])
-                for m in messages
-            )
-            h, w = environment_kwargs.get("image_size", (480, 640))
-            rows.append(
-                {
-                    "messages": json.dumps(messages),
-                    "id": f"{run_dir.name}-t{k + 1:02d}",
-                    "episode": run_dir.name,
-                    "task": episode["task"],
-                    "seed": int(episode["seed"]),
-                    "turn": k + 1,
-                    "n_assistant": sum(m["role"] == "assistant" for m in messages),
-                    "n_images": n_images,
-                    "tokens_est": chars // _CHARS_PER_TOKEN
-                    + n_images * h * w // _PIXELS_PER_IMAGE_TOKEN,
-                }
-            )
-            if k + 1 < len(episode["turns"]):
-                step = env.step([eid], [reply])[0]
-    finally:
-        env.cleanup([eid])
-        env.close()
+    for k, turn, messages, used in episode_views(
+        run_dir,
+        environment_kwargs=environment_kwargs,
+        max_turns=max_turns,
+        image_prefix=image_prefix,
+    ):
+        reply = turn["policy_output"]["raw_text"]
+        messages.append({"role": "assistant", "content": reply})
+        used_all |= set(used)
+        n_images = sum(
+            1
+            for m in messages
+            if not isinstance(m["content"], str)
+            for p in m["content"]
+            if p["type"] == "image"
+        )
+        chars = sum(
+            len(m["content"])
+            if isinstance(m["content"], str)
+            else sum(len(p.get("text", "")) for p in m["content"])
+            for m in messages
+        )
+        h, w = environment_kwargs.get("image_size", (480, 640))
+        rows.append(
+            {
+                "messages": json.dumps(messages),
+                "id": f"{run_dir.name}-t{k + 1:02d}",
+                "episode": run_dir.name,
+                "task": episode["task"],
+                "seed": int(episode["seed"]),
+                "turn": k + 1,
+                "row_kind": "episode",
+                **tags,
+                "phase": ((turn.get("policy_output") or {}).get("teacher") or {}).get("phase"),
+                "n_assistant": sum(m["role"] == "assistant" for m in messages),
+                "n_images": n_images,
+                "tokens_est": chars // _CHARS_PER_TOKEN
+                + n_images * h * w // _PIXELS_PER_IMAGE_TOKEN,
+            }
+        )
     return rows, used_all
 
 

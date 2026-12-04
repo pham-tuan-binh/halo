@@ -38,6 +38,7 @@ from .mapping import fit_affine, fit_jacobian, xy_under
 from .noise import NoiseConfig, ReadingNoise
 from .plans import Phrases
 from .privileged import Oracle
+from .truth import image_truth
 
 RUNGS = ("reach_above", "reach", "touch", "grasp_lift")
 UNREACHABLE_MARK = "cannot reach:"
@@ -97,6 +98,11 @@ class TeacherPolicy:
         self.arm = self._choose_arm()
         self.writer = CellWriter(self.style, self.interface, self.arm)
         self.renders: list[dict[str, Any]] = []
+        # What each top image really shows (perception-row labels), keyed by render time.
+        self.truths: dict[float, dict[str, Any]] = {}
+        for image in observation.images:
+            if image.camera == "top":
+                self.truths[float(image.time_s)] = image_truth(self.oracle, image.time_s)
         self._hook_renders()
         self.sightings: list[_Sighting] = []
         if self.interface.one_cell_probe:
@@ -123,6 +129,10 @@ class TeacherPolicy:
             "lift_m": _grid(rng.uniform(0.08, 0.12)),
             "servo_above_m": _grid(rng.uniform(0.025, 0.04)),
             "tol_hover_m": float(rng.choice([0.02, 0.025, 0.03])),
+            # Sources of remaining error that leave the readings correct: a probe that
+            # samples less of the image (a cruder map), and a first move that stops short.
+            "probe_scale": float(rng.choice([1.0, 1.0, 0.6, 0.4])),
+            "first_gain": float(rng.choice([1.0, 1.0, 0.8, 0.6])),
         }
         others = self.oracle.other_objects(self.target.name)
         if others and self.noise.misread():
@@ -138,6 +148,8 @@ class TeacherPolicy:
             "misread": self.misread[0] if self.misread else None,
             "interface": self.interface.to_dict(),
             "privileged": self.oracle.privileged_values(),
+            "reading_source": self.noise.source,
+            "noise_scale": 0.0 if self.noise.source == "true" else self.config.noise.scale,
         }
 
     def act(self, observation: Observation) -> str | None:
@@ -162,6 +174,12 @@ class TeacherPolicy:
                 "readings": [asdict(r) for r in readings.items],
                 "events": list(self.events),
                 "derived": list(self.derived),
+                "reading_source": self.noise.source,
+                "image_truth": [
+                    self.truths[float(im.time_s)]
+                    for im in observation.images
+                    if im.camera == "top" and float(im.time_s) in self.truths
+                ],
             },
         }
         if phase == "probe1":
@@ -193,6 +211,7 @@ class TeacherPolicy:
                 self.renders.append(
                     {"time_s": float(frame.time_s), "tool": tool, "uv": self.oracle.project(tool)}
                 )
+                self.truths[float(frame.time_s)] = image_truth(self.oracle, frame.time_s)
             return frame
 
         backend.render = render
@@ -246,6 +265,19 @@ class TeacherPolicy:
         self.target_reading = self.interface.to_coords(uv)
         return Reading("target", "object", self.target_reading, self.interface.to_coords(truth))
 
+    def _read_angle(self) -> Reading | None:
+        """The target's long axis in the image (degrees), when it has one."""
+        truth = self.truths[max(self.truths)]["target"]["angle_deg"]
+        if truth is None:
+            return None
+        value = (
+            truth
+            if self.noise.source == "true"
+            else truth + self.rng.normal(0.0, self.config.noise.angle_sigma_deg)
+        )
+        value = round(value) % 180
+        return Reading("angle", "angle", (float(value),), (float(truth),))
+
     def _read_height(self) -> Reading:
         self.height = self.noise.height(self.target.top_z_m)
         return Reading("height", "height", (self.height,), (self.target.top_z_m,))
@@ -272,6 +304,7 @@ class TeacherPolicy:
         inward = -1.0 if self.arm == "left" else 1.0
         ty = self.target.center[1]
         for shrink in (1.0, 0.8, 0.6, 0.45):
+            shrink *= self.params["probe_scale"]
             rng = self.rng
             h = self.params["work_h_m"]
             off = (_grid(rng.uniform(0.0, 0.05)), _grid(inward * rng.uniform(0.0, 0.06)), h)
@@ -366,9 +399,11 @@ class TeacherPolicy:
             self.target_reading = tuple((first + np.asarray(target.value, float)) / 2)
         height = self._read_height()
         new_yaw = None
+        angle = None
         if self.rung in ("touch", "grasp_lift"):
-            new_yaw = self._grasp_yaw()
-            if new_yaw != self.yaw:
+            angle = self._read_angle()
+            if angle is None:
+                new_yaw = self._grasp_yaw()
                 self.yaw = new_yaw
         self.hover = self.height + self.params["above_m"]
         plan = self.say.go(
@@ -380,7 +415,20 @@ class TeacherPolicy:
             self._coords(target.value) if target else None,
             self.style.estimator,
         )
-        cell = self.writer.go_hover(r, grips, height, target, self.params["above_m"], new_yaw)
+        cell = self.writer.go_hover(
+            r,
+            grips,
+            height,
+            target,
+            self.params["above_m"],
+            new_yaw,
+            angle=angle,
+            first_gain=self.params["first_gain"],
+        )
+        if angle is not None:
+            plan += " " + self.say.angle(self.designator, int(round(angle.value[0])))
+        if self.params["first_gain"] < 1.0:
+            plan += " " + self.say.coarse(self.params["first_gain"])
         self.phase = "check"
         return plan, cell
 
@@ -551,7 +599,7 @@ class TeacherPolicy:
         return plan, cell
 
     def _offset_words(self, v: tuple[int, int]) -> str:
-        unit = "px" if self.interface.coords == "pixel" else "grid units"
+        unit = "px" if self.interface.coords == "pixel" else "units"
         horiz = f"{abs(v[0])} {unit} {'right of' if v[0] > 0 else 'left of'}"
         vert = f"{abs(v[1])} {unit} {'below' if v[1] > 0 else 'above'}"
         return f"{horiz} and {vert} the gripper tip, i.e. ({v[0]}, {v[1]})"
