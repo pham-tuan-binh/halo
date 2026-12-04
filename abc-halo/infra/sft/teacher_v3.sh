@@ -14,7 +14,9 @@
 set -euo pipefail
 OUT=${OUT:-$HOME/abc-runs/teacher-v3}
 N=${N:-1600}                         # teacher episodes
-W=${W:-$(( $(nproc) - 4 ))}          # simulator processes
+# Simulator processes. `nproc --all`: a SkyPilot job's affinity mask can make plain nproc report 1.
+W=${W:-$(( $(nproc --all) - 4 ))}
+[ "$W" -ge 1 ] || W=1
 SEED=${SEED:-0}                      # generator seed
 UNAIDED=${UNAIDED:-0.5}              # share of minimal_v2_unaided episodes / states
 NOISED=${NOISED:-0.25}               # share of episodes with noised readings (tagged)
