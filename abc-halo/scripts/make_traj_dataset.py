@@ -495,6 +495,7 @@ def rows(args: argparse.Namespace) -> None:
     import yaml
     from abc_rl.adapters.sft_abc_code import episode_rows
     from abc_rl.teacher.checks import diversity, load_episode
+    from abc_rl.traj2code.checks import overlap_by_source
 
     out = Path(args.out)
     t0 = time.time()
@@ -553,7 +554,10 @@ def rows(args: argparse.Namespace) -> None:
             "max_row": max(t, default=0),
             "total": int(sum(t)),
         }
-    div = diversity([load_episode(Path(r["run_dir"])) for r in kept]) if kept else None
+    episodes = [load_episode(Path(r["run_dir"])) for r in kept]
+    div = diversity(episodes) if kept else None
+    if kept:
+        div["overlap"] = overlap_by_source(episodes, [r["source_episode"] for r in kept])
     count = lambda key: dict(sorted(Counter(str(r.get(key)) for r in kept).items()))  # noqa: E731
     checks = json.loads((out / "check" / "summary.json").read_text())
     stages = {

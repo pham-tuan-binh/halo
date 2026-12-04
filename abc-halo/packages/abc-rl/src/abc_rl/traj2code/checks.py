@@ -8,9 +8,16 @@ start state) to every reset, so the replay starts where the recording did.
 
 from __future__ import annotations
 
+import random
+import re
+from collections import defaultdict
 from typing import Any
 
+import numpy as np
+
 from ..teacher import checks as teacher_checks
+
+_NUM = re.compile(r"-?\d+(\.\d+)?")
 
 
 class StartingEnv:
@@ -45,3 +52,41 @@ def privileged(episode: dict[str, Any]) -> dict[str, float]:
 
 def leak_scan(episode: dict[str, Any]) -> list[str]:
     return teacher_checks.leak_scan(episode, privileged(episode))
+
+
+def _replies(episode: dict[str, Any]) -> str:
+    return "\n".join(
+        (t.get("policy_output") or {}).get("raw_text") or t["input_cell"] for t in episode["turns"]
+    )
+
+
+def _grams(text: str, n: int = 5) -> set[tuple[str, ...]]:
+    toks = re.findall(r"\w+|[^\w\s]", _NUM.sub("N", text))
+    return {tuple(toks[i : i + n]) for i in range(len(toks) - n + 1)}
+
+
+def overlap_by_source(
+    episodes: list[dict[str, Any]], sources: list[str], *, pairs: int = 2000, seed: int = 0
+) -> dict[str, Any]:
+    """Mean 5-gram Jaccard (numbers normalised) of whole replies between two demonstrations of
+    the same source recording, and between demonstrations of different recordings."""
+    grams = [_grams(_replies(ep)) for ep in episodes]
+    by_src: dict[str, list[int]] = defaultdict(list)
+    for i, s in enumerate(sources):
+        by_src[s].append(i)
+    rng = random.Random(seed)
+    within, across = [], []
+    multi = [v for v in by_src.values() if len(v) > 1]
+    for _ in range(pairs if multi else 0):
+        a, b = rng.sample(rng.choice(multi), 2)
+        within.append(len(grams[a] & grams[b]) / max(1, len(grams[a] | grams[b])))
+    for _ in range(pairs if len(by_src) > 1 else 0):
+        a, b = rng.sample(range(len(episodes)), 2)
+        if sources[a] != sources[b]:
+            across.append(len(grams[a] & grams[b]) / max(1, len(grams[a] | grams[b])))
+    mean = lambda x: round(float(np.mean(x)), 3) if x else None  # noqa: E731
+    return {
+        "same_source_5gram_jaccard": mean(within),
+        "different_source_5gram_jaccard": mean(across),
+        "sources_with_several_demos": len(multi),
+    }

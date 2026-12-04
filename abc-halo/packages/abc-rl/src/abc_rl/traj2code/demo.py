@@ -113,6 +113,83 @@ class DemoCellWriter(CellWriter):
         ]
 
 
+@dataclass
+class _Arm:
+    """One arm's target in a waypoint: ``base`` (an expression, or None for a chosen point)
+    plus ``d``, with approach/closing directions and an optional finger opening."""
+
+    arm: str
+    base: str | None
+    d: tuple[float, ...]
+    A: tuple[float, ...]
+    C: tuple[float, ...]
+    grip: float | None = None
+
+
+def _render_waypoints(
+    entries: list[tuple[list[_Arm], str]], style: dict[str, Any], label: str
+) -> list[str]:
+    """``robot.move_waypoints`` over ``entries`` ((arm targets, duration literal)) in one of
+    the per-episode writing styles: inline dicts, an ``at`` helper, or a steps table."""
+    dur = style["duration_key"]
+
+    def q(a: _Arm) -> str:
+        if style["positional_axes"]:
+            return f"quat_from_axes({_vec(a.A)}, {_vec(a.C)})"
+        return f"quat_from_axes(approach={_vec(a.A)}, closing={_vec(a.C)})"
+
+    single = all(len(arms) == 1 for arms, _ in entries)
+    if style["waypoints"] == "table" and single and entries:
+        rows = []
+        for (a,), sec in entries:
+            base = a.base or "(0, 0, 0)"
+            rows.append(
+                f"    ({a.arm!r}, {base}, {_vec(a.d, 0.005)}, {_vec(a.A)}, {_vec(a.C)}, {sec}, {a.grip}),"
+            )
+        return [
+            f"steps = [  # {label}: arm, from, offset, approach, closing, seconds, fingers",
+            *rows,
+            "]",
+            "wps = []",
+            "for arm, base, d, a, c, sec, fingers in steps:",
+            "    w = {arm: Pose(tuple(np.asarray(base, float) + np.array(d)), quat_from_axes(approach=a, closing=c)),"
+            f" {dur!r}: sec}}",
+            "    if fingers is not None:",
+            "        w[arm + '_gripper'] = fingers",
+            "    wps.append(w)",
+            "r = robot.move_waypoints(wps)",
+            "print(r.status, r.message[:200])",
+        ]
+    helper = style["waypoints"] == "helper"
+    lines = []
+    if helper:
+        lines += [
+            "def at(base, d, a, c):",
+            "    return Pose(tuple(np.asarray(base, float) + np.array(d)), quat_from_axes(approach=a, closing=c))",
+        ]
+    out = []
+    for arms, sec in entries:
+        parts = []
+        for a in arms:
+            if helper:
+                target = (
+                    f"at({a.base or '(0, 0, 0)'}, {_vec(a.d, 0.005)}, {_vec(a.A)}, {_vec(a.C)})"
+                )
+            elif a.base is None:
+                target = f"Pose({_vec(a.d, 0.005)}, {q(a)})"
+            else:
+                target = f"Pose(tuple({a.base} + np.array({_vec(a.d, 0.005)})), {q(a)})"
+            parts.append(f"'{a.arm}': {target}")
+            if a.grip is not None:
+                parts.append(f"'{a.arm}_gripper': {a.grip:.1f}")
+        parts.append(f"'{dur}': {sec}")
+        out.append("{" + ", ".join(parts) + "}")
+    lines.append(f"r = robot.move_waypoints([  # {label}")
+    lines += [f"    {e}," for e in out]
+    lines += ["])", "print(r.status, r.message[:200])"]
+    return lines
+
+
 class TrajDemonstrator:
     """``reset``/``act`` policy over a live ``AbcCodeEnv`` that demonstrates one ``Script``."""
 
@@ -141,6 +218,12 @@ class TrajDemonstrator:
         self.style = Style.sample(self.rng)
         self.arm = self.sc.arm
         self.w = DemoCellWriter(self.style, self.interface, self.arm)
+        self.wstyle = {
+            "waypoints": str(self.rng.choice(["dicts", "helper", "table"])),
+            "duration_key": str(self.rng.choice(["duration", "duration_s"])),
+            "positional_axes": bool(self.rng.random() < 0.4),
+            "check_order": str(self.rng.choice(["close_first", "correct_first"])),
+        }
         self.n = self.w.n
         self.renders: list[dict[str, Any]] = []
         self._hook_renders()
@@ -169,7 +252,7 @@ class TrajDemonstrator:
         self.gz_extra = 0.0  # a retry grasps deeper
         self.metadata["episode"] = {
             "arm": self.arm,
-            "style": self.style.to_dict(),
+            "style": {**self.style.to_dict(), **self.wstyle},
             "params": dict(self.params),
             "noise_scale": self.config.noise.scale,
             "privileged": self._privileged(),
@@ -391,21 +474,35 @@ class TrajDemonstrator:
         )
         if home is not None:
             see += f" The {self.arm} gripper is at {self._coords(home.value)}."
-        arm_s = f"It is on the robot's {side}, so the {self.arm} arm picks it."
+        arm_s = self.say.pick(
+            [
+                f"It is on the robot's {side}, so the {self.arm} arm picks it.",
+                f"That is the {side} half of the table: the {self.arm} arm.",
+                f"The {self.arm} arm is on that side and does the pick.",
+            ]
+        )
         method = self.say.pick(
             [
                 "The camera is uncalibrated, so this cell measures the image-to-workspace map: known moves, one image each.",
                 "First a probe: I log the gripper's pose at every image to fit the image map next turn.",
+                "Nothing tells me how image units map to metres here, so I move the gripper by known steps and look.",
+                "Before going for it I calibrate by eye: known gripper moves, one picture each, poses logged.",
             ]
         )
         words = [
             self.say.step_words(a, sum(st))
             for a, st in zip(self.params["axes"], steps, strict=True)
         ]
-        cell_s = (
-            f"It stands about {self.top_read * 100:.0f} cm tall, so I probe at {h * 100:.0f} cm: down toward it (image A), "
-            f"{words[0]} (image B), then {words[1]}, ending a few centimetres short of it; with the start pose "
-            "that is four sightings at two heights."
+        cell_s = self.say.pick(
+            [
+                f"It stands about {self.top_read * 100:.0f} cm tall, so I probe at {h * 100:.0f} cm: down toward it (image A), "
+                f"{words[0]} (image B), then {words[1]}, ending a few centimetres short of it; with the start pose "
+                "that is four sightings at two heights.",
+                f"It looks about {self.top_read * 100:.0f} cm high; probe height {h * 100:.0f} cm. Moves: down (A), {words[0]} (B), "
+                f"{words[1]} (the view after the cell), which leaves the gripper just short of it.",
+                f"Probe plan at {h * 100:.0f} cm (the object is about {self.top_read * 100:.0f} cm tall): lower toward it and show A, "
+                f"go {words[0]} and show B, then {words[1]} so the last view has gripper and object side by side.",
+            ]
         )
         plan = " ".join([see, arm_s, method, cell_s])
         cell = self.w.probe_fast(r, t, home, off, steps)
@@ -510,7 +607,13 @@ class TrajDemonstrator:
                 ]
             )
             + ax
-            + f"The cell fits the map, converts my reading at that height into a workspace point, and goes to a pre-grasp {pre * 100:.1f} cm back along the approach direction with the fingers {shape * 100:.0f} % open."
+            + self.say.pick(
+                [
+                    f"The cell fits the map, converts my reading at that height into a workspace point, and goes to a pre-grasp {pre * 100:.1f} cm back along the approach direction with the fingers {shape * 100:.0f} % open.",
+                    f"Fit the image map from the four sightings, turn the spot into a point at that height, and stop {pre * 100:.1f} cm short of it along the approach, fingers {shape * 100:.0f} % open.",
+                    f"With the map from the probe the spot becomes a grasp point; first I go to {pre * 100:.1f} cm before it along the approach direction (fingers at {shape * 100:.0f} %) and look again.",
+                ]
+            )
         )
         self.gz = gz.value[0]
         self.phase = "check"
@@ -567,22 +670,45 @@ class TrajDemonstrator:
             ]
         body += [
             "err = e - PRE * A[:2]  # the pre-grasp sits back along the approach",
-            "print(f'error {np.hypot(*err) * 100:.1f} cm', np.round(err, 3).tolist())",
-            f"if np.hypot(*err) < {fmt(tol)}:",
-            f"    print({CLOSE_MARK!r})",
-            f"    p = {n['log']}[{idx}]",
-            f"    G = np.array([p[0] + err[0] + PRE * A[0], p[1] + err[1] + PRE * A[1], max(0.005, GZ - {fmt(depth)})])",
         ]
-        body += ["    " + s for s in self.w._guarded(self.w.move("G"))]
-        body += [
-            "    robot.gripper(**{ARM: 0.0})",
-            "    print('finger gap (mm):', round(getattr(robot.state(), ARM).gripper_width_m * 1000, 1))",
+        if self.wstyle["check_order"] == "close_first":
+            body.append("print(f'error {np.hypot(*err) * 100:.1f} cm', np.round(err, 3).tolist())")
+        else:
+            body += [
+                "dist = float(np.hypot(*err))",
+                "print('error (mm):', round(dist * 1000), np.round(err, 3).tolist())",
+            ]
+        close = [
+            f"print({CLOSE_MARK!r})",
+            f"p = {n['log']}[{idx}]",
+            f"G = np.array([p[0] + err[0] + PRE * A[0], p[1] + err[1] + PRE * A[1], max(0.005, GZ - {fmt(depth)})])",
+            *self.w._guarded(self.w.move("G")),
+            "robot.gripper(**{ARM: 0.0})",
+            "print('finger gap (mm):', round(getattr(robot.state(), ARM).gripper_width_m * 1000, 1))",
+            *self.w._log_view(None),
         ]
-        body += ["    " + s for s in self.w._log_view(None)]
-        body += ["else:", f"    print({CORRECT_MARK!r})", f"    p = {n['log']}[{idx}]"]
-        step = self.w.move(f"(p[0] + {fmt(gain)} * err[0], p[1] + {fmt(gain)} * err[1], p[2])")
-        body += ["    " + s for s in self.w._guarded(step)]
-        body += ["    " + s for s in self.w._log_view(None)]
+        correct = [
+            f"print({CORRECT_MARK!r})",
+            f"p = {n['log']}[{idx}]",
+            *self.w._guarded(
+                self.w.move(f"(p[0] + {fmt(gain)} * err[0], p[1] + {fmt(gain)} * err[1], p[2])")
+            ),
+            *self.w._log_view(None),
+        ]
+        if self.wstyle["check_order"] == "close_first":
+            body += [
+                f"if np.hypot(*err) < {fmt(tol)}:",
+                *["    " + x for x in close],
+                "else:",
+                *["    " + x for x in correct],
+            ]
+        else:
+            body += [
+                f"if dist >= {fmt(tol)}:",
+                *["    " + x for x in correct],
+                "else:",
+                *["    " + x for x in close],
+            ]
         if not unaided and rel is None:
             lines += [f"if {idx} not in {n['pix']}:", f"    print({UNSEEN_MARK!r})"]
             up = self.w.move(
@@ -647,29 +773,20 @@ class TrajDemonstrator:
         entries = []
         for wp in wps:
             t = next(iter(wp.values())).t
-            parts = []
+            arms = []
             for arm, k in wp.items():
-                pos = np.asarray(k.pos)
                 A, C = _axes(k.quat)
-                q = f"quat_from_axes(approach={_vec(A)}, closing={_vec(C)})"
+                grip = max(0.3, round(k.grip, 1)) if arm in open_arms else None
                 if arm == self.arm:
                     # Moving the gripper by the planned displacements moves the object along
                     # the planned path, wherever on it the fingers closed.
-                    d = pos - np.asarray(self.sc.grasp.pos)
-                    p = f"tuple(p0 + np.array({_vec(d, 0.005)}))"
+                    d = tuple(np.asarray(k.pos) - np.asarray(self.sc.grasp.pos))
+                    arms.append(_Arm(arm, "p0", d, tuple(A), tuple(C), grip))
                 else:
-                    p = _vec(pos, 0.005)
-                parts.append(f"'{arm}': Pose({p}, {q})")
-                if arm in open_arms:
-                    parts.append(f"'{arm}_gripper': {max(0.3, round(k.grip, 1)):.1f}")
-            parts.append(f"'duration': {_pace(t - t_prev)}")
+                    arms.append(_Arm(arm, None, tuple(k.pos), tuple(A), tuple(C), grip))
+            entries.append((arms, _pace(t - t_prev)))
             t_prev = t
-            entries.append("{" + ", ".join(parts) + "}")
-        lines.append(f"r = robot.move_waypoints([  # {label}")
-        lines += [f"    {e}," for e in entries]
-        lines.append("])")
-        lines.append("print(r.status, r.message[:200])")
-        return lines
+        return lines + _render_waypoints(entries, self.wstyle, label)
 
     def _goal_lines(self, r: Readings) -> tuple[list[str], str]:
         """Read the goal and compute the release point (bins, boxes, next to a reference)."""
@@ -771,6 +888,7 @@ class TrajDemonstrator:
                     [
                         f"I lift it and carry it to the middle by fixed displacements from where the fingers closed, while the {recv} gripper comes to the hand-over point; the {recv} gripper closes, and only if it holds does the {self.arm} gripper let go.",
                         f"Lift and carry it to the hand-over point in the middle (moves relative to the grasp, so the {self.sc.noun} follows the planned path) while the {recv} arm comes to meet it; close the {recv} fingers, check their gap, then open the {self.arm} fingers.",
+                        f"Hand-over: the {self.arm} arm lifts and brings it to the middle, the {recv} arm meets it there and closes. I let go with the {self.arm} gripper only after the {recv} fingers report a gap; if they miss I try once 1.5 cm further in.",
                     ]
                 )
             )
@@ -781,7 +899,21 @@ class TrajDemonstrator:
         lines += self._release_lines(self.sc.held, self.arm, from_grasp=True)
         lines += self.w._log_view(None)
         how = "drop it in from above" if self.sc.release_kind == "throw" else "set it down"
-        plan = f"The fingers stopped {gap * 1000:.1f} mm apart, so the {self.sc.noun} is held. Lift it, carry it over and {how}. {goal_words}".strip()
+        held = self.say.pick(
+            [
+                f"The fingers stopped {gap * 1000:.1f} mm apart, so the {self.sc.noun} is held.",
+                f"Finger gap {gap * 1000:.1f} mm: I have it.",
+                f"The gripper did not close fully ({gap * 1000:.1f} mm), so the {self.sc.noun} is between the fingers.",
+            ]
+        )
+        move = self.say.pick(
+            [
+                f"Lift it, carry it over and {how}.",
+                f"Next: lift, carry, {how}.",
+                f"I lift it slowly, bring it over and {how}.",
+            ]
+        )
+        plan = self.say.join(held, move, goal_words)
         self.phase = "after"
         return plan, r.fill("\n".join(lines)) + "\n"
 
@@ -790,53 +922,35 @@ class TrajDemonstrator:
     ) -> list[str]:
         """Carry ``arm`` along ``wps`` and let go: keys just after the grasp relative to where it
         closed (``from_grasp``), keys near the release relative to R (when a goal was read),
-        the rest chosen points; a throw opens on the last segment."""
+        the rest chosen points."""
         goal = self.sc.goal is not None
         rel = np.asarray(self.sc.release.pos)
         if self.sc.release_kind == "throw" and goal:
             return self._drop_lines(wps, arm, from_grasp=from_grasp)
-        throw = self.sc.release_kind == "throw"
-        entries = []
         keys = [wp for wp in wps if arm in wp]
         lines = [f"p0 = np.asarray({self.w._where()})  # where it closed"] if from_grasp else []
-        path, prev = 0.0, np.asarray(self.sc.grasp.pos)
+        entries = []
         t_prev = keys[0][arm].t if keys else 0
-        for i, wp in enumerate(keys):
+        for wp in keys:
             k = wp[arm]
             pos = np.asarray(k.pos)
-            path += float(np.linalg.norm(pos - prev))
-            prev = pos
             A, C = _axes(k.quat)
-            q = f"quat_from_axes(approach={_vec(A)}, closing={_vec(C)})"
             near = goal and np.linalg.norm(pos - rel) <= _GOAL_NEAR_M
             if from_grasp and not near:
-                p = f"tuple(p0 + np.array({_vec(pos - np.asarray(self.sc.grasp.pos), 0.005)}))"
+                t = _Arm(arm, "p0", tuple(pos - np.asarray(self.sc.grasp.pos)), tuple(A), tuple(C))
             elif near:
-                p = f"tuple(R + np.array({_vec(pos - rel, 0.005)}))"
+                t = _Arm(arm, "R", tuple(pos - rel), tuple(A), tuple(C))
             else:
-                p = _vec(pos, 0.005)
-            if throw and i == len(keys) - 1:
-                extra = (
-                    f", '{arm}_gripper': 1.0, 'duration': {max(0.15, (k.t - t_prev) / 30.0):.2f}"
-                )
-            elif throw:
-                extra = f", 'duration': {max(0.1, (k.t - t_prev) / 30.0):.2f}"
-            else:
-                extra = f", 'duration': {_pace(k.t - t_prev)}"
-            t_prev = k.t
+                t = _Arm(arm, None, tuple(pos), tuple(A), tuple(C))
+            arms = [t]
             if other is not None and other in wp:
                 ko = wp[other]
                 Ao, Co = _axes(ko.quat)
-                extra += f", '{other}': Pose({_vec(ko.pos, 0.005)}, quat_from_axes(approach={_vec(Ao)}, closing={_vec(Co)}))"
-            entries.append(f"{{'{arm}': Pose({p}, {q}){extra}}}")
-        lines += (
-            ["r = robot.move_waypoints([  # carry and release"]
-            + [f"    {e}," for e in entries]
-            + ["])"]
-        )
-        lines.append("print(r.status, r.message[:200])")
-        if not throw:
-            lines.append(f"robot.gripper({arm}=1.0)")
+                arms.append(_Arm(other, None, tuple(ko.pos), tuple(Ao), tuple(Co)))
+            entries.append((arms, _pace(k.t - t_prev)))
+            t_prev = k.t
+        lines += _render_waypoints(entries, self.wstyle, "carry to the release point")
+        lines.append(f"robot.gripper({arm}=1.0)")
         if self.sc.retreat:
             k = self.sc.retreat[-1]
             lines.append(f"p = robot.state().{arm}.pose.position")
@@ -854,19 +968,14 @@ class TrajDemonstrator:
         self.events.append("throw_as_drop")
         lines = [f"p0 = np.asarray({self.w._where()})  # where it closed"] if from_grasp else []
         keys = [wp[arm] for wp in wps if arm in wp][:2] if from_grasp else []
-        entries = []
-        t_prev = self.sc.grasp.t
+        entries, t_prev = [], self.sc.grasp.t
         for k in keys:
             A, C = _axes(k.quat)
-            d = np.asarray(k.pos) - np.asarray(self.sc.grasp.pos)
-            entries.append(
-                f"{{'{arm}': Pose(tuple(p0 + np.array({_vec(d, 0.005)})), quat_from_axes(approach={_vec(A)}, closing={_vec(C)})), 'duration': {_pace(k.t - t_prev)}}}"
-            )
+            d = tuple(np.asarray(k.pos) - np.asarray(self.sc.grasp.pos))
+            entries.append(([_Arm(arm, "p0", d, tuple(A), tuple(C))], _pace(k.t - t_prev)))
             t_prev = k.t
         if entries:
-            lines += (
-                ["r = robot.move_waypoints([  # lift"] + [f"    {e}," for e in entries] + ["])"]
-            )
+            lines += _render_waypoints(entries, self.wstyle, "lift")
         clear = _grid(float(self.rng.uniform(0.08, 0.14)))
         lines += [f"OVER = (R[0], R[1], R[2] + {fmt(clear)})  # above the {self.sc.goal.kind}"]
         lines += self.w._guarded(f"robot.move({arm}=OVER, duration=2.0)")
@@ -889,10 +998,21 @@ class TrajDemonstrator:
         lines += self._release_lines(self.sc.second, recv, from_grasp=False, other=self.arm)
         lines += self.w._log_view(None)
         far = "the far side" if self.sc.goal is None else "the goal"
-        plan = (
-            f"The {recv} fingers stopped {gap * 1000:.1f} mm apart: it holds the {self.sc.noun}. "
-            f"The {self.arm} arm moves out of the way, and the {recv} arm carries it to {far} and sets it down. {goal_words}"
-        ).strip()
+        plan = self.say.join(
+            self.say.pick(
+                [
+                    f"The {recv} fingers stopped {gap * 1000:.1f} mm apart: it holds the {self.sc.noun}.",
+                    f"The hand-over worked ({recv} finger gap {gap * 1000:.1f} mm).",
+                ]
+            ),
+            self.say.pick(
+                [
+                    f"The {self.arm} arm moves out of the way, and the {recv} arm carries it to {far} and sets it down.",
+                    f"Now the {recv} arm takes it to {far}, lowers it and opens; the {self.arm} arm backs off at the same time.",
+                ]
+            ),
+            goal_words,
+        )
         self.phase = "after"
         return plan, r.fill("\n".join(lines)) + "\n"
 
