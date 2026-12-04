@@ -109,3 +109,29 @@ def test_noised_share_tags_every_episode():
     share = sum(d["reading_source"] == "noised" for d in demos) / len(demos)
     assert 0.15 < share < 0.35
     assert all(d["noise_scale"] == 0.0 for d in demos if d["reading_source"] == "true")
+
+
+def test_states_refuse_reset_rows_outside_the_train_split(tmp_path):
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text(
+        json.dumps(
+            {
+                "id": "reset-handover-12000-x",
+                "task": "handover",
+                "seed": 12000,
+                "perturbation": "mild",
+            }
+        )
+        + "\n"
+    )
+    args = argparse.Namespace(
+        rows=[str(rows)],
+        out=str(tmp_path / "o"),
+        interface="minimal_v2",
+        unaided_share=0.5,
+        max_states=0,
+        workers=1,
+        seed=0,
+    )
+    with pytest.raises(SystemExit):
+        _teacher_module().states(args)

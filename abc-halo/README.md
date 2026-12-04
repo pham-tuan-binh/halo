@@ -863,6 +863,31 @@ sky launch -c abc-teacher abc-halo/infra/sky/cpu.sky.yaml --infra gcp --cpus 48+
 sky exec abc-teacher --name teacher-v3 --env N=1600 --env W=44 'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v3.sh'
 ```
 
+Measured (1,600 episodes, `max_turns` 7, half unaided, 25 % noised; 2,128 reset states
+on train seeds 0-199; n4-standard-48, 1 h 24 min of VM, about $3.1):
+
+| successes / valid | aided | unaided |
+| --- | --- | --- |
+| true readings | 334/538 | 500/528 |
+| noised readings | 82/162 | 84/157 |
+
+True-reading unaided by rung: reach_above 179/186, reach 179/181, touch 79/84,
+grasp_lift 63/77. Aided stays lower because `marker_position` is not a fixed point on
+the gripper, so maps fitted from marker sightings are distorted. Corrections remain:
+of the 500 successful true unaided episodes, 216 corrected at least once; 233 of their
+762 check turns took the correcting branch after a true offset reading. Kept 1,088
+episodes (979 successes, 109 honest failures): 4,571 episode rows (true 3,616, noised
+955), 6,747 images; leak scan 0/1,088; causal replay 60/60 episodes, 213/213 turns;
+5-gram Jaccard between episodes 0.40.
+
+Perception rows: 17,034 from 1,385 teacher episodes and 2,128 reset states (9,174
+aided, 7,860 unaided images; none 2,486, mild 7,112, strong 7,436). Blind
+baselines (what the dataset-mean or majority answer scores): target position mean
+error 188 units (1.4 % within 30), other objects 182 (1.9 %), grasp points 92 (1.1 %),
+offset 276 (16.8 %), motion between images 65 (1.3 %), long-axis angle 46.5 degrees
+(15.9 % within 15), half of the table 51.6 %, held 69.3 %, presence of a named object
+74.5 %. No (task, seed) pair is shared with 4,000 eval and held-out pairs.
+
 **SFT** (`configs/sft-teacher-qwen3.5-9b.yaml`, stock Halo SFT-VLM path, LoRA
 r 32 on the language model's q/k/v/o/gate/up/down, matching
 `docs/halo_gpu/abc-9b-image.yaml`; nothing from the abc-halo GRPO patch):
