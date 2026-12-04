@@ -574,6 +574,8 @@ def rows(args: argparse.Namespace) -> None:
     kept = [json.loads(line) for line in (out / "check" / "kept.jsonl").open()]
     data = out / "rows"
     (data / "images").mkdir(parents=True, exist_ok=True)
+    # Absolute image paths like the teacher's rows; infra/sft/relocate_rows.py moves them.
+    image_root = (args.image_root or str(data.resolve())).rstrip("/")
     stats: dict[str, Any] = {
         s: {"episodes": 0, "rows": 0, "images": 0, "tokens": []} for s in ("train", "val")
     }
@@ -583,7 +585,10 @@ def rows(args: argparse.Namespace) -> None:
             run = Path(r["run_dir"])
             name = run.name
             rws, used = episode_rows(
-                run, environment_kwargs=kwargs, max_turns=max_turns, image_prefix=f"images/{name}"
+                run,
+                environment_kwargs=kwargs,
+                max_turns=max_turns,
+                image_prefix=f"{image_root}/images/{name}",
             )
             ep = json.loads((run / "episode.json").read_text())
             meta = [((t.get("policy_output") or {}).get("teacher") or {}) for t in ep["turns"]]
@@ -724,7 +729,8 @@ def _card(m: dict) -> str:
         "(held out by source recording).",
         "- One row per assistant turn, built by replaying each episode through `AbcCodeEnvironment` with the GRPO "
         f"config's environment settings (`{m['grpo_config']}`), so training and rollout prompts are identical; "
-        "image parts are file paths under `images/`.",
+        "image parts are absolute paths ending in `images/<episode>/...`; "
+        "`abc-halo/infra/sft/relocate_rows.py <rows> <new root>` moves them.",
         "- Fields: `messages`, `task`, `seed`, `turn`, `sdk_profile`, `family`, `phase`, `phases`, `source_episode`, "
         "`stage` (verify | perturb), `offpath`, `perturbation`, `row_kind` (success | honest_failure), `noise_scale`.",
         "",
@@ -934,6 +940,9 @@ def main() -> None:
     )
     w.add_argument("--out", required=True)
     w.add_argument("--grpo-config", required=True)
+    w.add_argument(
+        "--image-root", default=None, help="root written into image paths (default: <out>/rows)"
+    )
     w.set_defaults(func=rows)
     o = sub.add_parser("report", help="per-task yields of every stage (report.md, report.json)")
     o.add_argument("--out", required=True)
