@@ -71,7 +71,11 @@ $HALO $T perception --out "$OUT" --grpo-config "$CONTRACT" --per-turn "${PER_TUR
 log "$(tail -1 "$OUT/rows.log")"
 log "$(tail -1 "$OUT/perception.log")"
 
-# 5. labels: trained tokens are the replies only
-$HALO abc-halo/infra/sft/inspect_labels.py "$OUT/sft/train.jsonl" 0 2>/dev/null | grep -E "^row=|labels_" | tee -a "$OUT/stages.log"
-$HALO abc-halo/infra/sft/inspect_labels.py "$OUT/sft/perception.jsonl" 0 2>/dev/null | grep -E "^row=|labels_" | tee -a "$OUT/stages.log"
+# 5. labels: trained tokens are the replies only (needs torchvision for the Qwen processor; the CPU Halo
+#    venv of host_setup.sh has none, so this step may be skipped here and run where it is installed)
+for f in train perception; do
+    $HALO abc-halo/infra/sft/inspect_labels.py "$OUT/sft/$f.jsonl" 0 > "$OUT/labels-$f.log" 2>&1 \
+        && log "$f $(grep -E '^row=|labels_' "$OUT/labels-$f.log" | tr '\n' ' ')" \
+        || log "$f label check skipped: $(tail -1 "$OUT/labels-$f.log")"
+done
 log "done"
