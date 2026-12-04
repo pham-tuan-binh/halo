@@ -177,7 +177,7 @@ def student(args: argparse.Namespace) -> None:
                 rec = job.get(timeout=3600)
             except Exception as e:
                 rec = {"id": f"job{i}", "ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
-            rec["student_adapter"] = args.model
+            rec["student_adapter"] = args.student_id or args.model
             f.write(json.dumps(rec) + "\n")
             f.flush()
             ok += bool(rec.get("ok"))
@@ -1044,6 +1044,7 @@ def main() -> None:
     su.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     su.add_argument("--model", required=True, help="served model name (the LoRA name)")
     su.add_argument("--samples", type=int, default=1)
+    su.add_argument("--student-id", default=None, help="adapter id recorded in the rows (default: --model)")
     su.add_argument("--workers", type=int, default=8)
     su.add_argument("--temperature", type=float, default=None)
     su.add_argument("--sdk-profile", default="minimal_v2_unaided")
