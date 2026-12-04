@@ -1,4 +1,4 @@
-"""Off-path starts and their pseudo-expert labels (after SimScale's perturb-and-recover).
+"""Off-path starts and their pseudo-expert labels (after SimScale, arXiv 2511.23369).
 
 SimScale (arXiv 2511.23369) synthesises states the logs never visited by
 perturbing the ego trajectory and labels them with a pseudo-expert that returns
@@ -16,6 +16,14 @@ verified recording:
 plus the top-camera/lighting/physics presets ``mild``/``strong`` of
 ``abc_rl.perturb`` at the scene rebuild, so the image-to-workspace map differs
 per episode. Every label is verified by running it like any demonstration.
+
+For ``traj-v2`` the label is SimScale's planner-style pseudo-expert rather than a
+return to the log: ``relocate`` puts the object at a new spot on a sparse grid
+(plausibility: on its arm's side of the table, clear of other objects, reachable,
+and it must stay put while the start settles), and ``plan_v2`` re-plans the
+arguments of the program from the perturbed state with privileged knowledge: a
+new meeting point, a new free spot past the centre line, a new release spot in
+the bin; then the same atomic-function program runs.
 """
 
 from __future__ import annotations
@@ -26,6 +34,8 @@ from typing import Any
 
 import mujoco
 import numpy as np
+from abc_harness.contract import ArmTarget, Pose, Waypoint
+from abc_harness.geometry import top_down
 
 from ..resets.scene import Scene, orientations, tilted
 from ..tasks import get_task
@@ -33,6 +43,10 @@ from .chunk import KeyPose
 from .script import Script
 
 KINDS = ("nudge", "displaced", "misread")
+#: traj-v2 states true readings, so its recoveries come from changed states, not misreads.
+KINDS_V2 = ("relocate", "displaced")
+_GRID_M = 0.05
+_CLEAR_M = 0.08  # a planned spot keeps this far (xy) from every other free body
 
 
 def _rot_z(a: float) -> np.ndarray:
@@ -156,3 +170,93 @@ def object_centre(backend: Any, obj: str) -> np.ndarray:
     j = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, obj)
     a = int(m.jnt_qposadr[j])
     return backend.world_to_W(backend.sim.data.qpos[a : a + 3])
+
+
+def _free_bodies(backend: Any, skip: str) -> list[np.ndarray]:
+    m, d = backend.sim.model, backend.sim.data
+    out = []
+    for j in range(m.njnt):
+        if m.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE:
+            continue
+        if mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, j) == skip:
+            continue
+        a = int(m.jnt_qposadr[j])
+        out.append(np.asarray(backend.world_to_W(d.qpos[a : a + 3])))
+    return out
+
+
+def _reachable(backend: Any, arm: str, p: Any, quat: Any = None) -> bool:
+    q = top_down(0.0) if quat is None else tuple(float(v) for v in quat)
+    wp = Waypoint(**{arm: ArmTarget(Pose(tuple(float(v) for v in p), q), 1.0)})
+    return backend.check([wp]).status == "ok"
+
+
+def _clear(p: Any, others: list[np.ndarray]) -> bool:
+    return all(np.hypot(*(np.asarray(p[:2]) - o[:2])) >= _CLEAR_M for o in others)
+
+
+def draw_relocate(sc: Script, backend: Any, rng: np.random.Generator) -> Nudge:
+    """A new start spot for the object on a 5 cm grid, 6-16 cm from where it was, turned by
+    30 or 60 degrees; the recorded grasp, moved with it, must be reachable. Raises
+    ``ValueError`` when no cell passes the checks."""
+    g = np.asarray(sc.grasp.pos)
+    others = _free_bodies(backend, sc.obj)
+    cells = [
+        (dx, dy, yaw)
+        for dx in np.arange(-3, 4) * _GRID_M
+        for dy in np.arange(-3, 4) * _GRID_M
+        for yaw in (-60, -30, 30, 60)
+        if 0.06 <= math.hypot(dx, dy) <= 0.16
+    ]
+    for i in rng.permutation(len(cells)):
+        dx, dy, yaw = cells[i]
+        n = Nudge(tuple(float(v) for v in g), (float(dx), float(dy), 0.0), math.radians(yaw))
+        p = np.asarray(n.point(g))
+        if not 0.12 < p[0] < 0.58 or p[1] * g[1] <= 0 or abs(p[1]) < 0.05:
+            continue
+        pre = p - 0.05 * np.asarray(n.vector(sc.approach))
+        if _clear(p, others) and _reachable(backend, sc.arm, pre, n.quat(sc.grasp.quat)):
+            return n
+    raise ValueError("no relocation cell passes the checks")
+
+
+def plan_v2(
+    sc: Script, decisions: dict[str, Any], backend: Any, rng: np.random.Generator
+) -> tuple[dict[str, Any], Script]:
+    """Planner-style arguments for the perturbed state: a meeting point, a far-side spot and a
+    release spot in the bin drawn from sparse grids and kept only if plausible."""
+    plan: dict[str, Any] = {}
+    others = _free_bodies(backend, sc.obj)
+    giver_side = 1.0 if sc.arm == "left" else -1.0
+    if "meet" in decisions:
+        cells = [
+            [x, round(giver_side * y, 2), z]
+            for x in (0.25, 0.3, 0.35, 0.4)
+            for y in (0.0, 0.05, 0.1)
+            for z in (0.2, 0.25, 0.3)
+        ]
+        for i in rng.permutation(len(cells)):
+            m = cells[i]
+            if _reachable(backend, sc.arm, m) and _reachable(backend, sc.receiver, m):
+                plan["meet"] = m
+                break
+    if "far" in decisions:
+        z = decisions["far"][2]
+        cells = [
+            [x, round(-giver_side * y, 2), z]
+            for x in (0.3, 0.35, 0.4, 0.45, 0.5)
+            for y in (0.35, 0.4, 0.45, 0.5)
+        ]
+        for i in rng.permutation(len(cells)):
+            f = cells[i]
+            if _clear(f, others) and _reachable(backend, sc.receiver, f):
+                plan["far"] = f
+                break
+    if sc.goal is not None and sc.goal.kind in ("bin", "box"):
+        c = np.asarray(sc.goal.centre)
+        cells = [(dx, dy) for dx in (-0.03, 0.0, 0.03) for dy in (-0.03, 0.0, 0.03)]
+        dx, dy = cells[int(rng.integers(len(cells)))]
+        spot = (float(c[0] + dx), float(c[1] + dy), float(sc.goal.spot[2]))
+        sc = dataclasses.replace(sc, goal=dataclasses.replace(sc.goal, spot=spot))
+        plan["goal_spot_offset"] = [dx, dy]
+    return plan, sc
