@@ -37,7 +37,7 @@ TRAIN_SEEDS = (0, 10_000)
 #: Held-out material the teacher never touches (abc-halo/scripts/make_dataset.py).
 HELDOUT_TASK_PREFIXES = ("sort_lego", "dish_rack", "spell_bair", "spell_xdof", "spell_agi")
 HELDOUT_PERTURBATION = "heldout"
-_GOAL_PHASES = ("go", "check", "low", "grasp", "lifted")
+_GOAL_PHASES = ("go", "check", "low", "grasp", "lifted", "carry_check")
 
 
 def _parse_mix(text: str) -> dict[str, float]:
@@ -51,12 +51,16 @@ def _parse_mix(text: str) -> dict[str, float]:
 def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
     """Episode specs: family-balanced rung tasks, weighted rungs, weighted presets, train seeds."""
     rng = random.Random(args.generator_seed)
-    rungs = _parse_mix(args.rungs)
+    rungs = {k: v for k, v in _parse_mix(args.rungs).items() if v > 0}
     presets = _parse_mix(args.perturbations)
-    pool = [t for t in rung_tasks("core", rungs=tuple(rungs))]
+    pool = [t for t in rung_tasks("core", rungs=tuple(r for r in rungs if r != "full"))]
+    if "full" in rungs:
+        from abc_rl.teacher.privileged import FULL_TASKS
+
+        pool += [get_task(name) for name in FULL_TASKS]
     if any(t.name.startswith(HELDOUT_TASK_PREFIXES) for t in pool):
         raise RuntimeError("held-out task in the teacher pool")
-    families = sorted({t.family for t in pool})
+    families = sorted({t.family for t in pool if (t.rung or "full") in rungs})
     lo, hi = args.seed_range
     if lo < TRAIN_SEEDS[0] or hi > TRAIN_SEEDS[1]:
         raise ValueError(f"Expected seeds inside the train split {TRAIN_SEEDS}, got {(lo, hi)}")
@@ -69,7 +73,7 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
     while len(specs) < args.episodes:
         family = families[len(specs) % len(families)]
         rung = rng.choices(list(rungs), weights=list(rungs.values()))[0]
-        choices = [t for t in pool if t.family == family and t.rung == rung]
+        choices = [t for t in pool if t.family == family and (t.rung or "full") == rung]
         if not choices:
             continue
         task = rng.choice(choices)
@@ -95,7 +99,11 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
                     {
                         "explicit_check_readings": True,
                         "offset_readings": False,
-                        "tags": {"offset_mode": "subtract"},
+                        "keep_occluded_target": bool(getattr(args, "keep_occluded_target", False)),
+                        "tags": {
+                            "offset_mode": "subtract",
+                            **({"dataset": args.dataset} if getattr(args, "dataset", None) else {}),
+                        },
                     }
                     if getattr(args, "explicit_check_readings", False)
                     else {}
@@ -103,7 +111,7 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
                 "aided": iface != unaided,
                 "task": task.name,
                 "family": task.family,
-                "rung": task.rung,
+                "rung": task.rung or "full",
                 "seed": seed,
                 "perturbation": preset,
             }
@@ -233,18 +241,27 @@ def select(args: argparse.Namespace) -> None:
     by_bin: dict[str, list[dict[str, Any]]] = {}
     for st in states:
         by_bin.setdefault(st["bin"], []).append(st)
-    for _bin_name, group in sorted(by_bin.items()):
-        # Flagged states first, then round-robin over the eight directions.
-        group.sort(key=lambda x: (not x["flags"], rng.random()))
-        flagged = [x for x in group if x["flags"]][: args.per_bin // 2]
+    bin_weight = _parse_mix(args.bin_weight) if args.bin_weight else {}
+    for bin_name, group in sorted(by_bin.items()):
+        quota = int(round(args.per_bin * bin_weight.get(bin_name, 1.0)))
+        # Flagged states first (nudged before the other flags when asked), then round-robin
+        # over the eight directions.
+        group.sort(
+            key=lambda x: (
+                not x["flags"],
+                not (args.nudged_first and "nudged" in x["flags"]),
+                rng.random(),
+            )
+        )
+        flagged = [x for x in group if x["flags"]][: int(quota * args.flagged_share)]
         rest = [x for x in group if x not in flagged]
         sectors: dict[int, list[dict[str, Any]]] = {}
         for x in rest:
             sectors.setdefault(x["sector"], []).append(x)
         picked = list(flagged)
-        while len(picked) < args.per_bin and any(sectors.values()):
+        while len(picked) < quota and any(sectors.values()):
             for sec in sorted(sectors):
-                if sectors[sec] and len(picked) < args.per_bin:
+                if sectors[sec] and len(picked) < quota:
                     picked.append(sectors[sec].pop())
         chosen += picked
     wanted = {x["state_id"]: x for x in chosen}
@@ -333,10 +350,12 @@ def _from_starts(args: argparse.Namespace) -> list[dict[str, Any]]:
                 "perturbation": st.get("perturbation", "none"),
                 "explicit_check_readings": True,
                 "offset_readings": False,
+                "keep_occluded_target": bool(getattr(args, "keep_occluded_target", False)),
                 "check_view": args.check_view,
                 "tags": {
                     "origin": "student-state",
                     "offset_mode": "subtract",
+                    **({"dataset": args.dataset} if getattr(args, "dataset", None) else {}),
                     "student_adapter": st.get("student_adapter"),
                     "round": int(args.round),
                     "state_bin": st.get("bin"),
@@ -372,6 +391,7 @@ def _run_one(
         noise=noise,
         offset_readings=bool(spec.get("offset_readings", offset_readings)),
         explicit_check_readings=bool(spec.get("explicit_check_readings")),
+        keep_occluded_target=bool(spec.get("keep_occluded_target")),
         check_view=spec.get("check_view", "top"),
         tags=dict(spec.get("tags") or {}),
     )
@@ -646,6 +666,7 @@ def rows(args: argparse.Namespace) -> None:
         max_turns=max_turns,
         image_root=args.image_root,
         history_redaction=args.history_redaction,
+        workers=args.workers,
     )
     div = diversity([load_episode(out / "episodes" / r["id"]) for r in kept])
     checks = (
@@ -816,6 +837,53 @@ def states(args: argparse.Namespace) -> None:
     print(f"states rendered={ok} of {len(jobs)} out={out / 'states'}")
 
 
+def contamination(args: argparse.Namespace) -> None:
+    """(task, seed) pairs of every demonstration and student rollout against the eval and
+    held-out suites ``make_dataset.py`` draws; exits non-zero on any overlap."""
+    import subprocess  # noqa: PLC0415
+
+    out = Path(args.out)
+    pairs = {(r["task"], int(r["seed"])) for r in _records(out)}
+    student = out / "student" / "episodes.jsonl"
+    if student.exists():
+        pairs |= {(r["task"], int(r["seed"])) for r in map(json.loads, student.open())}
+    perts = {r.get("perturbation") for r in _records(out)}
+    report: dict[str, Any] = {"pairs": len(pairs), "max_seed": max(s for _, s in pairs)}
+    bad = 0
+    for split in ("eval", "heldout"):
+        d = out / "contamination" / split
+        subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).parent / "make_dataset.py"),
+                "--out",
+                str(d),
+                "--splits",
+                split,
+                f"--{split}-rows",
+                str(args.rows),
+                "--rung-mix",
+                args.rung_mix,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        suite = {
+            (r["task"], int(r["seed"])) for r in map(json.loads, (d / f"{split}.jsonl").open())
+        }
+        shared = sorted(pairs & suite)
+        report[split] = {"suite_pairs": len(suite), "shared": len(shared), "examples": shared[:5]}
+        bad += len(shared)
+    report["heldout_tasks"] = sorted({t for t, _ in pairs if t.startswith(HELDOUT_TASK_PREFIXES)})
+    report["heldout_band"] = HELDOUT_PERTURBATION in perts
+    bad += len(report["heldout_tasks"]) + int(report["heldout_band"])
+    bad += int(report["max_seed"] >= TRAIN_SEEDS[1])
+    (out / "contamination.json").write_text(json.dumps(report, indent=1))
+    print("contamination", json.dumps({k: v for k, v in report.items() if k != "examples"}))
+    if bad:
+        raise SystemExit(f"contamination: {bad} problems, see {out / 'contamination.json'}")
+
+
 def perception(args: argparse.Namespace) -> None:
     """Perception rows from every valid episode's observations; adds them to the manifest and card."""
     from abc_rl.adapters.sft_perception import write_perception
@@ -848,6 +916,8 @@ def perception(args: argparse.Namespace) -> None:
         per_turn=args.per_turn,
         seed=args.seed,
         image_root=args.image_root,
+        kinds=[k for k in args.kinds.split(",") if k] if args.kinds else None,
+        workers=args.workers,
     )
     stats["pairs"] = sorted(
         [[r["task"], r["seed"]] for r in recs]
@@ -1020,6 +1090,12 @@ def main() -> None:
     g.add_argument(
         "--starts", default=None, help="select's starts.jsonl: teach from student states"
     )
+    g.add_argument(
+        "--keep-occluded-target",
+        action="store_true",
+        help="checks within 5 cm of the target keep its earlier, separated reading (teacher-v5)",
+    )
+    g.add_argument("--dataset", default=None, help="dataset name recorded in every row's tags")
     g.add_argument("--round", type=int, default=1, help="DAgger round recorded in the rows")
     g.add_argument("--check-view", default="top", choices=["top", "wrist", "crop"])
     g.add_argument(
@@ -1058,6 +1134,7 @@ def main() -> None:
     c.add_argument("--failure-share", type=float, default=0.1)
     w = sub.add_parser("rows")
     w.add_argument("--out", required=True)
+    w.add_argument("--workers", type=int, default=1, help="replay processes")
     w.add_argument(
         "--grpo-config", default=None, help="take environment_kwargs and max_turns from it"
     )
@@ -1092,6 +1169,11 @@ def main() -> None:
     se = sub.add_parser("select")
     se.add_argument("--out", required=True)
     se.add_argument("--per-bin", type=int, default=800)
+    se.add_argument(
+        "--bin-weight", default="", help="quota multipliers per bin, e.g. 0.5-2cm=2,2-5cm=1.5"
+    )
+    se.add_argument("--flagged-share", type=float, default=0.5, help="flagged states per quota")
+    se.add_argument("--nudged-first", action="store_true", help="nudged states lead the flagged")
     se.add_argument("--seed", type=int, default=0)
     st = sub.add_parser("states")
     st.add_argument("--out", required=True)
@@ -1103,6 +1185,13 @@ def main() -> None:
     st.add_argument("--max-states", type=int, default=0)
     st.add_argument("--workers", type=int, default=1)
     st.add_argument("--seed", type=int, default=0)
+    co = sub.add_parser("contamination")
+    co.add_argument("--out", required=True)
+    co.add_argument("--rows", type=int, default=2000, help="rows per suite")
+    co.add_argument(
+        "--rung-mix",
+        default="reach_above=0.2,reach=0.2,touch=0.15,grasp_lift=0.15,carry_to=0.15,full=0.15",
+    )
     q = sub.add_parser("perception")
     q.add_argument("--out", required=True)
     q.add_argument(
@@ -1112,6 +1201,12 @@ def main() -> None:
     q.add_argument("--image-root", default=None)
     q.add_argument("--per-turn", type=int, default=2, help="questions per observation")
     q.add_argument("--max-episodes", type=int, default=0, help="0 = every valid episode")
+    q.add_argument("--workers", type=int, default=1, help="replay processes")
+    q.add_argument(
+        "--kinds",
+        default="",
+        help="comma-separated question kinds (default all); teacher-v5 leaves out offset",
+    )
     q.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
     {
@@ -1123,6 +1218,7 @@ def main() -> None:
         "student": student,
         "select": select,
         "perception": perception,
+        "contamination": contamination,
     }[args.cmd](args)
 
 

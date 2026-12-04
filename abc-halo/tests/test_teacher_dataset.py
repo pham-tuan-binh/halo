@@ -145,3 +145,22 @@ def test_teacher_from_student_states_refuses_starts_outside_the_train_split(tmp_
     args = argparse.Namespace(starts=str(starts), interface="minimal_v2", round=1, check_view="top")
     with pytest.raises(SystemExit):
         _teacher_module()._from_starts(args)
+
+
+def test_ladder_demonstrations_with_full_tasks_avoid_the_heldout_and_eval_suites(tmp_path):
+    from abc_rl.teacher.privileged import FULL_TASKS  # noqa: PLC0415
+
+    demos = _draw(
+        rungs="touch=0.2,grasp_lift=0.2,carry_to=0.3,full=0.3",
+        perturbations="mild=0.5,strong=0.5",
+        noised_share=0.0,
+        unaided_share=0.8,
+    )
+    full = [d for d in demos if d["rung"] == "full"]
+    assert full and {d["task"] for d in full} <= set(FULL_TASKS)
+    assert {d["rung"] for d in demos} == {"touch", "grasp_lift", "carry_to", "full"}
+    pairs = {(d["task"], d["seed"]) for d in demos}
+    for split in ("heldout", "eval"):
+        suite = {(r["task"], r["seed"]) for r in _suite(tmp_path, split)}
+        assert suite and not pairs & suite, split
+    assert max(d["seed"] for d in demos) < 10_000
