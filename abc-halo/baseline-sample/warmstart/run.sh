@@ -260,6 +260,15 @@ model() {  # model NAME SUITE...
     for s in "$@"; do suite "$name" "$s"; done
 }
 
+mix_evals() {  # the last adapter on everything, every adapter on the reach rows, base on full tasks
+    for c in "$OUT/train"/checkpoint-*; do merge "step${c##*-}"; done
+    local last
+    last=$(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n | tail -1)
+    model "step$last" main full resets3 rungs2 probe
+    for c in $(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n); do model "step$c" main; done
+    model base full
+}
+
 case "${1:?usage: run.sh prep|data|train|model NAME SUITE...|all}" in
 prep) prep ;;
 data) data ;;
@@ -299,15 +308,15 @@ study)  # the study's order after train: both epoch ends first, then base, then 
     model step726 aided probe
     model step363 aided probe
     ;;
-study-mix)  # the mixed adapter (MIX=1 NGPU=4): train, the last adapter on everything, every adapter on main, base
+study-mix)  # the mixed adapter (MIX=1): train, then mix-evals
     prep
     data
     train
-    for c in "$OUT/train"/checkpoint-*; do merge "step${c##*-}"; done
-    last=$(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n | tail -1)
-    model "step$last" main full resets3 rungs2 probe
-    for c in $(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n); do model "step$c" main; done
-    model base full
+    mix_evals
+    ;;
+mix-evals)  # evals of adapters already in $OUT/train (e.g. copied from the training VM): data, then the suites
+    data
+    mix_evals
     ;;
 *) echo "unknown step $1"; exit 2 ;;
 esac
