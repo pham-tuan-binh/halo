@@ -436,6 +436,29 @@ def _results(out: Path, task: str) -> list[dict]:
     return rows
 
 
+def _cap_per_script(rows: list[dict], cap: int, rng: Any) -> list[dict]:
+    """At most ``cap`` successes per (recording, object), spread over profiles and kinds."""
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        by.setdefault(
+            r["key"].split("-a")[0].split("-nudge")[0].split("-displaced")[0].split("-misread")[0],
+            [],
+        ).append(r)
+    out = []
+    for group in by.values():
+        rng.shuffle(group)
+        group.sort(key=lambda r: (r.get("kind") is not None, r.get("interface") == "minimal_v2"))
+        seen, picked = set(), []
+        for r in group:  # first one of each (stage, kind, interface), then the rest
+            tag = (r["stage"], r.get("kind"), r.get("interface"))
+            if tag not in seen:
+                seen.add(tag)
+                picked.append(r)
+        picked += [r for r in group if r not in picked]
+        out += picked[:cap] if cap else picked
+    return out
+
+
 def _val(source_episode: str, pct: float) -> bool:
     import zlib
 
@@ -457,7 +480,7 @@ def check(args: argparse.Namespace) -> None:
     for name in _task_names(args.tasks):
         task = get_source(TASKS[name]).task
         res = _results(out, task)
-        good = [r for r in res if r.get("success")]
+        good = _cap_per_script([r for r in res if r.get("success")], args.max_per_script, rng)
         honest = [
             r for r in res if not r.get("success") and "honest_stop" in (r.get("events") or [])
         ]
@@ -728,6 +751,82 @@ def _failure(r: dict) -> str:
     return str(r.get("handover_verdict") or r.get("terminal_reason"))
 
 
+# --------------------------------------------------------------------------- report
+def report(args: argparse.Namespace) -> None:
+    """Per-task yields of every stage as ``report.md`` and ``report.json`` under ``--out``."""
+    out = Path(args.out)
+
+    def read(stage: str) -> dict:
+        path = out / stage / "summary.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    chunk_s, verify_s, perturb_s, check_s = (
+        read("chunk"),
+        read("verify"),
+        read("perturb"),
+        read("check"),
+    )
+    manifest = (
+        json.loads((out / "rows" / "manifest.json").read_text())
+        if (out / "rows" / "manifest.json").exists()
+        else {}
+    )
+    rows_by_task: dict[str, int] = {}
+    for split in ("train", "val"):
+        path = out / "rows" / f"{split}.jsonl"
+        for row in _jsonl(path):
+            rows_by_task[row["task"]] = rows_by_task.get(row["task"], 0) + 1
+    tasks = sorted(set(chunk_s) | set(verify_s))
+    table = {}
+    for t in tasks:
+        c, v, p, k = (
+            chunk_s.get(t, {}),
+            verify_s.get(t, {}),
+            perturb_s.get(t, {}),
+            check_s.get(t, {}),
+        )
+        a, b = v.get("stage_a") or {}, v.get("stage_b") or {}
+        pa = p.get("all") or {}
+        table[t] = {
+            "recordings": c.get("episodes"),
+            "rebuilt": (c.get("status") or {}).get("ok"),
+            "source_success": c.get("source_success"),
+            "scripts": c.get("scripts"),
+            "stage_a": [a.get("success"), (a.get("status") or {}).get("ok")],
+            "stage_b": [b.get("success"), (b.get("status") or {}).get("ok")],
+            "stage_b_by_interface": b.get("by_interface"),
+            "stage_b_failures": b.get("failures"),
+            "perturb": [pa.get("success"), (pa.get("status") or {}).get("ok")],
+            "perturb_by_kind": {
+                kk: [vv.get("success"), (vv.get("status") or {}).get("ok")]
+                for kk, vv in (p.get("by_kind") or {}).items()
+            },
+            "kept": k.get("kept"),
+            "leak_flagged": k.get("leak_flagged"),
+            "causal": [k.get("causal_ok"), k.get("causal_sample")],
+            "rows": rows_by_task.get(t),
+        }
+    lines = [
+        "| task | recordings | rebuilt | source ok | scripts | stage A | stage B | perturb | kept | rows |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    frac = lambda x: f"{x[0]}/{x[1]}" if x and x[1] else "-"  # noqa: E731
+    for t, r in table.items():
+        lines.append(
+            f"| {t} | {r['recordings']} | {r['rebuilt']} | {r['source_success']} | {r['scripts']} | "
+            f"{frac(r['stage_a'])} | {frac(r['stage_b'])} | {frac(r['perturb'])} | {r['kept']} | {r['rows']} |"
+        )
+    rep = {
+        "tasks": table,
+        "rows": manifest.get("rows"),
+        "diversity": manifest.get("diversity"),
+        "by_row_kind": manifest.get("by_row_kind"),
+    }
+    (out / "report.json").write_text(json.dumps(rep, indent=1))
+    (out / "report.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -797,6 +896,12 @@ def main() -> None:
     k.add_argument("--seed", type=int, default=0)
     k.add_argument("--failure-share", type=float, default=0.1)
     k.add_argument(
+        "--max-per-script",
+        type=int,
+        default=3,
+        help="successes kept per (recording, object); 0: all",
+    )
+    k.add_argument(
         "--causal-sample",
         type=int,
         default=20,
@@ -812,6 +917,9 @@ def main() -> None:
     w.add_argument("--out", required=True)
     w.add_argument("--grpo-config", required=True)
     w.set_defaults(func=rows)
+    o = sub.add_parser("report", help="per-task yields of every stage (report.md, report.json)")
+    o.add_argument("--out", required=True)
+    o.set_defaults(func=report)
     args = p.parse_args()
     args.func(args)
 
