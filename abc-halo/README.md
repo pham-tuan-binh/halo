@@ -37,10 +37,11 @@ alias abc='uv run --no-project --python 3.12 python abc-halo/run.py'
 
 abc setup --assets --halo-cpu   # uv workspace, CPU Halo venv, ABC fork + 0.5 GB assets, GL check
 abc smoke                       # the whole chain in miniature on CPU: fake backend, stub model server
-abc all --profile full --to teacher-data            # task rows, reset states, teacher demonstrations
-abc grpo --profile full                             # on 2x H100 (infra/sky/train-h100x2.sky.yaml)
-abc eval --profile full                             # base vs tuned, eval + held-out, 3 item seeds
-abc judged-eval --model Qwen/Qwen3.5-9B --seed 1    # the manifest's one eval command
+abc all --profile full --to teacher-data   # task rows, reset states, teacher demonstrations (sft: exits 3, recipe pending)
+abc grpo --profile full                    # inside the Halo container on 2x H100: train-h100x2.sky.yaml runs it there
+ABC_EVAL_BASE_URL=http://127.0.0.1:8000/v1 abc eval --profile full \
+    --set 'eval.models={base="Qwen/Qwen3.5-9B",tuned="tuned"}'      # against a server (infra/sky/serve_*.sh)
+abc judged-eval --model Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a --seed 1   # the manifest's eval
 ```
 
 Expect `<out>/<stage>/run.json` for every stage, `<out>/eval/metrics.json`
