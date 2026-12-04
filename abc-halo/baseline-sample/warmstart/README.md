@@ -173,7 +173,7 @@ comparison of reading sources.
 | (a) noised (teacher-v2) | 0.193 [0.145, 0.242] | 0.043 [0.022, 0.065] | 0.117 | 16.4 | 30 / 31 | -0.001 / 0.24 |
 | (b) true | 0.360 [0.282, 0.443] | 0.273 [0.210, 0.338] | 0.316 | 9.9 | 21 / 9 | 0.041 / 0.39 |
 | (c) true + perception | running | | | | | |
-| (d) true + noised | running | | | | | |
+| (d) true + noised | 0.287 [0.223, 0.350] | 0.245 [0.188, 0.310] | 0.266 | 10.8 | 23 / 12 | 0.045 / 0.37 |
 | teacher-v2 / teacher-v3 own episodes | | | | | | 0.54 / 0.67, 0.65 / 0.74 |
 
 Errors are medians in grid units against the runner-side projection (`probe.py`);
@@ -186,7 +186,9 @@ units, so the probe-fitted map and the first move land closer (final distance
 offset readings of the check turns are still not read from the image: their
 estimate has a median of 1.6 cm whether the target is 2 cm or 38 cm away. True
 labels teach absolute perception; they do not, at this scale, teach the offset
-reading.
+reading. Within teacher-v3's cells, adding its noised episodes (21 % of the rows,
+arm (d)) costs 0.050 [0.006, 0.092] pooled against true only, with a less accurate
+gripper reading (12 against 9 units).
 
 ## Memorisation versus skill
 
