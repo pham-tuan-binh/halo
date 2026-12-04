@@ -1040,6 +1040,11 @@ def main() -> None:
         action="store_true",
         help="unaided checks read the gripper absolutely, never the target's offset from it",
     )
+    g.add_argument(
+        "--explicit-check-readings",
+        action="store_true",
+        help="unaided check turns re-read gripper and target and subtract in code (teacher-v4's format)",
+    )
     g.add_argument("--noise-scale", type=float, default=1.0)
     g.add_argument("--max-turns", type=int, default=8, help="the GRPO run's max_turns")
     g.add_argument("--episode-timeout-s", type=float, default=900.0)
