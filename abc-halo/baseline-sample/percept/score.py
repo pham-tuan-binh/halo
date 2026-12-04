@@ -41,6 +41,8 @@ def _pairs(text: str) -> list[tuple[int, int, tuple[float, float]]]:
     for m in _PAIR.finditer(text):
         g = m.groups()
         xy = (float(g[0]), float(g[1])) if g[0] is not None else (float(g[2]), float(g[3]))
+        if max(abs(xy[0]), abs(xy[1])) < 2:
+            continue  # a workspace position in metres, not image coordinates
         out.append((m.start(), m.end(), xy))
     return out
 
@@ -61,6 +63,8 @@ def parse_target(text: str) -> tuple[float, float] | None:
     for start, end, xy in _pairs(plan):
         clause = re.split(r"[.;!?\n]\s", plan[last:start])[-1].lower()
         last = end
+        if re.search(r"i\.e\.|minus|offset|units|difference", clause + plan[max(0, start - 20) : start]):
+            continue  # an offset answered in place of the position
         if min(xy) >= 0 and not re.search(r"gripper|grasp|\barm\b|\bleft\b|\bright\b", clause):
             return xy
     return None
@@ -96,7 +100,7 @@ def _labelled_pairs(plan: str) -> list[tuple[tuple[float, float], str]]:
         nxt = pairs[k + 1][0] if k + 1 < len(pairs) else len(plan)
         after = re.split(r"[.;!?\n]", plan[end:nxt])[0].lower()
         last = end
-        if min(xy) < 0 or re.search(r"i\.e\.|minus|offset|difference", before):
+        if min(xy) < 0 or re.search(r"i\.e\.|minus|offset|difference", before + plan[max(0, start - 20) : start]):
             continue
         ctx = after if re.match(r"\s*(?:for|as)\b", after) else before
         out.append((xy, "gripper" if re.search(r"gripper|grasp point", ctx) else "other"))
@@ -239,6 +243,17 @@ def main() -> None:
                     pairs.append((est, _truth_offset(r)))
                     kinds[kind] += 1
             res[v] = {**stats(pairs, len(rs)), "parsed_as": dict(kinds)}
+            # H3 on the same replies: the stated offset vs the subtraction of the absolutes stated beside it
+            st_pairs, ab_pairs = [], []
+            for r in rs:
+                o, kind = parse_offset(r["reply"])
+                g, t = parse_cell_absolutes(r["reply"])
+                if kind == "stated" and g and t and r["variant"] != "q-off-wrist" and not r.get("crop"):
+                    st_pairs.append((list(o), _truth_offset(r)))
+                    ab_pairs.append(([t[0] - g[0], t[1] - g[1]], _truth_offset(r)))
+            if len(st_pairs) >= 20:
+                res[v]["same_reply_stated"] = {k: x for k, x in stats(st_pairs).items() if k != "by_true_dist"}
+                res[v]["same_reply_subtracted"] = {k: x for k, x in stats(ab_pairs).items() if k != "by_true_dist"}
         for name, (tv, gv) in {"q": ("q-tgt", "q-grip"), "q-hi": ("q-tgt-hi", "q-grip-hi"), "h": ("h-tgt", "h-grip")}.items():
             pairs, grip_err, tgt_err = [], [], []
             for (m, _s, _st), vs in by_key.items():

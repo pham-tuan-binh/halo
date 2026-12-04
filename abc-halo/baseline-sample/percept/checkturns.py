@@ -31,8 +31,9 @@ from typing import Any
 import numpy as np
 
 _REL = re.compile(r"\brel\s*=\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)")
-_PIX = re.compile(r"\bpix\[\d+\]\s*=\s*\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)")
-_TGT = re.compile(r"\b(?:tgt_uv|target_uv|tgt|target_px|tgt_px)\s*=\s*\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)")
+# A gripper reading logged by sighting index (the teacher's styles: pix[k], readings[k], px_of[k], img_pts[k], ...).
+_PIX = re.compile(r"\b\w+\[\d+\]\s*=\s*\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)")
+_TGT = re.compile(r"\b\w*(?:tgt|target|goal|obj)\w*\s*=\s*\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\)")
 _ARM = re.compile(r"""\bARM\s*=\s*['"](left|right)['"]""")
 _STATE = re.compile(r"- (left|right) arm: tool position \[(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\]")
 _PAIR = re.compile(r"\(\s*(-?\d{1,4})\s*,\s*(-?\d{1,4})\s*\)")
@@ -113,6 +114,8 @@ def episode_turns(messages: list[dict], project) -> list[dict]:
         }
         if g_read and last_target:
             rec["implied_offset"] = [last_target[0] - g_read[0], last_target[1] - g_read[1]]
+        if g_read and tg and k > 2:  # both read in this check turn's image (the subtraction format)
+            rec["implied_fresh"] = [t_read[0] - g_read[0], t_read[1] - g_read[1]]
         out.append(rec)
         prev_rel = rel or prev_rel
     return out
@@ -275,6 +278,19 @@ def summarize(turns: list[dict], marginal: tuple[float, float]) -> dict[str, Any
         "stated_offset": score([(t["stated_offset"], t["true_offset"]) for t in stated]),
         "stated_offset_samples_0_3": score([(t["stated_offset"], t["true_offset"]) for t in stated if t["sample"] < 4]),
         "implied_by_absolutes": score([(t["implied_offset"], t["true_offset"]) for t in implied]),
+        "implied_fresh_check_turns": score(
+            [(t["implied_fresh"], t["true_offset"]) for t in turns if t.get("implied_fresh")]
+        ),
+        "fresh_target_error_median": round(
+            statistics.median(math.dist(t["target_read_this_turn"], t["true_target"]) for t in turns if t.get("implied_fresh")), 1
+        )
+        if any(t.get("implied_fresh") for t in turns)
+        else None,
+        "fresh_gripper_error_median": round(
+            statistics.median(math.dist(t["gripper_read"], t["true_gripper"]) for t in turns if t.get("implied_fresh")), 1
+        )
+        if any(t.get("implied_fresh") for t in turns)
+        else None,
         "implied_turn2": score(
             [(t["implied_offset"], t["true_offset"]) for t in implied if t["turn"] == 2]
         ),
