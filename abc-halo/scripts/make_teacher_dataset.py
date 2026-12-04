@@ -91,6 +91,15 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
                 "interface": iface,
                 "reading_source": reading,
                 "noise_scale": args.noise_scale if reading == "noised" else 0.0,
+                **(
+                    {
+                        "explicit_check_readings": True,
+                        "offset_readings": False,
+                        "tags": {"offset_mode": "subtract"},
+                    }
+                    if getattr(args, "explicit_check_readings", False)
+                    else {}
+                ),
                 "aided": iface != unaided,
                 "task": task.name,
                 "family": task.family,
