@@ -276,7 +276,7 @@ train) train ;;
 model) shift; model "$@" ;;
 merge) shift; for m in "$@"; do merge "$m"; done ;;
 curve)  # loss curves from the last checkpoint's trainer_state.json (the console log may be partial)
-    last=$(ls -d "$OUT/train"/checkpoint-* | sort -t- -k2 -n | tail -1)
+    last="$OUT/train/checkpoint-$(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n | tail -1)"
     python3 - "$last/trainer_state.json" <<'EOF2' | tee "$OUT/curve.json"
 import json, sys
 h = json.load(open(sys.argv[1]))["log_history"]
