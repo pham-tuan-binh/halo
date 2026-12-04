@@ -172,10 +172,14 @@ def _run_pool(
     index.parent.mkdir(parents=True, exist_ok=True)
     ctx = mp.get_context("spawn")
     with ctx.Pool(workers, maxtasksperchild=8) as pool, index.open("a") as f:
-        handles = [(key, pool.apply_async(_dispatch, (args, kwargs))) for key, args, kwargs in todo]
+        handles = [
+            (key, pool.apply_async(_dispatch, (args, kwargs, timeout_s)))
+            for key, args, kwargs in todo
+        ]
         for i, (key, h) in enumerate(handles):
             try:
-                r = h.get(timeout=timeout_s)
+                # The worker's own alarm fires first; this only covers a hang inside C code.
+                r = h.get(timeout=timeout_s + 60)
             except Exception as e:  # one lost job, not the stage
                 r = {"status": "error", "error": f"{type(e).__name__}: {e}"[:400]}
             r = {"key": key, **r}
@@ -190,11 +194,25 @@ def _run_pool(
     return out
 
 
-def _dispatch(args: tuple, kwargs: dict) -> dict:
+def _dispatch(args: tuple, kwargs: dict, timeout_s: float) -> dict:
+    """Run one job in a pool worker; a job past ``timeout_s`` raises in the worker, which then
+    takes the next job."""
+    import signal
+
     from abc_rl.traj2code import stages
 
+    def expire(signum: int, frame: Any) -> None:
+        raise TimeoutError(f"job exceeded {timeout_s:.0f} s")
+
     fn, *rest = args
-    return getattr(stages, fn)(*rest, **kwargs)
+    signal.signal(signal.SIGALRM, expire)
+    signal.alarm(max(1, int(timeout_s)))
+    try:
+        return getattr(stages, fn)(*rest, **kwargs)
+    except TimeoutError as e:
+        return {"status": "timeout", "error": str(e)}
+    finally:
+        signal.alarm(0)
 
 
 # --------------------------------------------------------------------------- chunk
@@ -848,7 +866,7 @@ def main() -> None:
             default={},
             help="first N recordings per task: N for every task, or name=N,... (default: all)",
         )
-        q.add_argument("--timeout", type=float, default=1800.0, help="seconds per episode job")
+        q.add_argument("--timeout", type=float, default=300.0, help="seconds per episode job")
 
     c = sub.add_parser("chunk", help="source checks, phases, scripts and start states")
     common(c)
