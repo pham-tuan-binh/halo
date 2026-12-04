@@ -8,45 +8,54 @@ eval_sdk_profile = "minimal_v2_unaided"  # eval, held-out, every reported number
 id = "Qwen/Qwen3.5-9B"
 revision = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
 
-[data]
-generator_seed = 0
-train_rows = 2000
-eval_rows = 100
-heldout_rows = 100
+[data]                       # grpo-pilot's training rows (Q16)
+generator_seed = 1601
+train_rows = 480
+eval_rows = 0
+heldout_rows = 0
+splits = ["train"]           # eval and held-out items come from the eval stage
 rung_mix = "reach_above=0.6,reach=0.4"                         # signal, first GRPO stage
 sdk_profile_mix = "minimal_v2=0.5,minimal_v2_unaided=0.5"  # aided/unaided curriculum
 screen = true
 
-[reset_states]
+[reset_states]               # resets' command for the GRPO reset mix (mix caps apply when rows are drawn)
 seeds = "0-49"
+types = ["stable_grasp", "near_goal"]
 per_type = 6
+perturbation = "mild"
+sdk_profile = "minimal_v2_unaided"
 processes = 8                # bottle_placement peaks at 5.6 GB per process: 8 fit in 64 GB
 
-[teacher_data]
-episodes = 1200
+[teacher_data]               # teacher-v2
+episodes = 1400
 workers = 0                  # 0 = all cores but 4
 interface = "minimal_v2"
+unaided_share = 0.5
+max_turns = 7
+rows_config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
 causal_sample = 40
 
 [sft]
-mode = "undefined"
-owner = "teacher"
-config = "configs/sft-teacher-qwen3.5-9b.yaml"
+mode = "undefined"           # warm start: teacher's recipe, run by warmstart (baseline-sample/warmstart/run.sh)
+owner = "warmstart"
+config = "configs/sft-warmstart-qwen3.5-9b.yaml"
 dataset = "teacher-data/teacher/sft/train.jsonl"   # relative to the output root
 
 [grpo]
-mode = "train"               # signal's first stage; 150 steps and the learning rate are unvalidated
-owner = "signal and lead"
-config = "configs/grpo-abc-9b-rungs-v2.yaml"
+mode = "train"               # grpo-pilot's Q16 run (60 steps x 32 episodes); signal's grpo-abc-9b-rungs-v2.yaml is the alternative
+owner = "grpo-pilot, signal and lead"
+config = "configs/grpo-pilot-9b-reach.yaml"
 dataset = "data/rows/train.jsonl"
 
 [eval]
 server = "url"
 observation = "image"
-training_config = "configs/grpo-abc-9b-rungs-v2.yaml"   # the training run's rollout contract
+training_config = "configs/grpo-pilot-9b-reach.yaml"   # the training run's rollout contract
 splits = ["eval", "heldout"]
-seeds = [0, 1, 2]
+seeds = [1602, 1, 2]         # 1602: the team's fixed eval set (grpo-pilot's before/after rows)
 rows = 100
+rung_mix = "reach_above=0.5,reach=0.5"
+eval_perturbation = "mild"
 screen = true
-workers = 16
+workers = 32
 models = { base = "Qwen/Qwen3.5-9B" }   # add tuned = "<served adapter name>" once a checkpoint exists

@@ -15,6 +15,7 @@ Inside the Halo image both are ``python``. Standard library only.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -286,6 +287,8 @@ def stage_data(ctx: Context) -> None:
         "--sdk-profile",
         ctx.profile.get("sdk_profile", "minimal"),
     ]
+    if s.get("splits"):
+        argv += ["--splits", *s["splits"]]
     if s.get("rung_mix"):
         argv += ["--rung-mix", s["rung_mix"]]
     if s.get("sdk_profile_mix"):
@@ -316,7 +319,9 @@ def stage_reset_states(ctx: Context) -> None:
         "--processes",
         str(s.get("processes", 1)),
         "--sdk-profile",
-        ctx.profile.get("sdk_profile", "minimal"),
+        s.get("sdk_profile", ctx.profile.get("sdk_profile", "minimal")),
+        "--perturbation",
+        s.get("perturbation", "mild"),
     ]
     if s.get("tasks"):
         argv += ["--tasks", *s["tasks"]]
@@ -349,6 +354,8 @@ def stage_teacher_data(ctx: Context) -> None:
             str(s.get("generator_seed", 0)),
             "--interface",
             s.get("interface", "minimal"),
+            *(["--unaided-share", str(s["unaided_share"])] if "unaided_share" in s else []),
+            *(["--max-turns", str(s["max_turns"])] if "max_turns" in s else []),
         ],
         log_name="teacher-generate",
         env=env,
@@ -370,8 +377,12 @@ def stage_teacher_data(ctx: Context) -> None:
         env=env,
     )
     rows = [halo_python(), script, "rows", "--out", str(out)]
-    if ctx.profile.get("grpo", {}).get("config"):
-        rows += ["--grpo-config", str(ABC_HALO / ctx.profile["grpo"]["config"])]
+    # The rollout contract the rows are rendered through (prompt, images, turns).
+    rows_config = s.get("rows_config") or ctx.profile.get("grpo", {}).get("config")
+    if rows_config:
+        rows += ["--grpo-config", str(ABC_HALO / rows_config)]
+    if "max_turns" in s:
+        rows += ["--max-turns", str(s["max_turns"])]
     ctx.run(rows, log_name="teacher-rows", env=env)
 
 
@@ -478,43 +489,51 @@ def _wait_ready(base_url: str, timeout_s: float) -> None:
             time.sleep(2)
 
 
-def _eval_items(ctx: Context, seed: int) -> Path:
-    """Fresh eval and held-out items from generator seed ``seed`` (the same items for every model)."""
+def _eval_items(ctx: Context, seed: int, split: str) -> Path:
+    """Items of one split from generator seed ``seed``, the same for every model.
+
+    One ``make_dataset.py`` call per split, so a seed reproduces a set drawn the same way
+    elsewhere byte for byte (a call that also draws another split draws different rows).
+    """
     s = ctx.section
-    out = ctx.out / f"items-g{seed}"
+    out = ctx.out / f"items-g{seed}-{split}"
+    path = out / f"{split}.jsonl"
     if (out / "manifest.json").exists():
-        return out
+        return path
     argv = [
         sim_python(),
         str(ABC_HALO / "scripts/make_dataset.py"),
         "--out",
         str(out),
         "--splits",
-        *s["splits"],
+        split,
         "--generator-seed",
         str(seed),
-        "--eval-rows",
-        str(s["rows"]),
-        "--heldout-rows",
+        f"--{split}-rows",
         str(s["rows"]),
         "--sdk-profile",
         ctx.profile.get("sdk_profile", "minimal"),
     ]
     if ctx.profile.get("eval_sdk_profile"):
         argv += ["--eval-sdk-profile", ctx.profile["eval_sdk_profile"]]
+    if s.get("rung_mix"):
+        argv += ["--rung-mix", s["rung_mix"]]
+    if s.get("eval_perturbation"):
+        argv += ["--eval-perturbation", s["eval_perturbation"]]
     if s.get("screen"):
         argv.append("--screen")
-    ctx.run(argv, log_name=f"items-g{seed}", env=_sim_env(ctx))
+    ctx.run(argv, log_name=f"items-g{seed}-{split}", env=_sim_env(ctx))
     overrides = s.get("row_overrides") or {}
     if overrides:
         # Smoke only: the fake backend refuses perturbation presets, so its rows say "none".
-        for split in s["splits"]:
-            path = out / f"{split}.jsonl"
-            rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-            path.write_text("".join(json.dumps({**r, **overrides}) + "\n" for r in rows))
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        path.write_text("".join(json.dumps({**r, **overrides}) + "\n" for r in rows))
         assert ctx.record is not None
         ctx.record.note(f"row overrides {overrides}")
-    return out
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert ctx.record is not None
+    ctx.record.note(f"items g{seed} {split}: sha256={digest}")
+    return path
 
 
 def _env_kwargs(s: dict[str, Any]) -> dict[str, Any]:
@@ -559,9 +578,8 @@ def stage_eval(ctx: Context, *, base_url: str | None = None) -> None:
         env = _sim_env(ctx)
         training_config = ABC_HALO / s["training_config"]
         for seed in s["seeds"]:
-            items = _eval_items(ctx, seed)
             for split in s["splits"]:
-                dataset = items / f"{split}.jsonl"
+                dataset = _eval_items(ctx, seed, split)
                 if not dataset.exists() or not dataset.read_text().strip():
                     ctx.record.note(f"seed {seed}: split {split} has no rows")
                     continue
