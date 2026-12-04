@@ -40,6 +40,7 @@ def scaled_noise(scale: float) -> NoiseConfig:
         offset_base_px=base.offset_base_px * scale,
         offset_frac=base.offset_frac * scale,
         misread_prob=base.misread_prob * scale,
+        exact=scale == 0,
     )
 
 

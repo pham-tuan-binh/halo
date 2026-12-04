@@ -15,8 +15,10 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import mujoco
 import numpy as np
 
+from ..rung_scene import _corners_world, _subtree_geoms
 from ..teacher.cells import CLOSE_MARK, CORRECT_MARK, Reading, Readings
 from .demo import _EMPTY_GAP_M, _PLACE_OFFSET_MAX_PX, TrajDemonstrator, _axes, _grid, _Sighting
 from .script import Script
@@ -41,6 +43,7 @@ _NAMES: dict[str, tuple[str, ...]] = {
     "target": ("TARGET", "SPOT", "OBJ"),
 }
 _HOLD_SPEED = (0.06, 0.08, 0.1)  # m/s while holding
+_ELONGATED = 1.5  # footprint aspect ratio above which a long axis is stated (teacher.truth)
 _PROBE_RISE_M = 0.08
 
 
@@ -92,15 +95,20 @@ def _snap(v: float, step: float) -> float:
     return round(round(float(v) / step) * step, 2)
 
 
-def decide(sc: Script) -> dict[str, Any]:
-    """The plan's discrete and scalar choices, quantised, from one per-object script."""
-    ref = math.degrees(sc.axis_yaw) if sc.axis_yaw is not None else 0.0
+def decide(sc: Script, geo: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The plan's discrete and scalar choices, quantised, from one per-object script; with
+    ``geo`` (``scene_geometry`` of the start) the grasp is relative to the object's footprint
+    axis and top centre and the release to the goal's top centre, as the cells read them."""
+    if geo is None:
+        ref = math.degrees(sc.axis_yaw) if sc.axis_yaw is not None else 0.0
+    else:
+        ref = geo["yaw"] if geo["yaw"] is not None else 0.0
     held = [wp[sc.arm] for wp in sc.held if sc.arm in wp]
     top = max(held, key=lambda k: k.pos[2]) if held else None
     out: dict[str, Any] = {
         "arm": sc.arm,
         "grasp": canon(sc.approach, sc.closing, ref),
-        "relative_to_axis": sc.axis_yaw is not None,
+        "relative_to_axis": (sc.axis_yaw if geo is None else geo["yaw"]) is not None,
         "lift": float(
             np.clip(_snap((top.pos[2] if top else 0.2) - sc.grasp.pos[2], 0.05), 0.1, 0.25)
         ),
@@ -134,6 +142,52 @@ def decide(sc: Script) -> dict[str, Any]:
                 0.1 if out["drop"] else _snap(sc.release.pos[2] - sc.goal.top_z_m, 0.01)
             )
             out["release_pose"] = canon(*_axes(sc.release.quat))
+    if geo is not None:
+        v = _rz(-ref) @ np.r_[np.asarray(sc.grasp.pos[:2]) - geo["centre"], 0.0]
+        out["grasp_ofs"] = [_snap(v[0], 0.01), _snap(v[1], 0.01)]  # along, across the axis
+        out["below"] = round(round((geo["top"] - sc.grasp.pos[2]) * 200) / 200, 3)
+        if sc.goal is not None and geo.get("goal_centre") is not None and not out.get("drop"):
+            d = np.asarray(sc.goal.spot[:2]) - geo["goal_centre"]
+            out["release_ofs"] = [_snap(d[0], 0.01), _snap(d[1], 0.01)]
+            out["release_dz"] = _snap(sc.release.pos[2] - geo["goal_top"], 0.01)
+    return out
+
+
+def body_box(backend: Any, body: int) -> tuple[np.ndarray, np.ndarray]:
+    """Workspace corners of a body's subtree geoms (8 per geom) and the frame origin offset."""
+    m, d = backend.sim.model, backend.sim.data
+    origin = np.asarray(backend.world_to_W(np.zeros(3)), float)
+    return _corners_world(m, d, _subtree_geoms(m, body)) + origin, origin
+
+
+def scene_geometry(backend: Any, sc: Script, project: Any) -> dict[str, Any]:
+    """What the cells read, in ``teacher.truth``'s convention: the object's box top centre and
+    top height, its footprint long axis (yaw in [-90, 90) and image angle, degrees
+    counter-clockwise from the image horizontal with y up, in [0, 180)), and the goal's box
+    top centre and top height."""
+    m = backend.sim.model
+    jid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, sc.obj)
+    c, _ = body_box(backend, int(m.jnt_bodyid[jid]))
+    lo, hi = c.min(0), c.max(0)
+    centre, top = (lo[:2] + hi[:2]) / 2.0, float(hi[2])
+    xy = c[:, :2] - c[:, :2].mean(0)
+    vals, vecs = np.linalg.eigh(np.cov(xy.T))
+    ratio = float(math.sqrt(max(vals[1], 1e-12) / max(vals[0], 1e-12)))
+    yaw = angle = None
+    if ratio >= _ELONGATED:
+        ax = vecs[:, 1]
+        yaw = (math.degrees(math.atan2(ax[1], ax[0])) + 90.0) % 180.0 - 90.0
+        p0 = np.r_[c[:, :2].mean(0), top]
+        a = np.asarray(project(p0 + 0.03 * np.r_[ax, 0.0]))
+        b = np.asarray(project(p0 - 0.03 * np.r_[ax, 0.0]))
+        angle = math.degrees(math.atan2(-(a - b)[1], (a - b)[0])) % 180.0
+    out = {"centre": centre, "top": top, "yaw": yaw, "angle": angle, "ratio": ratio}
+    if sc.goal is not None:
+        bid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, sc.goal.body)
+        if bid >= 0:
+            g, _ = body_box(backend, bid)
+            out["goal_centre"] = (g.min(0)[:2] + g.max(0)[:2]) / 2.0
+            out["goal_top"] = float(g.max(0)[2])
     return out
 
 
@@ -159,7 +213,14 @@ class GoalDemonstrator(TrajDemonstrator):
         self.speed = float(rng.choice(_HOLD_SPEED))
         self.kw = bool(rng.random() < 0.5)  # keyword or positional arguments
         plan = {k: v for k, v in self.config.plan.items() if k != "goal_spot_offset"}
-        self.metadata["episode"]["decisions"] = self.decisions = {**decide(self.sc), **plan}
+        self.geo = scene_geometry(self.backend, self.sc, self._project)
+        self.metadata["episode"]["decisions"] = self.decisions = {
+            **decide(self.sc, self.geo),
+            **plan,
+        }
+        self.metadata["episode"]["geometry"] = {
+            k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in self.geo.items()
+        }
         self.metadata["episode"]["style"].update(names=dict(self.h), hold_speed=self.speed)
         self.other = "right" if self.arm == "left" else "left"
 
@@ -228,28 +289,61 @@ class GoalDemonstrator(TrajDemonstrator):
     def _q_now(self, arm_expr: str) -> str:
         return f"getattr(robot.state(), {arm_expr}).pose.quat"
 
+    # ------------------------------------------------------------------ readings (teacher.truth)
+    def _obj_xyz(self) -> tuple[float, float, float]:
+        c = self.geo["centre"]
+        return float(c[0]), float(c[1]), self.geo["top"]
+
+    def _goal_xyz(self) -> tuple[float, float, float]:
+        c = self.geo["goal_centre"]
+        return float(c[0]), float(c[1]), self.geo["goal_top"]
+
+    def _read_offset_to(self, idx: int, xyz: Any) -> Reading | None:
+        """Target minus gripper in look ``idx``, both on the 0-1000 grid (integers)."""
+        s = self.sightings[idx]
+        t = np.asarray(self._project(xyz))
+        if np.hypot(*(t - np.asarray(s.truth_uv))) > self.config.noise.offset_max_px:
+            return None
+        noisy = np.asarray(s.truth_uv) + self.noise.read_offset(tuple(t - np.asarray(s.truth_uv)))
+        g = self.interface.to_coords(tuple(s.truth_uv))
+        tv, nv = self.interface.to_coords(tuple(t)), self.interface.to_coords(tuple(noisy))
+        return Reading(
+            f"offset_{idx}", "offset", (nv[0] - g[0], nv[1] - g[1]), (tv[0] - g[0], tv[1] - g[1])
+        )
+
+    def _read_angle(self) -> Reading:
+        truth = self.geo["angle"]
+        v = round(truth + float(self.rng.normal(0.0, self.config.axis_sigma_deg))) % 180
+        return Reading("axis_deg", "height", (float(v),), (truth,))
+
     # ------------------------------------------------------------------ turns
     def _turn_probe(self, obs: Any, r: Readings) -> tuple[str, str]:
         h = self.h
-        top = self._read_height("top_z", self.sc.top_z_m)
+        top = self._read_height("top_z", self.geo["top"])
         self.top_read = top.value[0]
         wh = _grid(max(float(self.rng.uniform(0.10, 0.14)), self.top_read + 0.06))
         self.params["work_h_m"] = wh
         self.derived.append(wh)
         off, steps = self._probe_steps(wh)
         # Look B is taken higher up, so the map also learns how height moves the image.
-        steps = [
-            (steps[0][0], steps[0][1], _PROBE_RISE_M),
-            (steps[1][0], steps[1][1], -_PROBE_RISE_M),
-        ]
+        start = np.asarray(self._tool(self.arm)) + [off[0], off[1], 0.0]
+        start[2] = wh
+        for rise in (_PROBE_RISE_M, 0.05, 0.0):
+            b = start + [steps[0][0], steps[0][1], rise]
+            if rise == 0.0 or self._reachable(
+                [tuple(start), tuple(b), tuple(b + [steps[1][0], steps[1][1], -rise])]
+            ):
+                break
+        self.rise = rise
+        steps = [(steps[0][0], steps[0][1], rise), (steps[1][0], steps[1][1], -rise)]
         scale = float(self.config.inject.get("first_misread", 1.0))
-        t = self._read_point("target", self.sc.grasp.pos, "object:target", scale)
+        t = self._read_point("target", self._obj_xyz(), "object:target", scale)
         home = self._read_gripper(0) if self.interface.gripper_by == "eye" else None
         lines = [
             "# Functions for the rest of the task, then a probe of the camera with known moves."
         ]
         lines += self._functions()
-        lines.append(f"{h['target']} = {r.slot(t)}  # grasp spot, first image")
+        lines.append(f"{h['target']} = {r.slot(t)}  # the {self.sc.noun}'s top centre, first image")
         lines.append(f"{h['snap']}()")
         if home is not None:
             lines.append(f"{h['pix']}[0] = {r.slot(home)}  # gripper in the first image")
@@ -263,8 +357,8 @@ class GoalDemonstrator(TrajDemonstrator):
             f"{h['snap']}()",
             f"print('{h['log']}:', np.round({h['log']}, 3).tolist())",
         ]
-        side = "left" if self.sc.grasp.pos[1] > 0 else "right"
-        see = f"The {self.sc.noun} is at about {self._coords(t.value)} in the top view, on the {side} side: the {self.arm} arm picks it."
+        side = "left" if self.geo["centre"][1] > 0 else "right"
+        see = f"The {self.sc.noun} is at {self._coords(t.value)} in the top view, on the {side} side: the {self.arm} arm picks it."
         if home is not None:
             see += f" The {self.arm} gripper is at {self._coords(home.value)}."
         plan = " ".join(
@@ -276,7 +370,13 @@ class GoalDemonstrator(TrajDemonstrator):
                         "First some small functions on top of the robot calls, then a probe: known moves, one image each.",
                     ]
                 ),
-                f"It looks about {self.top_read * 100:.0f} cm tall, so the probe runs at {wh * 100:.0f} cm (look B {_PROBE_RISE_M * 100:.0f} cm higher, to see what height does to the image) and ends just short of it.",
+                f"Its top is {self.top_read * 100:.1f} cm up, so the probe runs at {wh * 100:.0f} cm"
+                + (
+                    f" (look B {rise * 100:.0f} cm higher, to see what height does to the image)"
+                    if rise
+                    else ""
+                )
+                + " and ends just short of it.",
             ]
         )
         self.phase = "approach"
@@ -284,43 +384,52 @@ class GoalDemonstrator(TrajDemonstrator):
 
     def _turn_approach(self, obs: Any, r: Readings) -> tuple[str, str]:
         h, d = self.h, self.decisions
+        if len(self.sightings) < 4:
+            return self._honest_stop("The probe did not finish, so I have no image map.")
         unaided = self.interface.gripper_by == "eye"
         grips = {i: self._read_gripper(i) for i in range(1, 4)} if unaided else {}
-        gz = self._read_height("grasp_z", self.sc.grasp.pos[2])
-        axis = self._read_axis() if self.sc.axis_yaw is not None else None
+        topr = self._read_height("top_z", self.geo["top"])
+        axis = self._read_angle() if self.geo["yaw"] is not None else None
         rel = (
-            self._read_offset(3)
+            self._read_offset_to(3, self._obj_xyz())
             if self.config.offset_readings and not self.config.inject.get("stale")
             else None
         )
         tilt, az, roll = d["grasp"]
+        along, across = d["grasp_ofs"]
+        hh, ww = self.interface.image_size
         lines = [f"{h['pix']}[{i}] = {r.slot(g)}" for i, g in sorted(grips.items())]
-        lines += [f"GZ = {r.slot(gz)}  # grasp height, judged", f"J = {h['fit']}(4)"]
+        lines += [f"TOP = {r.slot(topr)}  # its top, judged", f"J = {h['fit']}(4)"]
         ref = f"{h['log']}[3]"
         if rel is not None:
             lines += [
-                f"rel = {r.slot(rel)}  # grasp spot minus gripper tip, latest view",
-                f"g = 0.75 * (np.asarray({ref}[:2]) + {h['off_ws']}(rel, GZ, {ref})) + 0.25 * {h['to_ws']}({h['target']}, GZ, 3)",
+                f"rel = {r.slot(rel)}  # its top centre minus the gripper, latest view",
+                f"c = 0.75 * (np.asarray({ref}[:2]) + {h['off_ws']}(rel, TOP, {ref})) + 0.25 * {h['to_ws']}({h['target']}, TOP, 3)",
             ]
         else:
-            lines.append(f"g = {h['to_ws']}({h['target']}, GZ, 3)")
+            lines.append(f"c = {h['to_ws']}({h['target']}, TOP, 3)")
         if axis is not None:
             lines += [
-                f"AXIS = {r.slot(axis)}  # the object's long axis in the image, degrees",
-                "v = np.linalg.solve(J[:, :2], [math.cos(math.radians(AXIS)), math.sin(math.radians(AXIS))])",
-                "axis = math.degrees(math.atan2(v[1], v[0]))",
+                f"AXIS = {r.slot(axis)}  # its long axis in the image, degrees counter-clockwise from horizontal",
+                f"d = np.linalg.solve(J[:, :2], [math.cos(math.radians(AXIS)) * 1000 / {ww}, -math.sin(math.radians(AXIS)) * 1000 / {hh}])",
+                "axis = (math.degrees(math.atan2(d[1], d[0])) + 90) % 180 - 90  # on the table",
             ]
             how = f"grasped {_words(tilt, az, roll, 'its long axis')}"
+            where = f"{abs(along) * 100:.0f} cm {'along' if along >= 0 else 'back along'} its axis and {abs(across) * 100:.0f} cm across it from the centre"
         else:
-            lines.append("axis = 0  # round: the grasp yaw is a free choice")
-            how = f"round from above, so I grasp it {_words(tilt, az, roll, 'the +x axis')}"
+            lines.append("axis = 0  # no long axis: the grasp yaw is a free choice")
+            how = f"not elongated, so I grasp it {_words(tilt, az, roll, 'the +x axis')}"
+            where = f"{along * 100:.0f} cm in x and {across * 100:.0f} cm in y from the centre"
         pre = _grid(self.sc.pre_dist_m)
         go = (
             f"{h['go']}(G - {pre:g} * A, q=Q)" if self.kw else f"{h['go']}(G - {pre:g} * A, ARM, Q)"
         )
         lines += [
+            "a = math.radians(axis)",
+            f"GOFS = np.array([{along:g} * math.cos(a) - {across:g} * math.sin(a), {along:g} * math.sin(a) + {across:g} * math.cos(a)])  # where on it to grasp",
+            f"GZ = TOP - {d['below']:g}  # grasp height",
             f"Q, A = {h['pose']}({tilt}, axis + {az}, {roll}), {h['app']}({tilt}, axis + {az})",
-            "G = np.array([g[0], g[1], GZ])",
+            "G = np.array([*(c + GOFS), GZ])",
             f"robot.gripper(**{{ARM: {self.sc.preshape:.1f}}})",
             go + "  # stop short, back along the approach",
             f"{h['snap']}()",
@@ -333,17 +442,13 @@ class GoalDemonstrator(TrajDemonstrator):
             else "marker_position logged the gripper in each image. "
         )
         if rel is not None:
-            seen += f"The grasp spot is ({rel.value[0]}, {rel.value[1]}) from the gripper tip, which I trust more than the absolute readings. "
-        ax = (
-            f"Its long axis runs at about {axis.value[0]:.0f} degrees in the image; "
-            if axis
-            else ""
-        )
+            seen += f"Its top centre is ({rel.value[0]}, {rel.value[1]}) from the gripper tip, which I trust more than the absolute readings. "
+        ax = f"Its long axis runs at {axis.value[0]:.0f} degrees in the image; " if axis else ""
         plan = (
             seen
-            + f"The part to grasp looks {gz.value[0] * 100:.1f} cm up. "
+            + f"Its top is {topr.value[0] * 100:.1f} cm up. "
             + ax
-            + f"it is {how}. Fit the map, compute the grasp point, pre-open the fingers and stop {pre * 100:.0f} cm before it."
+            + f"it is {how}, {where}, {d['below'] * 100:.1f} cm below the top. Fit the map, compute the grasp point, pre-open the fingers and stop {pre * 100:.0f} cm before it."
         )
         self.phase = "check"
         return plan, r.fill("\n".join(lines)) + "\n"
@@ -351,7 +456,7 @@ class GoalDemonstrator(TrajDemonstrator):
     def _turn_check(self, obs: Any, r: Readings) -> tuple[str, str]:
         h = self.h
         idx = len(self.sightings) - 1
-        rel = self._read_offset(idx) if self.config.offset_readings else None
+        rel = self._read_offset_to(idx, self._obj_xyz()) if self.config.offset_readings else None
         tol = self.params["tol_m"]
         depth = self.params["depth_m"] + self.gz_extra
         ref = f"{h['log']}[{idx}]"
@@ -360,13 +465,13 @@ class GoalDemonstrator(TrajDemonstrator):
             self.config.inject.get("first_misread", 1.0) != 1.0
             and "misread_fixed" not in self.events
         ):
-            target = self._read_point("target", self.sc.grasp.pos, "object:target_fresh")
+            target = self._read_point("target", self._obj_xyz(), "object:target_fresh")
             self.events.append("misread_fixed")
         lines = []
         if rel is not None:
-            lines.append(f"rel = {r.slot(rel)}  # grasp spot minus gripper tip")
-            lines.append(f"err = {h['off_ws']}(rel, GZ, {ref}) - {self.pre:g} * A[:2]")
-            seen = f"The grasp spot is ({rel.value[0]}, {rel.value[1]}) from the gripper tip."
+            lines.append(f"rel = {r.slot(rel)}  # its top centre minus the gripper tip")
+            lines.append(f"err = {h['off_ws']}(rel, TOP, {ref}) + GOFS - {self.pre:g} * A[:2]")
+            seen = f"Its top centre is ({rel.value[0]}, {rel.value[1]}) from the gripper tip."
         else:
             g = self._read_gripper(idx) if self.interface.gripper_by == "eye" else None
             if g is not None:
@@ -374,7 +479,7 @@ class GoalDemonstrator(TrajDemonstrator):
             if target is not None:
                 lines.append(f"{h['target']} = {r.slot(target)}  # read again")
             lines.append(
-                f"err = {h['to_ws']}({h['target']}, GZ, {idx}) - np.asarray({ref}[:2]) - {self.pre:g} * A[:2]"
+                f"err = {h['to_ws']}({h['target']}, TOP, {idx}) + GOFS - np.asarray({ref}[:2]) - {self.pre:g} * A[:2]"
             )
             seen = (
                 f"The gripper reads {self._coords(g.value)}."
@@ -383,14 +488,14 @@ class GoalDemonstrator(TrajDemonstrator):
             )
             if target is not None:
                 seen += (
-                    f" The grasp spot is at {self._coords(target.value)}; my first reading was off."
+                    f" Its top centre is at {self._coords(target.value)}; my first reading was off."
                 )
         lines += [
             "print(f'error {np.hypot(*err) * 100:.1f} cm')",
             f"if np.hypot(*err) < {tol:g}:",
             f"    print({CLOSE_MARK!r})",
             f"    G = np.array([{ref}[0] + err[0], {ref}[1] + err[1], 0]) + {self.pre:g} * A",
-            f"    G[2] = max(0.005, GZ - {depth:g})  # a little below the judged height",
+            f"    G[2] = max(0.005, GZ - {depth:g})  # a little below the planned height",
             f"    {h['go']}(G, q=Q)",
             "    robot.gripper(**{ARM: 0.0})",
             f"    print('finger gap (mm):', round({h['gap']}() * 1000, 1))",
@@ -415,20 +520,25 @@ class GoalDemonstrator(TrajDemonstrator):
 
     def _goal_target(self, r: Readings) -> tuple[list[str], str]:
         h, goal, d = self.h, self.sc.goal, self.decisions
-        spot = np.asarray(goal.centre if d.get("drop") else goal.spot)
-        t = self._read_point("goal", spot, "object:goal")
-        gzr = self._read_height("goal_z", goal.top_z_m)
+        t = self._read_point("goal", self._goal_xyz(), "object:goal")
+        gzr = self._read_height("goal_z", self.geo["goal_top"])
+        ro = d.get("release_ofs", [0.0, 0.0])
         lines = [
-            f"GOAL, GOAL_Z = {r.slot(t)}, {r.slot(gzr)}  # {goal.kind} in the latest image, its top judged",
-            f"R = np.array([*{h['to_ws']}(GOAL, GOAL_Z, 3), GOAL_Z + {d['release_dz']:g}])  # release point",
+            f"GOAL, GOAL_Z = {r.slot(t)}, {r.slot(gzr)}  # the {goal.kind}'s top centre in the latest image, its top judged",
+            f"ROFS = np.array({list(ro)})  # where to let go, from that centre",
+            f"R = np.array([*({h['to_ws']}(GOAL, GOAL_Z, 3) + ROFS), GOAL_Z + {d['release_dz']:g}])  # release point",
         ]
         what = {
             "bin": "the bin",
             "box": "the box",
-            "reference": f"the spot next to the {goal.kind} object",
+            "reference": "the reference object",
         }.get(goal.kind, goal.kind)
         dz = d["release_dz"]
-        words = f"I read {what} at {self._coords(t.value)}, top about {gzr.value[0] * 100:.0f} cm up; I let go {abs(dz) * 100:.0f} cm {'above' if dz >= 0 else 'below'} that top."
+        words = (
+            f"I read {what}'s top centre at {self._coords(t.value)}, its top {gzr.value[0] * 100:.1f} cm up; "
+            f"I let go {ro[0] * 100:+.0f} cm in x and {ro[1] * 100:+.0f} cm in y from that centre, "
+            f"{abs(dz) * 100:.0f} cm {'above' if dz >= 0 else 'below'} its top."
+        )
         return lines, words
 
     def _take_lines(self) -> list[str]:
@@ -564,19 +674,16 @@ class GoalDemonstrator(TrajDemonstrator):
         w, go = h["where"], h["go"]
         if float(getattr(obs.robot_state, arm).gripper_width_m) <= _EMPTY_GAP_M:
             return self._honest_stop(f"The {self.sc.noun} is no longer in the {arm} gripper.")
-        spot = np.asarray(goal.centre if d.get("drop") else goal.spot)
-        truth = np.asarray(self._project(spot)) - np.asarray(self.last_uv[arm])
-        hh, wd = self.interface.image_size
-        if np.hypot(*truth) > _PLACE_OFFSET_MAX_PX:
+        tip = np.asarray(self.last_uv[arm])
+        t = np.asarray(self._project(self._goal_xyz()))
+        if np.hypot(*(t - tip)) > _PLACE_OFFSET_MAX_PX:
             return self._honest_stop(
                 f"The {goal.kind} is too far from the gripper in the image to correct reliably."
             )
-        noisy = self.noise.read_offset(tuple(truth))
+        noisy = tip + self.noise.read_offset(tuple(t - tip))
+        g, tv, nv = (self.interface.to_coords(tuple(x)) for x in (tip, t, noisy))
         rel = Reading(
-            "place_offset",
-            "offset",
-            (round(noisy[0] * 1000 / wd), round(noisy[1] * 1000 / hh)),
-            (round(truth[0] * 1000 / wd), round(truth[1] * 1000 / hh)),
+            "place_offset", "offset", (nv[0] - g[0], nv[1] - g[1]), (tv[0] - g[0], tv[1] - g[1])
         )
         a = "ARM" if arm == self.arm else "OTHER"
         high = goal.kind in ("bin", "box") and obs.turns_remaining >= 3
@@ -585,14 +692,14 @@ class GoalDemonstrator(TrajDemonstrator):
             # least accurate this high above the table, so one step leaves several cm.
             self.place["aligned"] = True
             lines = [
-                f"rel = {r.slot(rel)}  # release spot minus gripper tip",
+                f"rel = {r.slot(rel)}  # its top centre minus the gripper tip",
                 f"p = {w}({a})",
-                f"xy = p[:2] + {h['off_ws']}(rel, GOAL_Z, p)",
+                f"xy = p[:2] + {h['off_ws']}(rel, GOAL_Z, p) + ROFS",
                 f"{go}((xy[0], xy[1], p[2]), {a}, {self._q_now(a)}, speed=HOLD)",
                 f"{h['snap']}()",
             ]
             plan = (
-                f"Over the {goal.kind}: the release spot is ({rel.value[0]}, {rel.value[1]}) from the gripper tip. "
+                f"Over the {goal.kind}: its top centre is ({rel.value[0]}, {rel.value[1]}) from the gripper tip, and I let go at the planned offset from it. "
                 "Move by that at this height and look again before going down."
             )
             return plan, r.fill("\n".join(lines)) + "\n"
@@ -600,9 +707,9 @@ class GoalDemonstrator(TrajDemonstrator):
         rim = goal.kind in ("bin", "box")
         down = f"{h['pose']}({rt}, {ra}, {rr})" if rim else "q1"
         lines = [
-            f"rel = {r.slot(rel)}  # release spot minus gripper tip",
+            f"rel = {r.slot(rel)}  # its top centre minus the gripper tip",
             f"p, q1 = {w}({a}), {self._q_now(a)}",
-            f"xy = p[:2] + {h['off_ws']}(rel, GOAL_Z, p)",
+            f"xy = p[:2] + {h['off_ws']}(rel, GOAL_Z, p) + ROFS",
             f"{go}((xy[0], xy[1], p[2]), {a}, q1, speed=HOLD)  # over the spot, as held",
             f"{go}((xy[0], xy[1], R[2]), {a}, {down}, speed=HOLD / 2)  # straight down",
             f"robot.gripper(**{{{a}: 1.0}})",
@@ -610,7 +717,7 @@ class GoalDemonstrator(TrajDemonstrator):
             f"{h['snap']}()",
         ]
         plan = (
-            f"Over the {goal.kind}: the release spot is ({rel.value[0]}, {rel.value[1]}) from the gripper tip. "
+            f"Over the {goal.kind}: its top centre is ({rel.value[0]}, {rel.value[1]}) from the gripper tip, and I let go at the planned offset from it. "
             "Correct by that, go straight down"
             + (f" turning {_words(rt, ra, rr, 'the +x axis')}" if rim else "")
             + ", open and back up."
