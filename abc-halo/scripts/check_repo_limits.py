@@ -4,7 +4,8 @@
     python abc-halo/scripts/check_repo_limits.py            # tracked and addable files, history since base_commit
 
 - no tracked file over 10 MB (the App leaves it out);
-- the objects added since ``base_commit`` (history included) under 100 MB together;
+- the objects added since ``base_commit`` (history included) under 90 MB together (the rule
+  says 100 MB; the lead keeps a margin);
 - no symlink, submodule or nested ``.git`` under ``abc-halo/`` (tracked or addable);
 - no secret-looking string in a tracked or addable file of ``abc-halo/`` or ``competition/``,
   and no tracked ``.env``.
@@ -22,7 +23,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 10 * 1024 * 1024
-MAX_CHANGE_BYTES = 100 * 1024 * 1024
+#: The rule says 100 MB; the lead keeps a 10 MB margin.
+MAX_CHANGE_BYTES = 90 * 1024 * 1024
 OWN_TREES = ("abc-halo/", "competition/")
 
 SECRET_PATTERNS = {
@@ -122,10 +124,13 @@ def check() -> list[str]:
             total = sum(
                 int(s) for t, s in (line.split() for line in out.splitlines()) if t == "blob"
             )
-        print(f"history base={base[:8]} added_blob_bytes={total} ({total / 2**20:.1f} MB of 100)")
+        limit_mb = MAX_CHANGE_BYTES / 2**20
+        print(
+            f"history base={base[:8]} added_blob_bytes={total} ({total / 2**20:.1f} MB; fail above {limit_mb:.0f})"
+        )
         if total > MAX_CHANGE_BYTES:
             problems.append(
-                f"objects added since base_commit total {total / 2**20:.1f} MB > 100 MB"
+                f"objects added since base_commit total {total / 2**20:.1f} MB > {limit_mb:.0f} MB"
             )
     return problems
 

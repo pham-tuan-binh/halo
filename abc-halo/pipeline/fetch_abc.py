@@ -113,11 +113,11 @@ def fetch(root: Path, *, assets: bool = True) -> None:
         done = {"commit": ABC_COMMIT, "repository": ABC_REPOSITORY, "assets": None}
         stamp.write_text(json.dumps(done, indent=2) + "\n")
     if not assets:
-        print(f"abc_root={root} commit={ABC_COMMIT[:7]} assets=skipped")
+        print(f"abc_root={root} commit={(done['commit'] or '?')[:7]} assets=skipped")
         return
     existing = done["repository"] == "existing checkout"
     if done.get("assets") == "sim" or (existing and _assets_installed(root)):
-        print(f"abc_root={root} commit={ABC_COMMIT[:7]} assets=cached")
+        print(f"abc_root={root} commit={(done['commit'] or '?')[:7]} assets=cached")
         return
     t0 = time.monotonic()
     failed = _prepare_assets(root)

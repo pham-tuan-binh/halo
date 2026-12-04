@@ -10,11 +10,12 @@ From a Halo checkout root on a GPU host with Docker and the public Halo images
 container; inside a Halo container (or with ``--inside``) it runs the episodes directly
 against ``--base-url``.
 
-Items: the fixed eval set (generator seed 0, eval split) and fresh items from generator
-seed ``--seed`` (eval and held-out splits), screened in the simulator, in the unaided
-deployment profile. Score: per-episode settled improvement over the reset state (mean
-reward) and the native success flag (success rate), under the frozen rollout contract
-(``--contract``). An episode the infrastructure lost is counted ``invalid``; the command
+Items: the team's fixed eval set (grpo-pilot's rows: eval split, generator seed 1602,
+100 rows) and fresh eval and held-out items drawn the same way from generator seed
+``--seed``: reach_above/reach rung tasks, ``mild``, screened in the simulator, in the
+unaided deployment profile. Score: per-episode settled improvement over the reset state
+(mean reward) and the native success flag (success rate), under the rollout contract of
+the training run (``--contract``). An episode the infrastructure lost is counted ``invalid``; the command
 fails when more than ``--max-invalid`` of them are.
 
 Nothing is installed into the image. What the image lacks is downloaded onto scratch and
@@ -59,9 +60,13 @@ RUNTIME_WHEELS = (
 GL_DEBS = Path(__file__).resolve().parent / "gl_debs.json"
 #: Halo training images whitehalo 1.3.0 tags, by preference (it pulls the host GPU's architecture).
 HALO_IMAGES = ("halo:hopper-1.3.0", "halo:blackwell-1.3.0")
-EVAL_SET_SEED = 0
+#: The team's fixed eval set: grpo-pilot's before/after eval rows (eval split, generator seed 1602,
+#: 100 rows, reach_above/reach 50/50, mild, unaided, screened); its train rows never share a seed.
+EVAL_SET_SEED = 1602
+EVAL_SET_ROWS = 100
+RUNG_MIX = "reach_above=0.5,reach=0.5"
 CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
-DEFAULT_CONTRACT = "configs/grpo-abc-9b-rungs-v2.yaml"
+DEFAULT_CONTRACT = "configs/grpo-pilot-9b-reach.yaml"
 #: The deployment profile (no painted fingers, no marker_position): every reported number.
 DEFAULT_PROFILE = "minimal_v2_unaided"
 
@@ -90,7 +95,12 @@ def _slug(text: str) -> str:
 
 def _ensure_deps(policy: str, dest: Path) -> list[str]:
     """Search-path entries that make mujoco and gymnasium importable, per ``policy``."""
-    probe = subprocess.run([sys.executable, "-c", "import mujoco, gymnasium"], capture_output=True)
+    # Import only: a missing GL library is the renderer's question (_gl_backend), not this one.
+    probe = subprocess.run(
+        [sys.executable, "-c", "import mujoco, gymnasium"],
+        env={**os.environ, "MUJOCO_GL": "disable"},
+        capture_output=True,
+    )
     if probe.returncode == 0:
         return []
     if policy == "present":
@@ -271,14 +281,16 @@ def run_inside(args: argparse.Namespace) -> int:
         env.update(MUJOCO_GL=gl, PYOPENGL_PLATFORM=gl)
         record.data["gl"] = gl
         record.note(f"gl={gl}")
+        # Each part is one make_dataset.py call, so the fixed set is byte-identical to the one the
+        # team measured (a call that also drew held-out rows would draw different eval rows).
         parts = {
-            "eval": (EVAL_SET_SEED, "eval"),
-            "fresh-eval": (args.seed, "eval"),
-            "fresh-heldout": (args.seed, "heldout"),
+            "eval": (EVAL_SET_SEED, "eval", EVAL_SET_ROWS),
+            "fresh-eval": (args.seed, "eval", args.rows),
+            "fresh-heldout": (args.seed, "heldout", args.rows),
         }
-        items: dict[int, Path] = {}
-        for gen_seed in sorted({s for s, _ in parts.values()}):
-            d = out / f"items-g{gen_seed}"
+        datasets: dict[str, Path] = {}
+        for name, (gen_seed, split, rows) in parts.items():
+            d = out / "items" / name
             if not (d / "manifest.json").exists():
                 _run(
                     [
@@ -287,24 +299,27 @@ def run_inside(args: argparse.Namespace) -> int:
                         "--out",
                         str(d),
                         "--splits",
-                        "eval",
-                        "heldout",
+                        split,
                         "--generator-seed",
                         str(gen_seed),
-                        "--eval-rows",
-                        str(args.rows),
-                        "--heldout-rows",
-                        str(args.rows),
+                        f"--{split}-rows",
+                        str(rows),
+                        "--rung-mix",
+                        args.rung_mix,
+                        "--eval-perturbation",
+                        "mild",
                         "--eval-sdk-profile",
                         args.sdk_profile,
                         "--screen",
                     ],
                     env=env,
-                    log=out / "logs" / f"items-g{gen_seed}.log",
+                    log=out / "logs" / f"items-{name}.log",
                     record=record,
                 )
-            items[gen_seed] = d
-        for name, (gen_seed, split) in parts.items():
+            datasets[name] = d / f"{split}.jsonl"
+            digest = hashlib.sha256(datasets[name].read_bytes()).hexdigest()
+            record.note(f"items {name}: generator_seed={gen_seed} rows={rows} sha256={digest}")
+        for name, (gen_seed, _split, _rows) in parts.items():
             res = out / "results" / "model" / f"g{gen_seed}" / name
             if (res / "results.json").exists():
                 continue
@@ -315,7 +330,7 @@ def run_inside(args: argparse.Namespace) -> int:
                     str(ABC_HALO / "eval_abc.py"),
                     f"--training_config={ABC_HALO / args.contract}",
                     "--env_type=abc_code",
-                    f"--dataset={items[gen_seed] / f'{split}.jsonl'}",
+                    f"--dataset={datasets[name]}",
                     "--context_fields",
                     *CONTEXT_FIELDS,
                     "--group_by=task",
@@ -500,13 +515,14 @@ def parse(argv: list[str]) -> argparse.Namespace:
         "--adapter", default=None, help="LoRA adapter (Hub id or path) served beside the base."
     )
     p.add_argument("--seed", type=int, default=1, help="Generator seed of the fresh items.")
-    p.add_argument("--rows", type=int, default=24, help="Items per split and generator seed.")
+    p.add_argument("--rows", type=int, default=50, help="Fresh items per split (eval, held-out).")
+    p.add_argument("--rung-mix", default=RUNG_MIX, help="make_dataset.py --rung-mix of every part.")
     p.add_argument(
         "--contract", default=DEFAULT_CONTRACT, help="Training config fixing the rollout contract."
     )
     p.add_argument("--sdk-profile", default=DEFAULT_PROFILE)
     p.add_argument("--observation", default="image", choices=["image", "text"])
-    p.add_argument("--workers", type=int, default=16, help="Concurrent episodes.")
+    p.add_argument("--workers", type=int, default=32, help="Concurrent episodes.")
     p.add_argument("--deps", default="download", choices=["download", "present"])
     p.add_argument("--gl-libs", default="download", choices=["download", "present"])
     p.add_argument(
