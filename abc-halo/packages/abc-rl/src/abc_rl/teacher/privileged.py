@@ -106,3 +106,48 @@ class Oracle:
         for name, (x, y, z) in self.other_objects("").items():
             values[f"{name}_x_m"], values[f"{name}_y_m"], values[f"{name}_top_m"] = x, y, z
         return {k: float(v) for k, v in values.items()}
+
+
+#: Full catalogue tasks the teacher solves as carry-to plus a release: the target and the
+#: goal region come from the scene's ``carry_to`` rung plan (never installed, so the native
+#: evaluator scores the episode); clutter's target is the object the task names.
+FULL_TASKS = ("put_relative", "grab_from_clutter")
+
+
+def attach_full_task_plan(env: Any) -> None:
+    """Give a full-task backend the ``carry_to`` plan of its scene as ``backend.rung`` (read only)."""
+    import dataclasses  # noqa: PLC0415
+
+    from ..rung_scene import InstalledRung, _labels  # noqa: PLC0415
+    from ..tasks import get_task  # noqa: PLC0415
+
+    spec = env.task
+    if spec.name not in FULL_TASKS:
+        raise ValueError(f"Expected a full task in {list(FULL_TASKS)}, got {spec.name!r}")
+    inst = InstalledRung(get_task(f"{spec.name}.carry_to"), env.backend, int(env.seed))
+    if spec.name == "grab_from_clutter":
+        name = "target_object_joint"
+        label = (_labels(spec.name, env.backend, [name]) or {}).get(name, "named object")
+        inst.plan = dataclasses.replace(
+            inst.plan, targets={"any": name}, designators={"any": f"the {label}"}
+        )
+    env.backend.rung = inst
+
+
+def region_goal(oracle: Oracle) -> tuple[tuple[float, float, float], str]:
+    """The carry goal's centre at its top surface (W) and the plan's words for it."""
+    from ..rung_scene import _SCENES, _corners_world, _subtree_geoms  # noqa: PLC0415
+
+    reader = oracle.rung.reader
+    region = reader.region_fn(reader)
+    top = 0.0
+    kind = _SCENES.get(oracle.rung.spec.base_task)
+    if kind is not None and kind.receptacle:
+        import mujoco  # noqa: PLC0415
+
+        bid = int(mujoco.mj_name2id(reader.model, mujoco.mjtObj.mjOBJ_BODY, kind.receptacle))
+        if bid >= 0:
+            corners = _corners_world(reader.model, reader.data, _subtree_geoms(reader.model, bid))
+            top = float((corners + reader.origin)[:, 2].max())
+    cx, cy = region.center_xy
+    return (float(cx), float(cy), top), oracle.rung.plan.region_text or "over the goal"

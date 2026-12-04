@@ -419,7 +419,8 @@ class CellWriter:
             lines += [
                 f"axis_deg = {r.slot(angle)}  # long axis in the image, degrees from horizontal, counter-clockwise",
                 "a = math.radians(axis_deg)",
-                f"d = np.linalg.solve({n['jac']}[:, :2], [math.cos(a) * 1000 / 640, -math.sin(a) * 1000 / 480])",
+                "im = robot.look('top')  # its size turns a pixel direction into 0-1000 units",
+                f"d = np.linalg.solve({n['jac']}[:, :2], [math.cos(a) * 1000 / im.width, -math.sin(a) * 1000 / im.height])",
                 "YAW = (math.atan2(d[1], d[0]) + math.pi / 2) % math.pi - math.pi / 2  # fingers close across the long axis",
             ]
         elif yaw is not None:
@@ -450,8 +451,10 @@ class CellWriter:
         refit: bool,
         rel: Reading | None = None,
         average_target: bool = False,
-        absolute: tuple[Reading, Reading] | None = None,
+        absolute: tuple[Reading, Reading | None] | None = None,
         view: str = "top",
+        target_var: str | None = None,
+        height_var: str | None = None,
     ) -> str:
         """State the latest sighting (absolute, or the target's offset from the gripper),
         compute the remaining error, then correct or finish."""
@@ -464,14 +467,16 @@ class CellWriter:
             # Both positions read from this image; the offset is their difference, computed,
             # and the map is refitted from every (pose, reading) pair logged so far.
             g_abs, t_abs = absolute
+            tv, hv = target_var or n["target"], height_var or n["height"]
             body.append(f"{n['pix']}[{idx}] = {r.slot(g_abs)}  # gripper in this view")
-            body.append(f"{n['target']} = {r.slot(t_abs)}  # target in this view")
+            if t_abs is None:
+                body.append(f"# {tv} is kept from the earlier view: the gripper now hides it")
+            else:
+                body.append(f"{tv} = {r.slot(t_abs)}  # target in this view")
             body += self._fit_lines(upto=f"{idx + 1}")
-            body.append(
-                f"rel = np.subtract({n['target']}, {n['pix']}[{idx}])  # offset by subtraction"
-            )
+            body.append(f"rel = np.subtract({tv}, {n['pix']}[{idx}])  # offset by subtraction")
             body.append("print('offset (target - gripper):', rel.tolist())")
-            body.append(f"d = rel - {n['jac']}[:, 2] * ({n['height']} - {n['log']}[{idx}][2])")
+            body.append(f"d = rel - {n['jac']}[:, 2] * ({hv} - {n['log']}[{idx}][2])")
             body.append(f"err = np.linalg.solve({n['jac']}[:, :2], d)")
         elif rel is not None:
             body.append(f"rel = {r.slot(rel)}  # target minus gripper tip, latest view")
@@ -535,14 +540,22 @@ class CellWriter:
             ]
         raise ValueError(f"Expected check view in ['top', 'wrist', 'crop'], got {view!r}")
 
-    def descend_block(self, z_expr: str, *, then_close: bool) -> str:
-        """Body for ``on_close`` (``err`` is in scope): go to ``z_expr`` at the corrected xy (and close)."""
+    def descend_block(self, z_expr: str, *, then_close: bool, lift_m: float | None = None) -> str:
+        """Body for ``on_close`` (``err`` is in scope): go to ``z_expr`` at the corrected xy (and
+        close, and lift by ``lift_m``)."""
         n = self.n
         # Within tolerance is not zero: take the remaining small error out on the way down.
         lines = [f"p = {n['log']}[-1]"]
         lines += self._guarded(self.move(f"(p[0] + err[0], p[1] + err[1], {z_expr})"))
         if then_close:
             lines.append("robot.gripper(**{ARM: 0.0})")
+        if then_close and lift_m:
+            lines += self._guarded(
+                self.move(f"(p[0] + err[0], p[1] + err[1], {z_expr} + {fmt(lift_m)})")
+            )
+            lines.append(
+                "print('finger gap after lifting (mm):', round(getattr(robot.state(), ARM).gripper_width_m * 1000, 1))"
+            )
         lines += self._log_view(None)
         return "\n".join(lines)
 
@@ -572,6 +585,45 @@ class CellWriter:
         lines += self._log_view(None)
         lines.append(self._print_log())
         return "\n".join(lines) + "\n"
+
+    def carry(
+        self, r: Readings, idx: int, g: Reading, goal: Reading, goal_h: Reading, carry_z: float
+    ) -> str:
+        """Held and lifted: state the gripper and the goal in this view, refit, carry over the goal."""
+        n = self.n
+        lines = []
+        if self.s.comments:
+            lines.append(
+                "# Carry: the goal read in this view, the map refitted from every logged pair."
+            )
+        lines += [
+            f"{n['pix']}[{idx}] = {r.slot(g)}  # gripper in this view",
+            f"goal_px = {r.slot(goal)}  # the goal's centre in this view",
+            f"goal_h = {r.slot(goal_h)}  # height of the goal's surface",
+        ]
+        lines += self._fit_lines(upto=f"{idx + 1}")
+        lines.append(
+            f"cx, cy = {n['under']}(goal_px, goal_h, {n['log']}[{idx}], {n['pix']}[{idx}])"
+        )
+        lines.append("print('goal in the workspace:', round(cx, 3), round(cy, 3))")
+        lines += self._guarded(self.move(f"(cx, cy, {fmt(carry_z)})"))
+        lines += self._log_view(None)
+        lines.append(
+            "print('finger gap (mm):', round(getattr(robot.state(), ARM).gripper_width_m * 1000, 1))"
+        )
+        lines.append(self._print_log())
+        return r.fill("\n".join(lines)) + "\n"
+
+    def place_block(self, z_expr: str, up_expr: str, message: str) -> str:
+        """Body for a full task's close branch (``err`` in scope): set down, release, rise, done."""
+        n = self.n
+        lines = [f"p = {n['log']}[-1]"]
+        lines += self._guarded(self.move(f"(p[0] + err[0], p[1] + err[1], {z_expr})"))
+        lines.append("robot.gripper(**{ARM: 1.0})")
+        lines += self._guarded(self.move(f"(p[0] + err[0], p[1] + err[1], {up_expr})"))
+        lines += self._log_view(None)
+        lines.append(f"done({message!r})")
+        return "\n".join(lines)
 
     def stop(self, message: str) -> str:
         return f"done({message!r})\n"

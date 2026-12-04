@@ -37,10 +37,13 @@ from .interface import Interface, get_interface
 from .mapping import fit_affine, fit_jacobian, xy_under
 from .noise import NoiseConfig, ReadingNoise
 from .plans import Phrases
-from .privileged import Oracle
+from .privileged import FULL_TASKS, Oracle, attach_full_task_plan, region_goal
 from .truth import image_truth
 
-RUNGS = ("reach_above", "reach", "touch", "grasp_lift")
+RUNGS = ("reach_above", "reach", "touch", "grasp_lift", "carry_to", "full")
+#: Within this horizontal distance the hovering gripper hides most of the target from the top
+#: camera (percept: < 50 % visible in 60 % of states at 2.5 cm hover): keep the earlier reading.
+_OCCLUDED_M = 0.05
 UNREACHABLE_MARK = "cannot reach:"
 _EMPTY_GAP_M = 0.004  # fingers closer than this hold nothing
 _MAX_CORRECTIONS = 4
@@ -61,6 +64,9 @@ class TeacherConfig:
     explicit_check_readings: bool = False
     #: The view a check turn shows before reading (``top`` = the automatic top view only).
     check_view: str = "top"
+    #: teacher-v5: at a check within _OCCLUDED_M of the target, keep the target reading
+    #: from the earlier, separated view instead of re-reading it.
+    keep_occluded_target: bool = False
     #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
     tags: dict[str, Any] = field(default_factory=dict)
 
@@ -92,8 +98,10 @@ class TeacherPolicy:
 
     # ------------------------------------------------------------------ lifecycle
     def reset(self, observation: Observation) -> None:
+        if self.env.task.rung is None and self.env.task.name in FULL_TASKS:
+            attach_full_task_plan(self.env)
         self.oracle = Oracle(self.env)
-        self.rung = self.env.task.rung
+        self.rung = self.env.task.rung or "full"
         if self.rung not in RUNGS:
             raise ValueError(f"Expected a rung in {list(RUNGS)}, got {self.rung!r}")
         self.rng = np.random.default_rng([self.seed, 7919])
@@ -177,7 +185,8 @@ class TeacherPolicy:
         readings = Readings()
         self._read_branch(observation.feedback or "")
         phase = self.phase
-        if observation.turns_remaining <= 1 and phase != "probe1":
+        # The placing check places (and calls done) or corrects; the turn limit ends it either way.
+        if observation.turns_remaining <= 1 and phase not in ("probe1", "carry_check"):
             plan, cell = self._honest_stop("This is the last turn and the goal is not confirmed.")
         elif UNREACHABLE_MARK in (observation.feedback or "") and phase in ("check", "low"):
             plan, cell = self._turn_unreachable(observation)
@@ -549,7 +558,17 @@ class TeacherPolicy:
                 "low",
             )
         z = max(0.012, h * 0.5)
+        self.grasp_z = z
         self.derived.append(z)
+        if self.rung in ("carry_to", "full"):
+            # Seven turns leave no room for a separate lift: close and lift in one cell.
+            lift = self.params["lift_m"]
+            body = self.writer.descend_block(fmt(z), then_close=True, lift_m=lift)
+            return (
+                body,
+                f"descend to {z * 100:.1f} cm, taking out the small remaining error, close the fingers and lift {lift * 100:.0f} cm",
+                "grasp",
+            )
         body = self.writer.descend_block(fmt(z), then_close=True)
         return (
             body,
@@ -649,18 +668,26 @@ class TeacherPolicy:
         """teacher-v4: read the gripper and the target in this image, subtract in code, refit the map
         from every logged (pose, reading) pair, then correct or finish."""
         g = self._read_gripper(idx)
-        t = self._read_target()
+        hidden = (
+            self.config.keep_occluded_target and self.oracle.target_error_m(self.arm) < _OCCLUDED_M
+        )
+        t = None if hidden else self._read_target()
         body, words, nxt = body_close or self._close_action()
         pairs = sum(1 for s in self.sightings[: idx + 1] if s.reading is not None)
         plan = self.say.subtract(
             self.designator,
-            self._coords(t.value),
+            self._coords(t.value if t else self.target_reading),
             self.arm,
             self._coords(g.value),
             pairs,
             self._tol(),
             words,
         )
+        if hidden:
+            self.events.append("target_kept_occluded")
+            plan = (
+                self.say.occluded(self.designator, self._coords(self.target_reading)) + " " + plan
+            )
         cell = self.writer.check(
             r,
             idx,
@@ -789,6 +816,8 @@ class TeacherPolicy:
         gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
         if gap > _EMPTY_GAP_M and self.rung == "touch":
             return self._honest_stop("The fingers closed on something but no touch was detected.")
+        if gap > _EMPTY_GAP_M and self.rung in ("carry_to", "full"):
+            return self._turn_carry(obs, r)  # already lifted in the closing cell
         if gap > _EMPTY_GAP_M:
             self.phase = "lifted"
             return self.say.lift(gap * 1000, self.params["lift_m"]), self.writer.lift(
@@ -798,9 +827,99 @@ class TeacherPolicy:
 
     def _turn_lifted(self, obs: Observation, r: Readings) -> tuple[str, str]:
         gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
+        if gap > _EMPTY_GAP_M and self.rung in ("carry_to", "full"):
+            return self._turn_carry(obs, r)
         if gap > _EMPTY_GAP_M:
             return self._honest_stop("It is held but the lift did not complete the rung.")
         return self._regrasp(gap)
+
+    def _read_goal(self) -> Reading:
+        (gx, gy, gz), _ = region_goal(self.oracle)
+        truth = self.oracle.project((gx, gy, gz))
+        uv = self.noise.read("object:goal", "object", truth)
+        self.goal_reading = self.interface.to_coords(uv)
+        return Reading("goal", "object", self.goal_reading, self.interface.to_coords(truth))
+
+    def _turn_carry(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """Held and lifted: read the goal and its height in this view, refit, carry over it."""
+        idx = len(self.sightings) - 1
+        g = self._read_gripper(idx)
+        goal = self._read_goal()
+        (_, _, top), words = region_goal(self.oracle)
+        self.goal_h = self.noise.height(top) if top > 0 else 0.0
+        h_read = Reading("goal_height", "height", (self.goal_h,), (top,))
+        z_now = self.sightings[idx].position[2]
+        self.carry_z = _grid(max(z_now, self.goal_h + 0.5 * self.height + 0.06))
+        self.derived.append(self.carry_z)
+        plan = self.say.carry(
+            self.designator,
+            words,
+            self._coords(goal.value),
+            self.goal_h,
+            self._coords(g.value),
+            sum(1 for s in self.sightings[: idx + 1] if s.reading is not None) + 1,
+            self.carry_z,
+        )
+        cell = self.writer.carry(r, idx, g, goal, h_read, self.carry_z)
+        self.phase = "carry_check"
+        self.stage = "servo"
+        return plan, cell
+
+    def _turn_carry_check(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
+        if gap <= _EMPTY_GAP_M:
+            return self._honest_stop(
+                f"The fingers closed to {gap * 1000:.1f} mm: the object slipped out on the way."
+            )
+        idx = len(self.sightings) - 1
+        g = self._read_gripper(idx)
+        (gx, gy, _), words = region_goal(self.oracle)
+        tool = np.asarray(self.oracle.tool(self.arm))
+        hidden = float(np.hypot(gx - tool[0], gy - tool[1])) < _OCCLUDED_M
+        goal = None if hidden else self._read_goal()
+        if self.rung == "carry_to":
+            msg = f"Holding {self.designator} {words}; last measured error under tolerance."
+            body, what = f"done({msg!r})", "stop there and call done()"
+        else:
+            body, what = self._place_block(), "set it down, open the fingers, rise and call done()"
+        plan = self.say.subtract(
+            words.removeprefix("over ").removeprefix("the "),
+            self._coords(goal.value if goal else self.goal_reading),
+            self.arm,
+            self._coords(g.value),
+            sum(1 for s in self.sightings[: idx + 1] if s.reading is not None),
+            self._tol(),
+            what,
+        )
+        if hidden:
+            plan = self.say.occluded("the goal", self._coords(self.goal_reading)) + " " + plan
+        cell = self.writer.check(
+            r,
+            idx,
+            None,
+            None,
+            self._tol(),
+            body,
+            fmt(self.carry_z),
+            self.params["gain"],
+            False,
+            absolute=(g, goal),
+            view=self.config.check_view,
+            target_var="goal_px",
+            height_var="goal_h",
+        )
+        self._expect("end")
+        return plan, cell
+
+    def _place_block(self) -> str:
+        """Full task: lower the object to its resting height (or over the box), release, rise, done."""
+        if self.env.task.name == "put_relative":
+            z = _grid(self.grasp_z + 0.01)
+        else:
+            z = _grid(self.goal_h + 0.5 * self.height + 0.03)
+        self.derived.append(z)
+        msg = f"Placed {self.designator}; released and clear."
+        return self.writer.place_block(fmt(z), fmt(self.carry_z), msg)
 
     def _regrasp(self, gap_m: float) -> tuple[str, str]:
         self.counts["grasps"] += 1

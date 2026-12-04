@@ -330,6 +330,36 @@ class Phrases:
         )
         return f"{read} {how} under {tol_m * 100:.1f} cm I {on_close}, otherwise I step by it and look again."
 
+    def occluded(self, designator: str, earlier: str) -> str:
+        return self.pick(
+            [
+                f"The gripper now hides most of {designator}, so I keep the reading from the earlier, separated view ({earlier}).",
+                f"{designator[0].upper() + designator[1:]} is under the gripper in this image; its earlier reading {earlier} stands.",
+            ]
+        )
+
+    def carry(
+        self,
+        designator: str,
+        region: str,
+        goal_at: str,
+        goal_h_m: float,
+        gripper_at: str,
+        pairs: int,
+        z_m: float,
+    ) -> str:
+        h = (
+            f"its surface at about {goal_h_m * 100:.0f} cm"
+            if goal_h_m > 0
+            else "on the table surface"
+        )
+        return self.pick(
+            [
+                f"{designator[0].upper() + designator[1:]} is held. The goal ({region}) is at {goal_at} in this view, {h}; the gripper reads {gripper_at}. The cell refits the map from {pairs} pose-reading pairs and carries it there at {z_m * 100:.0f} cm.",
+                f"Holding {designator}. Goal {region}: centre at {goal_at}, {h}. Gripper at {gripper_at}; refit from {pairs} pairs, then carry at {z_m * 100:.0f} cm.",
+            ]
+        )
+
     def unreachable(self) -> str:
         return self.pick(
             [

@@ -109,9 +109,40 @@ def test_every_cell_style_compiles(seed):
             ),
             w.lift(0.1),
             w.regrasp(0.07),
+            w.carry(Readings(), 4, g(4), g(5), Reading("gh", "height", (0.04,), (0.04,)), 0.15),
+            w.check(
+                Readings(),
+                5,
+                None,
+                None,
+                0.02,
+                w.place_block("0.03", "0.1", "placed"),
+                "0.15",
+                0.9,
+                False,
+                absolute=(g(5), None),
+                target_var="goal_px",
+                height_var="goal_h",
+            ),
+            w.check(
+                Readings(),
+                5,
+                None,
+                None,
+                0.02,
+                w.descend_block("0.02", then_close=True, lift_m=0.1),
+                "hover",
+                0.9,
+                False,
+                absolute=(g(5), g(6)),
+            ),
         ]
         for cell in cells:
             ast.parse(cell)
+        kept = cells[-2]
+        assert "goal_px is kept from the earlier view" in kept
+        assert "np.subtract(goal_px," in kept and "(goal_h - " in kept
+        assert "0.02 + 0.1" in cells[-1] and "robot.gripper(**{ARM: 0.0})" in cells[-1]
 
 
 def test_map_from_four_sightings_finds_a_point_at_its_height():
