@@ -374,6 +374,9 @@ def _check_modes(specs: list[dict[str, Any]], args: argparse.Namespace) -> list[
     of from-scratch episodes makes a short first move so the first check follows a large miss."""
     carried = float(getattr(args, "carried_share", 0.0) or 0.0)
     big_miss = float(getattr(args, "big_miss_share", 0.0) or 0.0)
+    if getattr(args, "hidden_turns", False):
+        for spec in specs:
+            spec["hidden_turns"] = True
     if not carried and not big_miss:
         return specs
     for spec in specs:
@@ -416,6 +419,7 @@ def _run_one(
         keep_occluded_target=bool(spec.get("keep_occluded_target")),
         target_mode=spec.get("target_mode", "reread"),
         first_gain=spec.get("first_gain"),
+        stop_on_last_turn=not spec.get("hidden_turns", False),
         check_view=spec.get("check_view", "top"),
         tags=dict(spec.get("tags") or {}),
     )
@@ -691,6 +695,8 @@ def rows(args: argparse.Namespace) -> None:
         image_root=args.image_root,
         history_redaction=args.history_redaction,
         workers=args.workers,
+        full_episode=args.full_episode_rows,
+        require_seen_images=args.require_seen_images,
     )
     div = diversity([load_episode(out / "episodes" / r["id"]) for r in kept])
     checks = (
@@ -732,6 +738,10 @@ def rows(args: argparse.Namespace) -> None:
         "images": stats["images"],
         "tokens_est": stats["tokens_est"],
         "assistant_turn_repetition": stats["assistant_turn_repetition"],
+        "unseen_image_readings": stats["unseen_image_readings"],
+        "row_lengths": stats["row_lengths"],
+        "full_episode_rows": stats["full_episode_rows"],
+        "contract": args.grpo_config,
         "generated_episodes": len(recs),
         "generated_successes": sum(bool((r.get("summary") or {}).get("success")) for r in recs),
         "split": {
@@ -757,7 +767,11 @@ def rows(args: argparse.Namespace) -> None:
     }
     (data / "manifest.json").write_text(json.dumps(manifest, indent=1))
     (data / "README.md").write_text(_card(manifest))
-    print(f"rows episodes={len(kept)} rows={stats['rows']} images={stats['images']} out={data}")
+    print(
+        f"rows episodes={len(kept)} rows={stats['rows']} images={stats['images']} "
+        f"unseen_image_readings={stats['unseen_image_readings']['turns']} "
+        f"lengths={json.dumps(stats['row_lengths'])} out={data}"
+    )
 
 
 def _state_one(row: dict[str, Any], out: str, interface: str) -> dict[str, Any]:
@@ -1121,6 +1135,11 @@ def main() -> None:
     )
     g.add_argument("--dataset", default=None, help="dataset name recorded in every row's tags")
     g.add_argument(
+        "--hidden-turns",
+        action="store_true",
+        help="contract v3: the teacher never stops because the turns run out (the model cannot see them)",
+    )
+    g.add_argument(
         "--carried-share",
         type=float,
         default=0.0,
@@ -1171,6 +1190,16 @@ def main() -> None:
     w = sub.add_parser("rows")
     w.add_argument("--out", required=True)
     w.add_argument("--workers", type=int, default=1, help="replay processes")
+    w.add_argument(
+        "--full-episode-rows",
+        action="store_true",
+        help="one row per episode (contracts whose history keeps every image)",
+    )
+    w.add_argument(
+        "--require-seen-images",
+        action="store_true",
+        help="refuse rows whose trained turns state a reading of an image the row lacks",
+    )
     w.add_argument(
         "--grpo-config", default=None, help="take environment_kwargs and max_turns from it"
     )

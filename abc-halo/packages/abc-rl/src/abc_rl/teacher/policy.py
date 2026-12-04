@@ -74,6 +74,9 @@ class TeacherConfig:
     #: Scale on the first move toward the target (None: the sampled ``first_gain``); below 1
     #: the first check follows a large miss.
     first_gain: float | None = None
+    #: Stop with done() on the last turn when the goal is not confirmed. Contract v3 hides the
+    #: turn count from the model, so its teacher keeps working until the cap ends the episode.
+    stop_on_last_turn: bool = True
     #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
     tags: dict[str, Any] = field(default_factory=dict)
 
@@ -198,7 +201,11 @@ class TeacherPolicy:
         self._read_branch(observation.feedback or "")
         phase = self.phase
         # The placing check places (and calls done) or corrects; the turn limit ends it either way.
-        if observation.turns_remaining <= 1 and phase not in ("probe1", "carry_check"):
+        if (
+            self.config.stop_on_last_turn
+            and observation.turns_remaining <= 1
+            and phase not in ("probe1", "carry_check")
+        ):
             plan, cell = self._honest_stop("This is the last turn and the goal is not confirmed.")
         elif UNREACHABLE_MARK in (observation.feedback or "") and phase in ("check", "low"):
             plan, cell = self._turn_unreachable(observation)

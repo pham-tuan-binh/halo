@@ -288,6 +288,38 @@ def redact_coordinates(text: str) -> str:
     return _COORD_PATTERNS[1].sub(lambda m: f"{m.group(1)}=…", text)
 
 
+#: An image reading stated in a reply: ``(412, 263)`` or ``x=412, y=263``.
+_STATED_READING = re.compile(
+    r"\(\s*-?\d{1,4}\s*,\s*-?\d{1,4}\s*\)|x\s*=\s*-?\d{1,4}\s*,\s*y\s*=\s*-?\d{1,4}"
+)
+#: The text ``AbcCodeEnvironment`` puts where it dropped an older turn's image.
+_OMITTED_IMAGE = "(image omitted from older turns)"
+
+
+#: The teacher's stop on the last turn: it relies on the turn count, which contract v3 hides.
+LAST_TURN_STOP = "This is the last turn"
+
+
+def unseen_image_readings(messages: Sequence[dict[str, Any]]) -> list[int]:
+    """Indices of assistant turns that state an image reading although the user turn they answer
+    holds no image or had one dropped: trained, such a turn teaches coordinates from text alone."""
+    bad = []
+    for i, m in enumerate(messages):
+        if m["role"] != "assistant" or not _STATED_READING.search(
+            str(m["content"]).split("```")[0]
+        ):
+            continue
+        user = next(
+            (messages[j] for j in range(i - 1, -1, -1) if messages[j]["role"] == "user"), None
+        )
+        content = [] if user is None or isinstance(user["content"], str) else user["content"]
+        has_image = any(p.get("type") == "image" for p in content)
+        dropped = any(p.get("text") == _OMITTED_IMAGE for p in content)
+        if not has_image or dropped:
+            bad.append(i)
+    return bad
+
+
 def episode_rows(
     run_dir: str | Path,
     *,
@@ -296,8 +328,11 @@ def episode_rows(
     image_prefix: str,
     history_redaction: float = 0.0,
     seed: int = 0,
+    full_episode: bool = False,
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    """One row per assistant turn of a recorded teacher episode; returns rows and image paths used.
+    """One row per assistant turn of a recorded teacher episode (``full_episode``: one row, the
+    whole episode, for a contract whose history keeps every image, where each per-turn row is a
+    prefix of the last); returns rows and image paths used.
 
     With ``history_redaction`` p, each row (independently, probability p) has the image
     coordinates its earlier assistant turns stated replaced by ``(…)``, so the turn being
@@ -308,12 +343,25 @@ def episode_rows(
     episode = json.loads((run_dir / "episode.json").read_text())
     tags = episode_tags(episode)
     rows, used_all = [], set()
+    n_turns = len(episode["turns"])
+    if environment_kwargs.get("show_turn_budget") is False:
+        # Without a turn count the model cannot know a turn is the last: drop that stop.
+        n_turns = next(
+            (
+                k
+                for k, t in enumerate(episode["turns"])
+                if LAST_TURN_STOP in ((t.get("policy_output") or {}).get("raw_text") or "")
+            ),
+            n_turns,
+        )
     for k, turn, messages, used in episode_views(
         run_dir,
         environment_kwargs=environment_kwargs,
         max_turns=max_turns,
         image_prefix=image_prefix,
     ):
+        if k >= n_turns:
+            break
         reply = turn["policy_output"]["raw_text"]
         rng = random.Random(f"{seed}:{run_dir.name}:{k}")
         redacted = bool(history_redaction) and k > 0 and rng.random() < history_redaction
@@ -323,6 +371,8 @@ def episode_rows(
                     m["content"] = redact_coordinates(m["content"])
         messages.append({"role": "assistant", "content": reply})
         used_all |= set(used)
+        if full_episode and k + 1 < n_turns:
+            continue
         n_images = sum(
             1
             for m in messages
@@ -352,6 +402,7 @@ def episode_rows(
                 "phase": ((turn.get("policy_output") or {}).get("teacher") or {}).get("phase"),
                 "n_assistant": sum(m["role"] == "assistant" for m in messages),
                 "n_images": n_images,
+                "unseen_image_readings": len(unseen_image_readings(messages)),
                 "tokens_est": chars // _CHARS_PER_TOKEN
                 + n_images * h * w // _PIXELS_PER_IMAGE_TOKEN,
             }
@@ -383,6 +434,8 @@ def write_rows(
     image_root: str | None = None,
     history_redaction: float = 0.0,
     workers: int = 1,
+    full_episode: bool = False,
+    require_seen_images: bool = False,
 ) -> dict[str, Any]:
     """Write ``<out_dir>/<file_name>`` and copy every referenced image under ``<out_dir>/images``.
 
@@ -404,13 +457,20 @@ def write_rows(
                 "environment_kwargs": environment_kwargs,
                 "max_turns": max_turns,
                 "history_redaction": history_redaction,
+                "full_episode": full_episode,
             },
         )
         for d in run_dirs
     ]
+    unseen = {"rows": 0, "turns": 0}
+    lengths: dict[str, list[int]] = {"tokens_est": [], "n_images": []}
     with open(out_dir / file_name, "w") as f, ProcessPoolExecutor(max(1, workers)) as pool:
         for rows, used in pool.map(_episode_job, jobs, chunksize=4):
             for row in rows:
+                unseen["rows"] += bool(row["unseen_image_readings"])
+                unseen["turns"] += row["unseen_image_readings"]
+                lengths["tokens_est"].append(row["tokens_est"])
+                lengths["n_images"].append(row["n_images"])
                 f.write(json.dumps(row) + "\n")
                 stats["tokens_est"].append(row["tokens_est"])
                 stats["assistant_turns_in_rows"] += row["n_assistant"]
@@ -423,8 +483,24 @@ def write_rows(
         "max_row": int(max(tokens, default=0)),
         "mean_row": int(round(sum(tokens) / len(tokens))) if tokens else 0,
     }
-    # Each row trains all its assistant turns; distinct turns = rows.
+    stats["unseen_image_readings"] = unseen
+    stats["row_lengths"] = {
+        k: {
+            "median": int(np.median(v)) if v else 0,
+            "p95": int(np.quantile(v, 0.95)) if v else 0,
+            "max": int(max(v, default=0)),
+        }
+        for k, v in lengths.items()
+    }
+    stats["full_episode_rows"] = full_episode
+    if require_seen_images and unseen["turns"]:
+        raise ValueError(
+            f"{unseen['turns']} trained turns in {unseen['rows']} rows state an image reading "
+            "without that image in the row; render with a contract that keeps every image"
+        )
+    # Each row trains all its assistant turns; per-turn rows: distinct turns = rows.
+    distinct = stats["assistant_turns_in_rows"] if full_episode else stats["rows"]
     stats["assistant_turn_repetition"] = round(
-        stats["assistant_turns_in_rows"] / max(1, stats["rows"]), 3
+        stats["assistant_turns_in_rows"] / max(1, distinct), 3
     )
     return stats

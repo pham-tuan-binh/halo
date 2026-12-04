@@ -113,3 +113,22 @@ def test_unknown_question_kinds_are_refused(tmp_path):
             seed=0,
             kinds=["target", "offsets"],
         )
+
+
+def test_a_reading_of_an_image_missing_from_the_row_is_counted():
+    from abc_rl.adapters.sft_abc_code import unseen_image_readings  # noqa: PLC0415
+
+    image = {"type": "image", "image": "a.png"}
+    dropped = {"type": "text", "text": "(image omitted from older turns)"}
+    msgs = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": [{"type": "text", "text": "t"}, dropped]},
+        {"role": "assistant", "content": "The mug is at (412, 263).\n```python\nx = 1\n```"},
+        {"role": "user", "content": [{"type": "text", "text": "t"}, image]},
+        {"role": "assistant", "content": "Mug x=410, y=260; gripper (300, 280)."},
+        {"role": "user", "content": [{"type": "text", "text": "t"}]},
+        {"role": "assistant", "content": "Close enough.\n```python\nmove((0.1, 0.2))\n```"},
+        {"role": "user", "content": [{"type": "text", "text": "no image"}]},
+        {"role": "assistant", "content": "Target at x=1, y=2."},
+    ]
+    assert unseen_image_readings(msgs) == [2, 8]  # code-only numbers are not readings
