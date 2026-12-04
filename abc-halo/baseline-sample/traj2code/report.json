@@ -6,113 +6,52 @@
    "source_success": 491,
    "scripts": 1409,
    "stage_a": [
-    148,
-    491
+    0,
+    null
    ],
    "stage_b": [
-    568,
+    625,
     4152
    ],
    "stage_b_by_interface": {
     "minimal_v2": [
-     178,
+     95,
      1676
     ],
     "minimal_v2_unaided": [
-     390,
+     530,
      2476
     ]
    },
    "stage_b_failures": {
-    "agent_done": 945,
-    "honest_stop_after_place": 617,
-    "honest_stop_after_check": 1232,
-    "honest_stop_after_carry": 753,
-    "honest_stop_after_second": 8,
-    "infrastructure_failure": 29
+    "honest_stop_after_check": 734,
+    "agent_done": 616,
+    "honest_stop_after_carry": 1528,
+    "honest_stop_after_place": 619,
+    "honest_stop_after_second": 5,
+    "honest_stop_after_probe": 25
    },
    "perturb": [
-    107,
-    1349
+    169,
+    1225
    ],
    "perturb_by_kind": {
-    "nudge": [
-     32,
-     468
+    "relocate": [
+     80,
+     551
     ],
     "displaced": [
-     34,
-     438
-    ],
-    "misread": [
-     41,
-     443
+     89,
+     674
     ]
    },
-   "kept": 708,
+   "kept": 770,
    "leak_flagged": 0,
    "causal": [
-    17,
-    20
+    265,
+    270
    ],
-   "rows": 3907
-  },
-  "bottle_throw": {
-   "recordings": 500,
-   "rebuilt": 488,
-   "source_success": 487,
-   "scripts": 1710,
-   "stage_a": [
-    18,
-    248
-   ],
-   "stage_b": [
-    200,
-    1622
-   ],
-   "stage_b_by_interface": {
-    "minimal_v2": [
-     66,
-     639
-    ],
-    "minimal_v2_unaided": [
-     134,
-     983
-    ]
-   },
-   "stage_b_failures": {
-    "honest_stop_after_carry": 445,
-    "honest_stop_after_check": 485,
-    "agent_done": 291,
-    "honest_stop_after_second": 14,
-    "honest_stop_after_place": 175,
-    "infrastructure_failure": 12
-   },
-   "perturb": [
-    60,
-    759
-   ],
-   "perturb_by_kind": {
-    "nudge": [
-     23,
-     232
-    ],
-    "displaced": [
-     16,
-     259
-    ],
-    "misread": [
-     21,
-     268
-    ]
-   },
-   "kept": 281,
-   "leak_flagged": 0,
-   "causal": [
-    19,
-    20
-   ],
-   "rows": 1538
+   "rows": 4609
   },
   "grab_from_clutter": {
    "recordings": 2318,
@@ -120,55 +59,51 @@
    "source_success": 1357,
    "scripts": 624,
    "stage_a": [
-    426,
-    1314
+    0,
+    null
    ],
    "stage_b": [
-    428,
+    683,
     3510
    ],
    "stage_b_by_interface": {
     "minimal_v2": [
-     194,
-     1427
+     157,
+     1463
     ],
     "minimal_v2_unaided": [
-     234,
-     2083
+     526,
+     2047
     ]
    },
    "stage_b_failures": {
-    "honest_stop_after_place": 365,
-    "honest_stop_after_carry": 1231,
-    "honest_stop_after_check": 1362,
-    "honest_stop_after_second": 74,
-    "infrastructure_failure": 50
+    "honest_stop_after_carry": 1495,
+    "honest_stop_after_check": 966,
+    "honest_stop_after_place": 271,
+    "honest_stop_after_second": 49,
+    "honest_stop_after_probe": 46
    },
    "perturb": [
-    92,
-    1674
+    304,
+    1644
    ],
    "perturb_by_kind": {
-    "nudge": [
-     22,
-     524
+    "relocate": [
+     120,
+     762
     ],
     "displaced": [
-     33,
-     597
-    ],
-    "misread": [
-     37,
-     553
+     184,
+     882
     ]
    },
-   "kept": 472,
+   "kept": 581,
    "leak_flagged": 0,
    "causal": [
-    19,
-    20
+    288,
+    297
    ],
-   "rows": 2370
+   "rows": 2759
   },
   "handover": {
    "recordings": 1061,
@@ -176,56 +111,51 @@
    "source_success": 996,
    "scripts": 948,
    "stage_a": [
-    549,
-    985
+    0,
+    null
    ],
    "stage_b": [
-    1086,
-    5454
+    870,
+    3636
    ],
    "stage_b_by_interface": {
     "minimal_v2": [
-     529,
-     2190
+     316,
+     1455
     ],
     "minimal_v2_unaided": [
-     557,
-     3264
+     554,
+     2181
     ]
    },
    "stage_b_failures": {
-    "honest_stop_after_carry": 2435,
-    "honest_stop_after_check": 1459,
-    "honest_stop_after_second": 421,
-    "pushed_or_thrown": 47,
-    "never_grasped": 5,
-    "dropped_during_transfer": 1
+    "honest_stop_after_check": 477,
+    "honest_stop_after_carry": 2124,
+    "honest_stop_after_probe": 4,
+    "honest_stop_after_second": 127,
+    "pushed_or_thrown": 34
    },
    "perturb": [
-    258,
-    2695
+    430,
+    2653
    ],
    "perturb_by_kind": {
-    "nudge": [
-     68,
-     940
+    "relocate": [
+     125,
+     1321
     ],
     "displaced": [
-     78,
-     896
-    ],
-    "misread": [
-     112,
-     859
+     305,
+     1332
     ]
    },
-   "kept": 1250,
+   "kept": 713,
    "leak_flagged": 0,
    "causal": [
-    19,
-    20
+    207,
+    208
    ],
-   "rows": 6812
+   "rows": 3742
   },
   "put_relative": {
    "recordings": 3062,
@@ -233,141 +163,137 @@
    "source_success": 460,
    "scripts": 374,
    "stage_a": [
-    316,
-    443
+    0,
+    null
    ],
    "stage_b": [
-    916,
+    1093,
     2010
    ],
    "stage_b_by_interface": {
     "minimal_v2": [
-     398,
-     825
+     293,
+     768
     ],
     "minimal_v2_unaided": [
-     518,
-     1185
+     800,
+     1242
     ]
    },
    "stage_b_failures": {
-    "honest_stop_after_carry": 369,
-    "honest_stop_after_check": 367,
-    "honest_stop_after_place": 344,
-    "honest_stop_after_second": 14
+    "honest_stop_after_carry": 498,
+    "honest_stop_after_check": 179,
+    "honest_stop_after_place": 239,
+    "honest_stop_after_second": 1
    },
    "perturb": [
-    253,
-    1001
+    444,
+    964
    ],
    "perturb_by_kind": {
-    "nudge": [
-     77,
-     311
+    "relocate": [
+     194,
+     483
     ],
     "displaced": [
-     61,
-     333
-    ],
-    "misread": [
-     115,
-     357
+     250,
+     481
     ]
    },
-   "kept": 820,
+   "kept": 697,
    "leak_flagged": 0,
    "causal": [
-    17,
-    20
+    293,
+    297
    ],
-   "rows": 4428
+   "rows": 3576
   }
  },
  "rows": {
   "train": {
-   "episodes": 3372,
-   "rows": 18209,
-   "images": 24953,
+   "episodes": 2603,
+   "rows": 13865,
+   "images": 19067,
    "tokens_est": {
-    "mean_row": 5708,
-    "max_row": 9644,
-    "total": 103954723
+    "mean_row": 5640,
+    "max_row": 8118,
+    "total": 78201559
    }
   },
   "val": {
-   "episodes": 159,
-   "rows": 846,
-   "images": 1164,
+   "episodes": 158,
+   "rows": 821,
+   "images": 1135,
    "tokens_est": {
-    "mean_row": 5720,
-    "max_row": 9483,
-    "total": 4839852
+    "mean_row": 5623,
+    "max_row": 7711,
+    "total": 4616865
    }
   }
  },
  "diversity": {
-  "episodes": 3531,
+  "episodes": 2761,
   "by_phase": {
    "after": {
-    "cells": 55,
+    "cells": 43,
     "skeletons": 1,
     "skeletons_ignoring_names": 1,
     "most_common_share": 1.0
    },
    "approach": {
-    "cells": 3531,
-    "skeletons": 3505,
-    "skeletons_ignoring_names": 32,
+    "cells": 2761,
+    "skeletons": 2747,
+    "skeletons_ignoring_names": 11,
     "most_common_share": 0.001
    },
    "carry": {
-    "cells": 3470,
-    "skeletons": 3378,
-    "skeletons_ignoring_names": 1120,
-    "most_common_share": 0.012
+    "cells": 2744,
+    "skeletons": 890,
+    "skeletons_ignoring_names": 5,
+    "most_common_share": 0.01
    },
    "check": {
-    "cells": 5233,
-    "skeletons": 1614,
-    "skeletons_ignoring_names": 17,
-    "most_common_share": 0.004
+    "cells": 3300,
+    "skeletons": 340,
+    "skeletons_ignoring_names": 4,
+    "most_common_share": 0.008
    },
    "place": {
-    "cells": 1858,
-    "skeletons": 545,
-    "skeletons_ignoring_names": 9,
-    "most_common_share": 0.09
+    "cells": 2300,
+    "skeletons": 525,
+    "skeletons_ignoring_names": 4,
+    "most_common_share": 0.062
    },
    "probe": {
-    "cells": 3531,
-    "skeletons": 3486,
-    "skeletons_ignoring_names": 185,
-    "most_common_share": 0.001
+    "cells": 2761,
+    "skeletons": 619,
+    "skeletons_ignoring_names": 2,
+    "most_common_share": 0.006
    },
    "second": {
-    "cells": 1286,
-    "skeletons": 1052,
-    "skeletons_ignoring_names": 405,
-    "most_common_share": 0.059
+    "cells": 748,
+    "skeletons": 49,
+    "skeletons_ignoring_names": 3,
+    "most_common_share": 0.123
    },
    "stop": {
-    "cells": 91,
+    "cells": 29,
     "skeletons": 1,
     "skeletons_ignoring_names": 1,
     "most_common_share": 1.0
    }
   },
-  "episode_5gram_jaccard_mean": 0.461,
-  "episode_5gram_jaccard_p90": 0.574,
-  "distinct_plan_openings": 4911,
+  "episode_5gram_jaccard_mean": 0.601,
+  "episode_5gram_jaccard_p90": 0.732,
+  "distinct_plan_openings": 9042,
   "overlap": {
-   "same_source_5gram_jaccard": 0.565,
-   "different_source_5gram_jaccard": 0.46,
-   "sources_with_several_demos": 1056
+   "same_source_5gram_jaccard": 0.747,
+   "different_source_5gram_jaccard": 0.604,
+   "sources_with_several_demos": 883
   }
  },
  "by_row_kind": {
-  "honest_failure": 353,
-  "success": 3178
+  "honest_failure": 328,
+  "success": 2433
  }
 }
