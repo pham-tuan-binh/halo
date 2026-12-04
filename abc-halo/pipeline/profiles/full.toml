@@ -57,5 +57,6 @@ rows = 100
 rung_mix = "reach_above=0.5,reach=0.5"
 eval_perturbation = "mild"
 screen = true
-workers = 32
+workers = 48
+processes = 8               # eval_abc.py processes over row shards: one process paces 32 threads
 models = { base = "Qwen/Qwen3.5-9B" }   # add tuned = "<served adapter name>" once a checkpoint exists

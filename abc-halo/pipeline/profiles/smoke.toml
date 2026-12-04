@@ -51,5 +51,6 @@ seeds = [0, 1]
 rows = 4
 screen = false
 workers = 2
+processes = 2               # eval_abc.py processes over row shards (pipeline/sharded.py)
 models = { base = "stub-base", tuned = "stub-tuned" }
 row_overrides = { perturbation = "none" }   # the fake backend refuses perturbation presets

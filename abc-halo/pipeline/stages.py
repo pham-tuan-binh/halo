@@ -33,6 +33,7 @@ from typing import Any
 from pipeline import report as report_mod
 from pipeline.fetch_abc import ABC_COMMIT, default_root
 from pipeline.record import ABC_HALO, REPO_ROOT, RunRecord
+from pipeline.sharded import score_sharded
 
 #: Row fields eval passes into the environment (``eval_abc.sh``'s list).
 EVAL_CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
@@ -598,13 +599,16 @@ def stage_eval(ctx: Context, *, base_url: str | None = None) -> None:
                     if (res / "results.json").exists() and same_items(res, digest):
                         continue  # resumable: a finished cell on the same items is kept
                     res.mkdir(parents=True, exist_ok=True)
-                    ctx.run(
-                        [
+
+                    def argv(
+                        rows: Path, results: Path, trajectories: Path, max_workers: int, model=model
+                    ) -> list[str]:
+                        return [
                             halo_python(),
                             str(ABC_HALO / "eval_abc.py"),
                             f"--training_config={training_config}",
                             "--env_type=abc_code",
-                            f"--dataset={dataset}",
+                            f"--dataset={rows}",
                             "--context_fields",
                             *EVAL_CONTEXT_FIELDS,
                             "--group_by=task",
@@ -614,13 +618,25 @@ def stage_eval(ctx: Context, *, base_url: str | None = None) -> None:
                             "--num_examples=0",
                             "--num_samples=1",
                             f"--env_kwargs={json.dumps(_env_kwargs(s))}",
-                            f"--max_workers={s.get('workers', 4)}",
-                            f"--output_path={res / 'results.json'}",
-                            f"--save_trajectories={res / 'trajectories.jsonl'}",
-                        ],
-                        log_name=f"eval-{role}-g{seed}-{split}",
-                        env=env,
-                    )
+                            f"--max_workers={max_workers}",
+                            f"--output_path={results}",
+                            f"--save_trajectories={trajectories}",
+                        ]
+
+                    try:
+                        score_sharded(
+                            argv,
+                            dataset,
+                            res,
+                            processes=int(s.get("processes", 1)),
+                            workers=int(s.get("workers", 4)),
+                            env=env,
+                            record=ctx.record,
+                            log_dir=ctx.out / "logs",
+                            log_name=f"eval-{role}-g{seed}-{split}",
+                        )
+                    except RuntimeError as exc:
+                        raise StageFailed(str(exc)) from exc
         summary = report_mod.summarize_eval(ctx.out / "results")
         (ctx.out / "metrics.json").write_text(json.dumps(summary, indent=2) + "\n")
     finally:

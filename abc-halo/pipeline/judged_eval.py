@@ -45,6 +45,7 @@ from pathlib import Path
 from pipeline.fetch_abc import fetch as fetch_abc
 from pipeline.record import ABC_HALO, REPO_ROOT, RunRecord, abc_state
 from pipeline.report import summarize_eval
+from pipeline.sharded import score_sharded
 from pipeline.stages import same_items
 
 #: Wheels halo:hopper-1.3.0 lacks (it has numpy, scipy, pillow, absl-py, tyro), pinned to
@@ -326,13 +327,14 @@ def run_inside(args: argparse.Namespace) -> int:
             if (res / "results.json").exists() and same_items(res, digest):
                 continue
             res.mkdir(parents=True, exist_ok=True)
-            _run(
-                [
+
+            def argv(rows: Path, results: Path, trajectories: Path, max_workers: int) -> list[str]:
+                return [
                     sys.executable,
                     str(ABC_HALO / "eval_abc.py"),
                     f"--training_config={ABC_HALO / args.contract}",
                     "--env_type=abc_code",
-                    f"--dataset={datasets[name]}",
+                    f"--dataset={rows}",
                     "--context_fields",
                     *CONTEXT_FIELDS,
                     "--group_by=task",
@@ -342,14 +344,25 @@ def run_inside(args: argparse.Namespace) -> int:
                     "--num_examples=0",
                     "--num_samples=1",
                     f"--env_kwargs={json.dumps({'observation': args.observation})}",
-                    f"--max_workers={args.workers}",
-                    f"--output_path={res / 'results.json'}",
-                    f"--save_trajectories={res / 'trajectories.jsonl'}",
-                ],
-                env=env,
-                log=out / "logs" / f"eval-{name}.log",
-                record=record,
-            )
+                    f"--max_workers={max_workers}",
+                    f"--output_path={results}",
+                    f"--save_trajectories={trajectories}",
+                ]
+
+            try:
+                score_sharded(
+                    argv,
+                    datasets[name],
+                    res,
+                    processes=args.processes,
+                    workers=args.workers,
+                    env=env,
+                    record=record,
+                    log_dir=out / "logs",
+                    log_name=f"eval-{name}",
+                )
+            except RuntimeError as exc:
+                raise SystemExit(str(exc)) from exc
         summary = summarize_eval(out / "results")
         # results/model/g<seed>/<part>: summarize_eval keys cells by role, then part, then seed.
         cells = {
@@ -524,7 +537,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
     )
     p.add_argument("--sdk-profile", default=DEFAULT_PROFILE)
     p.add_argument("--observation", default="image", choices=["image", "text"])
-    p.add_argument("--workers", type=int, default=32, help="Concurrent episodes.")
+    p.add_argument("--workers", type=int, default=48, help="Concurrent episodes in all.")
+    p.add_argument(
+        "--processes", type=int, default=8, help="eval_abc.py processes the rows are sharded over."
+    )
     p.add_argument("--deps", default="download", choices=["download", "present"])
     p.add_argument("--gl-libs", default="download", choices=["download", "present"])
     p.add_argument(

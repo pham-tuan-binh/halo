@@ -49,4 +49,5 @@ seeds = [0]
 rows = 4
 screen = true
 workers = 4
+processes = 2
 models = { base = "Qwen/Qwen3.5-2B" }
