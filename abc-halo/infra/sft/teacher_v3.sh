@@ -25,7 +25,9 @@ CONTRACT=${CONTRACT:-abc-halo/baseline-sample/signal/configs/signal-v2-frozen.ya
 SIM=${ABC_PY:-abc-halo/.venv/bin/python}
 HALO=${HALO_PY:-abc-halo/.venv-halo/bin/python}
 T=abc-halo/scripts/make_teacher_dataset.py
-export ABC_ROOT=${ABC_ROOT:-$(pwd)/abc-halo/.abc} LP_NUM_THREADS=1
+# The ABC checkout the pipeline uses (ABC_ROOT, abc-halo/.abc, or the fetch default under ~/.cache).
+ABC_ROOT=${ABC_ROOT:-$($SIM -c "import sys; sys.path.insert(0, 'abc-halo'); from pipeline.stages import abc_root; print(abc_root())")}
+export ABC_ROOT LP_NUM_THREADS=1
 if [ -z "${MUJOCO_GL:-}" ]; then
     MUJOCO_GL=$($SIM -c "from abc_halo.runtime import select_gl_backend as s; print(s())")
     export MUJOCO_GL PYOPENGL_PLATFORM=$MUJOCO_GL
