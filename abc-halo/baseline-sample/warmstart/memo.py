@@ -12,6 +12,7 @@ episodes as the reference for how alike two independent teacher episodes are):
 - ``ngram8_in_train``: share of the cell's 8-token n-grams that occur anywhere in the training cells;
 - ``exact_copy``: share of cells identical after normalisation to some training cell;
 - ``exact_copy_with_numbers``: share identical to a training cell with its numbers (a replayed episode);
+  ``_not_done`` leaves out cells that only call ``done(...)`` (the teacher's stop lines repeat verbatim);
 - ``near_copy``: share whose nearest training cell (5-gram Jaccard) is at least 0.8;
 - ``nearest_jaccard_median``.
 
@@ -96,6 +97,11 @@ def measure(pairs: list[tuple[str, str]], train_pairs: list[tuple[str, str]]) ->
         "ngram8_in_train": round(statistics.mean(share8), 3) if share8 else None,
         "exact_copy": round(sum(c in exact for c in cells) / n, 3),
         "exact_copy_with_numbers": round(sum(r in raw_train for _, r in pairs) / n, 3),
+        "exact_copy_with_numbers_not_done": round(
+            sum(r in raw_train for _, r in pairs if not r.startswith("done("))
+            / max(1, sum(not r.startswith("done(") for _, r in pairs)),
+            3,
+        ),
         "near_copy": round(sum(j >= 0.8 for j in nearest) / n, 3),
         "nearest_jaccard_median": round(statistics.median(nearest), 3) if nearest else None,
     }
