@@ -113,14 +113,16 @@ Further rungs, starts and the `strong` band, unaided, 8 samples unless marked
 | touch (eval split, generator seed 1603, 17 rows) | 0.015 | 0.059 [0.022, 0.103] | no |
 | grasp_lift (15 rows) | 0.000 | 0.017 [0.000, 0.042] | no |
 | reach_above / reach under `strong` (4 samples) | 0.020 / 0.010 | 0.120 / 0.055 | no |
-| reset near_goal 0-2 / 2-8 / 8-15 cm (6 rows each) | 0.39 / 0.29 / 0.21 (resets study) | 0.56 / 0.27 / 0.08 | 0-2 and 2-8 cm |
-| reset near_object 1-5 / 5-10 / 10-25 cm | 0/48 each (resets study) | 0/48 each | no |
-| reset stable_grasp | 0/112 (resets study) | 0/48 | no |
+| reset near_goal 0-2 / 2-8 / 8-15 cm (6 rows x 8 each) | 0.44 / 0.21 / 0.15 | 0.56 / 0.27 / 0.08 | 0-2 and 2-8 cm, as for base |
+| reset near_object 1-5 / 5-10 / 10-25 cm | 0/48 each | 0/48 each | no |
+| reset stable_grasp | 0/48 | 0/48 | no |
 | full tasks (42 rows: 10 per task, 6 for each bottle task) | 0/336 | 0/336 | no |
 
 The reset rows are the resets study's (`resets/rows/study.jsonl`, train seeds
-0-9, `mild`, contract `signal-v2-frozen.yaml`); its base numbers include 8 more
-rows per near_goal bin. Full tasks: eval split, generator seed 1604 (`run.sh
+0-9, `mild`, contract `signal-v2-frozen.yaml`), base measured here on the same
+rows; with 6 rows per bin the intervals are wide (near_goal 0-2 cm: base 0.44
+[0.23, 0.63], step726 0.56 [0.23, 0.85]), and the warm start does not move any bin
+beyond them. Full tasks: eval split, generator seed 1604 (`run.sh
 data`), handover, bottle_placement, bottle_throw, grab_from_clutter,
 put_relative, unaided. In handover the base model never grasps (80/80
 `never_grasped`); step726 grasps in 6 of 80 episodes and never transfers.
