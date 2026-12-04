@@ -1,0 +1,101 @@
+[
+ {
+  "label": "step2",
+  "tokens": 5582,
+  "intended_rms": 0.022354068234562874,
+  "intended_mean": -0.00014626480697188526,
+  "fold": {
+   "realised_share": 0.40685269236564636,
+   "corr": 0.4618703053696977,
+   "rms_ratio": 0.8810787796974182
+  }
+ },
+ {
+  "label": "step4",
+  "tokens": 5582,
+  "intended_rms": 0.060303688049316406,
+  "intended_mean": 0.0001470728311687708,
+  "fold": {
+   "realised_share": 0.7600216865539551,
+   "corr": 0.9082408326756136,
+   "rms_ratio": 0.836808443069458
+  }
+ },
+ {
+  "label": "step6",
+  "tokens": 5582,
+  "intended_rms": 0.09777334332466125,
+  "intended_mean": 0.0005858346703462303,
+  "fold": {
+   "realised_share": 0.732376217842102,
+   "corr": 0.9328452491555659,
+   "rms_ratio": 0.7851199507713318
+  }
+ },
+ {
+  "label": "step10",
+  "tokens": 5582,
+  "intended_rms": 0.183848574757576,
+  "intended_mean": -0.0014642287278547883,
+  "fold": {
+   "realised_share": 0.8900919556617737,
+   "corr": 0.9882964042540208,
+   "rms_ratio": 0.9006441235542297
+  }
+ },
+ {
+  "label": "step16",
+  "tokens": 5582,
+  "intended_rms": 0.6734217405319214,
+  "intended_mean": -0.020105615258216858,
+  "fold": {
+   "realised_share": 0.9739578366279602,
+   "corr": 0.9982872059966328,
+   "rms_ratio": 0.9756302237510681
+  }
+ },
+ {
+  "label": "step20",
+  "tokens": 5582,
+  "intended_rms": 0.8130260109901428,
+  "intended_mean": -0.0432811975479126,
+  "fold": {
+   "realised_share": 0.9555781483650208,
+   "corr": 0.9928193540082334,
+   "rms_ratio": 0.9624809622764587
+  }
+ },
+ {
+  "label": "step26",
+  "tokens": 5582,
+  "intended_rms": 1.021586537361145,
+  "intended_mean": -0.07087967544794083,
+  "fold": {
+   "realised_share": 0.9520421028137207,
+   "corr": 0.9895199689039674,
+   "rms_ratio": 0.9620838165283203
+  }
+ },
+ {
+  "label": "step30",
+  "tokens": 5582,
+  "intended_rms": 1.0949105024337769,
+  "intended_mean": -0.09566592425107956,
+  "fold": {
+   "realised_share": 0.9617865681648254,
+   "corr": 0.98655440257467,
+   "rms_ratio": 0.9748148322105408
+  }
+ },
+ {
+  "label": "step36",
+  "tokens": 5582,
+  "intended_rms": 1.4638772010803223,
+  "intended_mean": -0.22437205910682678,
+  "fold": {
+   "realised_share": 0.9819791316986084,
+   "corr": 0.9971318489260105,
+   "rms_ratio": 0.9847568273544312
+  }
+ }
+]

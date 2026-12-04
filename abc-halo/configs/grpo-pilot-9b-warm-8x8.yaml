@@ -49,7 +49,7 @@ rollout_thinking: false
 rollout_max_episode_tokens: 15000
 enable_prefetch: true
 
-# --- Dataset (run.sh: reach_above only, unaided 0.75 / aided 0.25, generator seed 1621) ---
+# --- Dataset (run.sh: reach_above only, unaided 0.75 / aided 0.25, generator seed 1622) ---
 dataset:
 - abc-halo/data/grpo-pilot/train-warm-ra.jsonl
 test_size: null
@@ -71,7 +71,7 @@ per_device_train_batch_size: 1
 per_device_eval_batch_size: 8
 gradient_accumulation_steps: 64  # 8 groups of 8 on one trainer rank; 16 per rank on 4 ranks (run.sh)
 num_train_epochs: 1.0
-max_steps: 40
+max_steps: 60                  # ~105 s per step on 4 trainer ranks + 2 servers (dp-smoke 4)
 learning_rate: 5.0e-05         # lead: raised less than proportionally with the batch (2x episodes, 1.7x rate); the
                                # fold's realised share is re-measured at this rate before the curve is read
 lr_scheduler_type: constant_with_warmup

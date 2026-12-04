@@ -10,6 +10,8 @@
 #   bash abc-halo/experiments/grpo-pilot/run.sh eval-lora step20 step40   # serve both adapters as LoRA, eval in parallel
 #   bash abc-halo/experiments/grpo-pilot/run.sh all              # data, eval base, train, eval every checkpoint
 #   bash abc-halo/experiments/grpo-pilot/run.sh warm             # GRPO from warmstart's SFT adapter (see below)
+#   bash abc-halo/experiments/grpo-pilot/run.sh dp-smoke 2       # torchrun smoke on 2 (or 4) trainer GPUs + 2 servers
+#   bash abc-halo/experiments/grpo-pilot/run.sh stage3           # reach_above 8 x 8, 4 turns, 4 trainers (8x H100 node)
 #
 # Warm start (`warm`): RUN=warm, CONFIG=configs/grpo-pilot-9b-warm.yaml, train rows from generator seed 1611
 # (reach_above 0.75 / reach 0.25, unaided 0.75 / aided 0.25), warmstart's adapter WARM_ADAPTER (default
@@ -25,16 +27,26 @@ ROOT="$(pwd)"
 S="$(bash abc-halo/infra/sky/scratch.sh)"
 OUT="${OUT:-$S/abc-runs/grpo-pilot}"
 CONFIG="${CONFIG:-abc-halo/configs/grpo-pilot-9b-reach.yaml}"
-RUN="${RUN:-pilot}"
 MODEL=Qwen/Qwen3.5-9B
 REVISION=c202236235762e1c871ad0ccb60c8ee5ba337b9a
 TRAIN_SEED=1601 TRAIN_ROWS=480
 BASE_MODEL="${BASE_MODEL:-$MODEL}"     # the model the run trains on and serves (a local merged path for `warm`)
 TRAIN_DATA="${TRAIN_DATA:-train}"     # rows under $OUT/data/<TRAIN_DATA>/train.jsonl
-TRAINERS="${TRAINERS:-1}"             # trainer GPUs 0..TRAINERS-1 (torchrun above 1)
-SERVERS="${SERVERS:-1}"               # vLLM servers on the next GPUs, ports 8000..
 EVAL_SEED=1602 EVAL_ROWS=100 EVAL_SAMPLES="${EVAL_SAMPLES:-4}"
 WARM_BASE="${WARM_BASE:-$S/abc-runs/warmstart/merged-step726}"
+case "${1:-}" in
+dp-smoke)   # torchrun data parallel smoke: N trainer ranks, 2 servers, 2 groups per rank, 3 real steps
+    RUN="dp${2:?dp-smoke N}" CONFIG=abc-halo/configs/grpo-pilot-9b-warm-8x8.yaml BASE_MODEL="$WARM_BASE"
+    TRAIN_DATA=train-ra TRAINERS="$2" SERVERS="${SERVERS:-2}" GROUPS_PER_STEP=$((2 * $2))
+    TRAIN_ARGS="--max_steps=3 --warmup_steps=0 --save_steps=1000 ${TRAIN_ARGS:-}" ;;
+stage3)     # reach_above from the warm start, 8 x 8, 4 turns, lr 5e-5, 4 trainer ranks + 2 servers
+    RUN="${RUN:-ra8x8}" CONFIG="${CONFIG_STAGE3:-abc-halo/configs/grpo-pilot-9b-warm-8x8.yaml}" BASE_MODEL="$WARM_BASE"
+    TRAIN_DATA=train-ra TRAINERS="${TRAINERS:-4}" SERVERS="${SERVERS:-2}" GROUPS_PER_STEP="${GROUPS_PER_STEP:-8}"
+    EVAL_SAMPLES="${EVAL_SAMPLES_WARM:-8}" ;;
+esac
+RUN="${RUN:-pilot}"
+TRAINERS="${TRAINERS:-1}"             # trainer GPUs 0..TRAINERS-1 (torchrun above 1)
+SERVERS="${SERVERS:-1}"               # vLLM servers on the next GPUs, ports 8000..
 if [ "${1:-}" = warm ] || [ "${RUN:-}" = warm ]; then
     RUN=warm CONFIG="${CONFIG_WARM:-abc-halo/configs/grpo-pilot-9b-warm.yaml}" BASE_MODEL="$WARM_BASE"
     TRAIN_DATA=train-warm EVAL_SAMPLES="${EVAL_SAMPLES_WARM:-8}"
@@ -54,7 +66,15 @@ data() {
         --eval-perturbation mild --eval-sdk-profile minimal_v2_unaided --screen
 }
 
+stop_many() {  # the training servers serve_many started (they hold ports 8000.. and GPUs TRAINERS..)
+    local p
+    for p in $(sudo docker ps --format '{{.Names}}' | sed -n 's/^\(abc-vllm[0-9]*\)-vllm-server-1$/\1/p'); do
+        sudo HALO_SCRATCH="$S" docker compose -p "$p" -f docker-compose.vllm.yml down >/dev/null 2>&1 || true
+    done
+}
+
 serve_base() {  # serve_base [LORA modules]: BASE_MODEL on :8000, the hub revision only for the hub id
+    stop_many
     local rev=""; [ "$BASE_MODEL" = "$MODEL" ] && rev=$REVISION
     REVISION=$rev TEMPLATE=qwen3.5-native.jinja IMAGES=4 LORA="${1:-}" bash abc-halo/infra/sky/serve_halo.sh "$BASE_MODEL"
 }
@@ -162,6 +182,14 @@ warm_data() {
         --sdk-profile-mix minimal_v2_unaided=0.75,minimal_v2=0.25 --screen
 }
 
+ra_data() {  # reach_above only, unaided 0.75 / aided 0.25, generator seed 1622 (stage 3 and the smoke test; 1621 hits a put_relative scene that cannot be placed and make_dataset --screen raises)
+    [ -s "$OUT/data/train-ra/train.jsonl" ] && return 0
+    log "data: reach_above train rows seed 1622"
+    "${EXEC[@]}" python abc-halo/scripts/make_dataset.py --out "$OUT/data/train-ra" --splits train \
+        --generator-seed 1622 --train-rows 600 --rung-mix reach_above=1.0 \
+        --sdk-profile-mix minimal_v2_unaided=0.75,minimal_v2=0.25 --screen
+}
+
 warm_base() {  # fold WARM_ADAPTER into the hub base: the warm start's base model
     local adapter="${WARM_ADAPTER:-$S/abc-runs/warmstart/checkpoint-726}"
     [ -f "$WARM_BASE/config.json" ] && return 0
@@ -188,6 +216,13 @@ warm)
     warm_base
     train
     eval_checkpoints
+    ;;
+dp-smoke|stage3)
+    data
+    ra_data
+    warm_base
+    train
+    if [ "$1" = stage3 ]; then eval_checkpoints; fi
     ;;
 *) echo "unknown step $1"; exit 2 ;;
 esac

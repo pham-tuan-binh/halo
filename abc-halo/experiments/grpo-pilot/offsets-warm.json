@@ -54,5 +54,24 @@
   "true_cm_median": 9.9,
   "est_cm_median": 5.0,
   "right_direction": 0.349
+ },
+ "ra8x8-step20-lora": {
+  "checks": 619,
+  "spearman_est_true": -0.044,
+  "miss_cm_median": 15.9,
+  "true_cm_median": 10.0,
+  "est_cm_median": 6.4,
+  "right_direction": 0.2
+ },
+ "ra8x8-step30-lora": {
+  "checks": 220,
+  "spearman_est_true": -0.056,
+  "miss_cm_median": 18.0,
+  "true_cm_median": 9.6,
+  "est_cm_median": 9.0,
+  "right_direction": 0.309
+ },
+ "ra8x8-step36-lora": {
+  "checks": 0
  }
 }
