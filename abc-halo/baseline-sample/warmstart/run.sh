@@ -22,7 +22,8 @@
 #   probe   first-turn readings: own image vs another scene's image (probe.py)
 #   full    the five core catalogue tasks (eval split, generator seed 1604, 10 rows each, mild), 8 samples,
 #           unaided, signal-v2-frozen.yaml (the contract the traj-v1 rows were built with)
-#   (ARM=true|trueperc|mixed: the teacher-v3 ablation; prep selects that arm's rows into $OUT/rows.jsonl)
+#   (ARM=true|trueperc|mixed: the teacher-v3 ablation; prep selects that arm's rows into $OUT/rows.jsonl;
+#    TRAJ_NAME=traj-v2 adds that recorded-trajectory set, copied from ~/traj-v2, with its own validation split)
 #   resets3 resets/rows/study.jsonl near_goal (3 bins), near_object (3 bins), stable_grasp, 8 samples, unaided
 #
 # Environment: OUT (<scratch>/abc-runs/warmstart), ROWS (row files to mix, each optionally =<val file>; default the
@@ -38,15 +39,20 @@ OUT="${OUT:-$S/abc-runs/warmstart}"
 HERE=abc-halo/baseline-sample/warmstart
 CONFIG="${CONFIG:-abc-halo/configs/sft-warmstart-qwen3.5-9b.yaml}"
 TEACHER="$S/teacher-v2"
-TRAJ="$S/traj-v1"
 KEEP_PHASES=""
 if [ "${MIX:-0}" = 1 ]; then
-    ROWS="$TEACHER/sft/train.jsonl $TRAJ/train.jsonl=$TRAJ/val.jsonl"
+    TRAJ_NAME=traj-v1
     KEEP_PHASES="probe,approach,check"   # carry / hand-over / place cells replay expert key poses: left out
+fi
+TRAJ="$S/${TRAJ_NAME:-traj-v1}"
+if [ "${MIX:-0}" = 1 ]; then
+    ROWS="$TEACHER/sft/train.jsonl $TRAJ/train.jsonl=$TRAJ/val.jsonl"
 fi
 TEACHER3="$S/teacher-v3"
 if [ -n "${ARM:-}" ]; then
     ROWS="$OUT/rows.jsonl"
+    # TRAJ_NAME=traj-v2 adds a recorded-trajectory set (all of it, its own val split) to the arm's rows
+    [ -n "${TRAJ_NAME:-}" ] && ROWS="$ROWS $TRAJ/train.jsonl=$TRAJ/val.jsonl"
 fi
 ROWS="${ROWS:-$TEACHER/sft/train.jsonl}"
 NGPU="${NGPU:-1}"
@@ -78,9 +84,9 @@ prep() {
         mkdir -p "$TEACHER" && cp -r "$HOME/teacher-v2/." "$TEACHER/"
         python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER/sft/train.jsonl" "$TEACHER/sft"
     fi
-    if [ "${MIX:-0}" = 1 ] && [ ! -f "$TRAJ/train.jsonl" ]; then
-        log "prep: copy traj-v1 rows to $TRAJ"
-        mkdir -p "$TRAJ" && cp -r "$HOME/traj-v1/." "$TRAJ/"
+    if [ -n "${TRAJ_NAME:-}" ] && [ ! -f "$TRAJ/train.jsonl" ]; then
+        log "prep: copy $TRAJ_NAME rows to $TRAJ"
+        mkdir -p "$TRAJ" && cp -r "$HOME/$TRAJ_NAME/." "$TRAJ/"
         for f in train val; do python3 abc-halo/infra/sft/relocate_rows.py "$TRAJ/$f.jsonl" "$TRAJ"; done
     fi
     if [ -n "${ARM:-}" ]; then
@@ -339,7 +345,8 @@ arm)  # one teacher-v3 ablation arm (ARM=..., TRAIN_ARGS="--max_steps=728"): tra
     prep
     data
     train
-    for st in ${EVAL_STEPS:-726}; do model "step$st" main probe; done   # 726 = arm (a)'s step726
+    # shellcheck disable=SC2086  # EVAL_SUITES is a list of suites
+    for st in ${EVAL_STEPS:-726}; do model "step$st" ${EVAL_SUITES:-main probe}; done   # 726 = arm (a)'s step726
     ;;
 mix-evals)  # evals of adapters already in $OUT/train (e.g. copied from the training VM): data, then the suites
     data
