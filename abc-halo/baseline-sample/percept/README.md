@@ -27,10 +27,17 @@ reading degrades near the gripper (13-15 units more than 10 cm away, 65 within 2
 direction 0.73 vs 0.72, error 74 vs 71). The teacher never trained the gripper's absolute position at check
 states: in teacher-v3's true unaided rows all 782 check replies state an offset and none a gripper position.
 
+**Supervising the absolutes fixes them; supervising the offset does not.** Arm (c), which adds 3,616 of
+teacher-v3's single-turn perception rows to arm (b)'s data, reads the grasp point at the probe states to 21-23
+units (arm b: 54-59), and the target minus grasp-point answers then rank with the true offset at 0.75 (direction
+0.83, error 25; arm b 0.21 / 0.62 / 74). Its stated check-cell offset is as blind as arm (b)'s (rank 0.01, moves
+18 units on an image swap while its grasp-point answer moves 98), and its single-turn offset answer reaches only
+0.25 although 661 of those perception rows asked exactly that question.
+
 **The smallest change**: check turns that re-read both absolutes in the current image and subtract in code (the
-teacher's `--explicit-check-readings`, teacher-v4's check format), which also supervises grasp-point readings at
-hover states. End to end, with arm (b)'s recipe and eval: **pending** (training on `abc-percept`; this section is
-updated with the measured reach pass rates and check-turn analysis).
+teacher's `--explicit-check-readings`, teacher-v4's check format), with grasp-point and target perception rows (not
+offset rows) beside the episodes. End to end, the check format alone with arm (b)'s recipe and eval: **pending**
+(training on `abc-percept`; this section is updated with the measured reach pass rates and check-turn analysis).
 
 No new primitive is needed: no crop or zoom argument on `look()`, no wrist view at check turns (both measured
 useless without training), no inference-time history redaction (no effect).
@@ -42,7 +49,7 @@ useless without training), no inference-time history redaction (no effect).
 | H1 resolution floor | offset accuracy rises with pixels on the target | 1280x960 (1,200 tokens): distance rank 0.12 vs 0.09, direction 0.71 vs 0.67, error 56 vs 62; crops 0.11-0.22; wrist 0.00 | refuted |
 | H2 stale context | answers follow earlier numbers, not the image | swap test: answer moves 16 while the gripper moved 110; stated dx on previous stated dx R² 0.79; target answers in history copy the history's reading (error 1.0 vs 18-42 single turn); inference-time redaction: no change (0.64 vs 0.66) | supported (copying); redaction at inference refuted as a fix |
 | H3 ill-posed / occlusion | subtracting two absolutes beats a stated offset; the gripper hides the target | turn 2 in episodes: subtraction 0.75 rank vs 0.09; same reply at probe states: equal; target silhouette under half visible within 5 cm in 60 % of states at 2.5 cm hover, 10 % at 10 cm | supported where absolutes are good; occlusion real below 5 cm hover |
-| H4 prior | calibrated on average, uninformative per sample | estimate magnitude flat (36-41 units) at every true distance; direction 0.65 with the wrong image; teacher-v3's marginal (-2, 22) as a constant scores 0.55 direction | supported; arm (c) (perception rows): **pending** |
+| H4 prior | calibrated on average, uninformative per sample; perception rows with wide-range offsets fix it | estimate magnitude flat (32-41 units) at every true distance for (b), (c), (d); direction 0.65 with the wrong image; teacher-v3's marginal (-2, 22) as a constant scores 0.55 direction. Arm (c) (perception rows, 661 of them offset questions): stated check offset rank 0.01, single-turn offset 0.25, but subtracted absolutes 0.75 | prior supported; the proposed fix refuted (offset rows do not make the offset real; absolute rows do) |
 
 ## Method
 
@@ -91,6 +98,8 @@ generator seed 1602, 100 rows x 8 samples, unaided); nothing here is tuned on th
 | (a) noised, teacher-v2 | 1,774 / -0.01 / 0.24, 0.06 / 0.49 / 85 | 526 / 0.59 / 0.80 / 52 | 35 | 0.25 (0.06) |
 | (b) true, teacher-v3 | 1,540 / 0.09 / 0.42, 0.29 / 0.67 / 40 | 652 / 0.75 / 0.91 / 19 | 14 | 0.79 (0.11) |
 | (d) true + noised | 1,640 / 0.06 / 0.39, 0.20 / 0.63 / 47 | 635 / 0.76 / 0.88 / 23 | 17 | 0.76 (0.10) |
+| (c) true + perception, step 726 | 1,609 / -0.04 / 0.25, 0.08 / 0.59 / 80 | 541 / 0.71 / 0.86 / 29 | 19 | 0.60 (0.07) |
+| (c) true + perception, step 1452 | 1,613 / 0.07 / 0.32, 0.13 / 0.62 / 56 | 599 / 0.77 / 0.94 / 17 | 13 | 0.64 (0.09) |
 
 The stated offset's error by true distance (arm b; 0-25 / 25-50 / 50-100 / 100-200 units): 27 / 27 / 46 / 131; the
 subtraction's: 16 (n 6) / 19 / 21 / 20. The implied rows sit at larger distances than the stated ones (turn 2 vs
@@ -118,6 +127,23 @@ the asked image). Image tokens per frame: 300 at 640x480 (20x15 tokens of 32x32 
 | in episode, previous turn's image | same | -0.02 / 0.30 / 119 | 0.03 / 0.48 / 71 | 0.03 / 0.65 / 48 |
 | in episode, another scene's image | same | -0.05 / 0.32 / 128 | 0.03 / 0.52 / 70 | -0.01 / 0.65 / 49 |
 | in episode, implied by appended absolute questions | same | 0.07 / 0.38 / 131 | 0.26 / 0.65 / 97 (192) | 0.21 / 0.62 / 74 |
+
+Arms (c) and (d) (checkpoint 726), on the same 864 states (regenerated after a spot loss: 864 of 864 identical in
+truth and pose) and a subset of the variants:
+
+| variant | (c) true + perception rows | (d) true + noised episodes |
+|---|---|---|
+| single turn, top 640x480 | 0.25 / 0.64 / 54 | 0.20 / 0.65 / 80 |
+| single turn, top 1280x960 | 0.34 / 0.70 / 48 | 0.16 / 0.71 / 73 |
+| implied: target − grasp point, 640x480 | 0.39 / 0.73 / 38 | 0.18 / 0.72 / 97 |
+| implied, 1280x960 | **0.51 / 0.82 / 29** | 0.17 / 0.77 / 85 |
+| in episode, current image | 0.01 / 0.63 / 47 | 0.01 / 0.66 / 48 |
+| in episode, previous turn's image | 0.08 / 0.64 / 48 | -0.03 / 0.64 / 49 |
+| in episode, another scene's image | 0.02 / 0.63 / 47 | 0.02 / 0.65 / 50 |
+| in episode, implied by appended absolute questions | **0.75 / 0.83 / 25** (672) | 0.45 / 0.82 / 62 (126) |
+
+Grasp-point error (640 / 1280 / in history): (c) 21 / 23 / 22, (d) 63 / 66 / 63; target: (c) 22 / 18 / 0.0, (d)
+49 / 18 / 0.5. On a swap the stated offset moves 18 (c) and 19 (d) units, the grasp-point answer 98 (c) and 87 (d).
 
 Parsed counts are 853-864 of 864 for the adapters unless shown. The crop answered in its own coordinates is scaled
 back by the crop's size (1/3), which shrinks every estimate toward zero; its lower error near zero is that scaling,

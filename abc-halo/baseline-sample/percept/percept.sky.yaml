@@ -21,6 +21,8 @@ workdir: .
 file_mounts:
   ~/adapters/vm-726: abc-halo/runs/warmstart/vm/train/checkpoint-726
   ~/adapters/v3true-726: abc-halo/runs/warmstart/warmstart-v3-true/train/checkpoint-726
+  ~/adapters/v3mixed-726: abc-halo/runs/warmstart/warmstart-v3-mixed/train/checkpoint-726
+  ~/adapters/v3perc-726: abc-halo/runs/warmstart/warmstart-v3-trueperc/train/checkpoint-726
 
 envs:
   STEP: none

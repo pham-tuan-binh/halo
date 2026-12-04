@@ -95,6 +95,7 @@ gen() {  # gen sub|ctl: teacher-v3's draw regenerated with subtraction checks (s
 subtrain() {  # arm (b)'s recipe on the subtraction rows: true-reading rows, split by episode, 728 steps, main suite
     local sub="$S/abc-runs/percept-sub" W=abc-halo/baseline-sample/warmstart
     mkdir -p "$sub"
+    until grep -q "rows-sub:" "$OUT/run.log" 2>/dev/null; do sleep 60; done  # gen-sub runs as a CPU job beside this one
     if [ ! -f "$sub/split/split.json" ]; then
         record select python3 "$W/select_rows.py" --out "$sub/rows.jsonl" --seed 0 \
             --rows "$S/abc-runs/v3sub/sft/train.jsonl" --where reading_source=true
