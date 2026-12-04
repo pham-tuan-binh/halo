@@ -130,6 +130,19 @@ def test_every_cell_style_compiles(seed):
                 None,
                 None,
                 0.02,
+                "done('x')",
+                "hover",
+                0.9,
+                False,
+                absolute=(g(5), None),
+                kept="carried",
+            ),
+            w.check(
+                Readings(),
+                5,
+                None,
+                None,
+                0.02,
                 w.descend_block("0.02", then_close=True, lift_m=0.1),
                 "hover",
                 0.9,
@@ -139,9 +152,12 @@ def test_every_cell_style_compiles(seed):
         ]
         for cell in cells:
             ast.parse(cell)
-        kept = cells[-2]
+        kept, carried = cells[-3], cells[-2]
+        assert "carried from the earlier clear view: it has not moved" in carried
+        assert "# target in this view" not in carried  # only the gripper is re-read
         assert "goal_px is kept from the earlier view" in kept
         assert "np.subtract(goal_px," in kept and "(goal_h - " in kept
+        assert "carried from the earlier clear view" not in kept
         assert "0.02 + 0.1" in cells[-1] and "robot.gripper(**{ARM: 0.0})" in cells[-1]
 
 

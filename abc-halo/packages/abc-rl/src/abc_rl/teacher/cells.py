@@ -23,7 +23,7 @@ from .interface import Interface
 _NAME_SETS: dict[str, tuple[str, ...]] = {
     "log": ("log", "seen_at", "track", "sightings", "poses"),
     "pix": ("pix", "px_of", "readings", "img_pts", "uv"),
-    "target": ("target_px", "goal_px", "obj_px", "tgt_uv", "target_uv"),
+    "target": ("target_px", "object_px", "obj_px", "tgt_uv", "target_uv"),
     "height": ("obj_h", "top_z", "height_est", "h_obj", "obj_top"),
     "jac": ("J", "jac", "M", "A_img"),
     "where": ("where", "tool", "pos_now", "here"),
@@ -455,6 +455,7 @@ class CellWriter:
         view: str = "top",
         target_var: str | None = None,
         height_var: str | None = None,
+        kept: str = "hidden",
     ) -> str:
         """State the latest sighting (absolute, or the target's offset from the gripper),
         compute the remaining error, then correct or finish."""
@@ -469,7 +470,9 @@ class CellWriter:
             g_abs, t_abs = absolute
             tv, hv = target_var or n["target"], height_var or n["height"]
             body.append(f"{n['pix']}[{idx}] = {r.slot(g_abs)}  # gripper in this view")
-            if t_abs is None:
+            if t_abs is None and kept == "carried":
+                body.append(f"# {tv} is carried from the earlier clear view: it has not moved")
+            elif t_abs is None:
                 body.append(f"# {tv} is kept from the earlier view: the gripper now hides it")
             else:
                 body.append(f"{tv} = {r.slot(t_abs)}  # target in this view")

@@ -67,6 +67,13 @@ class TeacherConfig:
     #: teacher-v5: at a check within _OCCLUDED_M of the target, keep the target reading
     #: from the earlier, separated view instead of re-reading it.
     keep_occluded_target: bool = False
+    #: teacher-v5: ``carried`` keeps a static target's reading from the earlier clear view at
+    #: every check (the gripper is always re-read); it is re-read only when the object has
+    #: moved since. ``reread`` reads both positions at every check.
+    target_mode: str = "reread"
+    #: Scale on the first move toward the target (None: the sampled ``first_gain``); below 1
+    #: the first check follows a large miss.
+    first_gain: float | None = None
     #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
     tags: dict[str, Any] = field(default_factory=dict)
 
@@ -109,6 +116,7 @@ class TeacherPolicy:
         self.say = Phrases(self.rng)
         self.style = Style.sample(self.rng)
         self.target = self.oracle.target()
+        self.target_read_xy: tuple[float, float] | None = None
         self.designator = self.target.designator
         self.arm = self._choose_arm()
         self.writer = CellWriter(self.style, self.interface, self.arm)
@@ -153,6 +161,8 @@ class TeacherPolicy:
             "probe_scale": float(rng.choice([1.0, 1.0, 0.6, 0.4])),
             "first_gain": float(rng.choice([1.0, 1.0, 0.8, 0.6])),
         }
+        if self.config.first_gain is not None:
+            self.params["first_gain"] = float(self.config.first_gain)
         if self.restored and self.rung == "reach_above":
             # From a restored state the work happens at the rung's own height: 5-10 cm above the top.
             self.params["servo_above_m"] = self.params["above_m"]
@@ -174,7 +184,9 @@ class TeacherPolicy:
             "noise_scale": 0.0 if self.noise.source == "true" else self.config.noise.scale,
             "restored": self.restored,
             "check_view": self.config.check_view,
-            "tags": dict(self.config.tags),
+            "tags": {**self.config.tags, "target_mode": self.config.target_mode}
+            if self.config.explicit_check_readings
+            else dict(self.config.tags),
         }
 
     def act(self, observation: Observation) -> str | None:
@@ -289,7 +301,17 @@ class TeacherPolicy:
         else:
             uv = self.noise.read("object:target", "object", truth)
         self.target_reading = self.interface.to_coords(uv)
+        self.target_read_xy = tuple(self.oracle.target().center[:2])
         return Reading("target", "object", self.target_reading, self.interface.to_coords(truth))
+
+    def _target_moved(self) -> bool:
+        """The target moved more than 1 cm since it was last read (a nudge, a slip)."""
+        if self.target_read_xy is None:
+            return True
+        now = self.oracle.target().center[:2]
+        return (
+            float(np.hypot(now[0] - self.target_read_xy[0], now[1] - self.target_read_xy[1])) > 0.01
+        )
 
     def _read_angle(self) -> Reading | None:
         """The target's long axis in the image (degrees), when it has one."""
@@ -671,7 +693,15 @@ class TeacherPolicy:
         hidden = (
             self.config.keep_occluded_target and self.oracle.target_error_m(self.arm) < _OCCLUDED_M
         )
-        t = None if hidden else self._read_target()
+        carried = (
+            not hidden
+            and self.config.target_mode == "carried"
+            and self.misread is None
+            and not self._target_moved()
+        )
+        if self.config.target_mode == "carried" and not hidden and not carried:
+            self.events.append("target_reread_moved")
+        t = None if hidden or carried else self._read_target()
         body, words, nxt = body_close or self._close_action()
         pairs = sum(1 for s in self.sightings[: idx + 1] if s.reading is not None)
         plan = self.say.subtract(
@@ -682,12 +712,16 @@ class TeacherPolicy:
             pairs,
             self._tol(),
             words,
+            fresh=t is not None,
         )
         if hidden:
             self.events.append("target_kept_occluded")
             plan = (
                 self.say.occluded(self.designator, self._coords(self.target_reading)) + " " + plan
             )
+        elif carried:
+            self.events.append("target_carried")
+            plan = self.say.carried(self.designator, self._coords(self.target_reading)) + " " + plan
         cell = self.writer.check(
             r,
             idx,
@@ -700,6 +734,7 @@ class TeacherPolicy:
             False,
             absolute=(g, t),
             view=self.config.check_view,
+            kept="carried" if carried else "hidden",
         )
         self._expect(nxt)
         return plan, cell
@@ -876,7 +911,8 @@ class TeacherPolicy:
         (gx, gy, _), words = region_goal(self.oracle)
         tool = np.asarray(self.oracle.tool(self.arm))
         hidden = float(np.hypot(gx - tool[0], gy - tool[1])) < _OCCLUDED_M
-        goal = None if hidden else self._read_goal()
+        carried = not hidden and self.config.target_mode == "carried"  # the goal never moves
+        goal = None if hidden or carried else self._read_goal()
         if self.rung == "carry_to":
             msg = f"Holding {self.designator} {words}; last measured error under tolerance."
             body, what = f"done({msg!r})", "stop there and call done()"
@@ -890,9 +926,12 @@ class TeacherPolicy:
             sum(1 for s in self.sightings[: idx + 1] if s.reading is not None),
             self._tol(),
             what,
+            fresh=goal is not None,
         )
         if hidden:
             plan = self.say.occluded("the goal", self._coords(self.goal_reading)) + " " + plan
+        elif carried:
+            plan = self.say.carried("the goal", self._coords(self.goal_reading)) + " " + plan
         cell = self.writer.check(
             r,
             idx,
@@ -907,6 +946,7 @@ class TeacherPolicy:
             view=self.config.check_view,
             target_var="goal_px",
             height_var="goal_h",
+            kept="carried" if carried else "hidden",
         )
         self._expect("end")
         return plan, cell

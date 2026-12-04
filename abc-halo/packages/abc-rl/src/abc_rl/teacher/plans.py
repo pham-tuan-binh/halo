@@ -314,13 +314,23 @@ class Phrases:
         pairs: int,
         tol_m: float,
         on_close: str,
+        fresh: bool = True,
     ) -> str:
-        read = self.pick(
-            [
-                f"In this image {designator} is at {target_at} and the {arm} grasp point at {gripper_at}.",
-                f"Reading this view: target {target_at}, {arm} gripper {gripper_at}.",
-                f"Fresh look: {designator} at {target_at}, the {arm} grasp point at {gripper_at}.",
-            ]
+        read = (
+            self.pick(
+                [
+                    f"In this image {designator} is at {target_at} and the {arm} grasp point at {gripper_at}.",
+                    f"Reading this view: target {target_at}, {arm} gripper {gripper_at}.",
+                    f"Fresh look: {designator} at {target_at}, the {arm} grasp point at {gripper_at}.",
+                ]
+            )
+            if fresh
+            else self.pick(
+                [
+                    f"In this image the {arm} grasp point is at {gripper_at}.",
+                    f"Reading this view: {arm} gripper {gripper_at}; target {target_at} as before.",
+                ]
+            )
         )
         how = self.pick(
             [
@@ -329,6 +339,15 @@ class Phrases:
             ]
         )
         return f"{read} {how} under {tol_m * 100:.1f} cm I {on_close}, otherwise I step by it and look again."
+
+    def carried(self, designator: str, earlier: str) -> str:
+        return self.pick(
+            [
+                f"{designator[0].upper() + designator[1:]} has not moved, so its reading from the earlier clear view ({earlier}) stands; only the gripper is re-read.",
+                f"The target is static: I keep {earlier} for {designator} from the clear view and re-read the gripper.",
+                f"Nothing has disturbed {designator}; I carry its earlier reading {earlier} forward and read only where the gripper is now.",
+            ]
+        )
 
     def occluded(self, designator: str, earlier: str) -> str:
         return self.pick(
