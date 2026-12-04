@@ -1,0 +1,34 @@
+# One H100 for the warm-start study (Q7/Q8): LoRA SFT in the Halo image, then Halo's vLLM image on the same
+# GPU serving each saved adapter (merged) for closed-loop evals. From the checkout root:
+#
+#   sky launch -c abc-warm abc-halo/baseline-sample/warmstart/warm.sky.yaml --use-spot -i 20 --down -y
+#   sky exec   abc-warm abc-halo/baseline-sample/warmstart/warm.sky.yaml --env STEP=all
+#
+# The teacher rows are git-ignored, so they travel as a file mount (1.4 GB) to ~/teacher-v2.
+# setup = repro's host_setup.sh halo (Docker, whitehalo 1.3.0, Halo + vLLM images, container abc-halo).
+name: abc-warm
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 400
+  disk_tier: high
+
+workdir: .
+
+file_mounts:
+  ~/teacher-v2: abc-halo/data/teacher-v2
+
+envs:
+  STEP: all
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/baseline-sample/warmstart/run.sh $STEP
