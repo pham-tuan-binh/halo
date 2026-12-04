@@ -7,11 +7,15 @@ SDK reference is the session's own description for its profile, so a
 
 from __future__ import annotations
 
+import re
+
 PROMPT_VERSION = "abc-halo-v1"
 #: System prompt of the ``minimal_v2`` profile (signal study); frozen by a test.
 PROMPT_VERSION_V2 = "abc-halo-v2"
 #: System prompt of ``minimal_v2_unaided`` (no training aids; deployment and evaluation).
 PROMPT_VERSION_V2_UNAIDED = "abc-halo-v2-unaided"
+#: Suffix of the prompt version when no turn count reaches the model (contract v3).
+HIDDEN_TURNS_SUFFIX = "-noturns"
 
 _SYSTEM = """\
 You control a bimanual robot by writing Python code. Two 6-DoF arms ("left" and "right") with parallel-jaw grippers are mounted side by side at one edge of a table; cameras watch the table (an overhead "top" camera and one camera on each wrist).
@@ -116,22 +120,50 @@ _SYSTEM_V2_UNAIDED = _SYSTEM_V2.replace(
 )
 _V2_SYSTEMS = {"minimal_v2": _SYSTEM_V2, "minimal_v2_unaided": _SYSTEM_V2_UNAIDED}
 _V2_VERSIONS = {"minimal_v2": PROMPT_VERSION_V2, "minimal_v2_unaided": PROMPT_VERSION_V2_UNAIDED}
+#: The v2 sentences that tell the model about the turn cap, and their replacements without it.
+_TURN_SENTENCES = (
+    (
+        "The episode ends when you call done(...), when the task is detected as complete, or "
+        "when the turns run out. Turns are few: plan to finish in about five cells.",
+        "The episode ends when you call done(...) or when the task is detected as complete.",
+    ),
+    ("Do not stop early while turns remain.", "Do not stop early."),
+)
 
 
-def prompt_version(profile: str) -> str:
+def _without_turns(system: str) -> str:
+    """The v2 system text with every mention of the turn cap removed."""
+    for old, new in _TURN_SENTENCES:
+        if old not in system:
+            raise ValueError(f"Expected the v2 system text to contain {old!r}")
+        system = system.replace(old, new)
+    return system
+
+
+def prompt_version(profile: str, *, show_turn_budget: bool = True) -> str:
     """Version of the system prompt shown for ``profile``, recorded with every episode."""
-    return _V2_VERSIONS.get(profile, PROMPT_VERSION)
+    version = _V2_VERSIONS.get(profile, PROMPT_VERSION)
+    return version if show_turn_budget else version + HIDDEN_TURNS_SUFFIX
 
 
-def system_prompt(sdk_description: str, *, profile: str, observation: str, max_images: int) -> str:
-    """The episode's system turn for an SDK profile and an observation mode."""
+def system_prompt(
+    sdk_description: str,
+    *,
+    profile: str,
+    observation: str,
+    max_images: int,
+    show_turn_budget: bool = True,
+) -> str:
+    """The episode's system turn for an SDK profile and an observation mode; without
+    ``show_turn_budget`` it never mentions turns running out (v2 profiles only)."""
     if profile in _V2_SYSTEMS:
         rules = (
             _TEXT_RULES if observation == "text" else _IMAGE_RULES_V2.format(max_images=max_images)
         )
-        return _V2_SYSTEMS[profile].format(
-            observation_rules=rules, sdk_description=sdk_description.strip()
-        )
+        system = _V2_SYSTEMS[profile] if show_turn_budget else _without_turns(_V2_SYSTEMS[profile])
+        return system.format(observation_rules=rules, sdk_description=sdk_description.strip())
+    if not show_turn_budget:
+        raise ValueError(f"Expected a v2 profile for a hidden turn budget, got {profile!r}")
     rules = _TEXT_RULES if observation == "text" else _IMAGE_RULES.format(max_images=max_images)
     calibration = _CALIBRATION_FULL if profile == "full" else _CALIBRATION_MINIMAL
     return _SYSTEM.format(
@@ -150,9 +182,19 @@ def first_turn_text(instruction: str, state_text: str, budget_text: str) -> str:
 
 
 def observation_text(
-    turn: int, feedback: str, state_text: str, budget_text: str, *, last: bool
+    turn: int,
+    feedback: str,
+    state_text: str,
+    budget_text: str,
+    *,
+    last: bool,
+    show_turn_budget: bool = True,
 ) -> str:
-    """The user turn after cell ``turn``: its feedback, the robot state and the budgets."""
+    """The user turn after cell ``turn``: its feedback, the robot state and the budgets.
+    Without ``show_turn_budget`` the last turn is not announced and the feedback's turn
+    count is removed."""
+    if not show_turn_budget:
+        feedback, last = hide_turns(feedback), False
     tail = (
         "This is your last turn: finish, check, then call done(...)."
         if last
@@ -164,8 +206,22 @@ def observation_text(
     )
 
 
-def budget_text(turns_remaining: int, physics_steps_remaining: int, physics_dt_s: float) -> str:
+#: The turn count in ``abc_rl``'s cell feedback, and its turn-budget end message.
+_FEEDBACK_TURNS = re.compile(r"^budget: turns \d+/\d+ used \(\d+ left\); ", re.MULTILINE)
+_FEEDBACK_TURN_END = "Episode ended: turn budget exhausted."
+
+
+def hide_turns(feedback: str) -> str:
+    """Cell feedback without its turn count (the motion budget stays)."""
+    return _FEEDBACK_TURNS.sub("budget: ", feedback).replace(_FEEDBACK_TURN_END, "Episode ended.")
+
+
+def budget_text(
+    turns_remaining: int | None, physics_steps_remaining: int, physics_dt_s: float
+) -> str:
+    """The budgets line; ``turns_remaining`` None leaves the turn count out."""
+    turns = "" if turns_remaining is None else f"Turns remaining: {turns_remaining}. "
     return (
-        f"Turns remaining: {turns_remaining}. Motion budget remaining: {physics_steps_remaining} "
+        f"{turns}Motion budget remaining: {physics_steps_remaining} "
         f"physics steps (~{physics_steps_remaining * physics_dt_s:.1f} s of simulated motion)."
     )

@@ -105,17 +105,20 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         sandbox: str = "subprocess",
         image_size: Sequence[int] = (480, 640),
         max_images_per_observation: int = 2,
-        image_history_turns: int = 2,
+        image_history_turns: int | str = 2,
         backend: str = "abc",
         enable_depth: bool = False,
         depth_source: str = "estimated",
+        show_turn_budget: bool = True,
         **kwargs: Any,
     ):
         """``observation``: ``text`` (feedback text only) or ``image`` (also the top view and the
         cell's ``show()`` images as ``image_url`` parts). ``sdk_profile`` and ``perturbation`` are
         defaults a row's context overrides. ``image_size`` is (height, width): 480x640 divides
         into whole 32 px patches. ``image_history_turns``: user turns that keep their images in
-        image mode; older ones become text placeholders. ``backend: fake`` runs
+        image mode (``"all"``: every turn keeps them); older ones become text placeholders.
+        ``show_turn_budget: false`` (contract v3) keeps every turn count and the turn cap out of
+        the model's text; the cap is still enforced. ``backend: fake`` runs
         ``abc_rl``'s kinematic stand-in (handover and bottle tasks only) for CPU tests.
         ``enable_depth`` renders depth for the ``full`` profile (scripted controllers).
         ``depth_source`` (``sim``, ``sim_noisy`` or ``estimated``; a row's context overrides it)
@@ -127,10 +130,13 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             )
         if len(image_size) != 2 or min(int(v) for v in image_size) < 16:
             raise ValueError(f"Expected image_size as (height, width) >= 16 px, got {image_size!r}")
-        if max_images_per_observation < 1 or image_history_turns < 1:
+        keep_all = image_history_turns == "all"
+        if max_images_per_observation < 1 or not (
+            keep_all or (isinstance(image_history_turns, int) and image_history_turns >= 1)
+        ):
             raise ValueError(
-                "Expected max_images_per_observation >= 1 and image_history_turns >= 1, got "
-                f"{max_images_per_observation!r} and {image_history_turns!r}"
+                "Expected max_images_per_observation >= 1 and image_history_turns >= 1 or 'all', "
+                f"got {max_images_per_observation!r} and {image_history_turns!r}"
             )
         self.observation = observation
         self.sdk_profile = sdk_profile
@@ -141,9 +147,12 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         self.depth_source = depth_source
         self.image_size = (int(image_size[0]), int(image_size[1]))
         self.max_images_per_observation = int(max_images_per_observation)
-        self.image_history_turns = int(image_history_turns)
-        # Older frames are dropped from the view, so a turn's prompt is no prefix of the next one's.
-        self.rewrites_history_in_view = observation == "image"
+        #: None keeps every user turn's images.
+        self.image_history_turns = None if keep_all else int(image_history_turns)
+        self.show_turn_budget = bool(show_turn_budget)
+        if observation == "image" and not keep_all:
+            # Older frames are dropped from the view, so a turn's prompt is no prefix of the next one's.
+            self.rewrites_history_in_view = True
         self._abc_episodes: dict[str, _Episode] = {}
 
     # ------------------------------------------------------------------ lifecycle
@@ -201,6 +210,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             profile=episode.env.config.sdk_profile,
             observation=self.observation,
             max_images=self.max_images_per_observation,
+            show_turn_budget=self.show_turn_budget,
         )
         text = prompts.first_turn_text(
             obs.instruction, self._state_text(obs), self._budget_text(episode, obs, turns_used=0)
@@ -224,7 +234,9 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
                 "depth_source": scene.get("depth_source"),
                 "reset_reward": info["reset_reward"],
                 "initial_state_hash": scene.get("initial_state_hash"),
-                "prompt_version": prompts.prompt_version(episode.env.config.sdk_profile),
+                "prompt_version": prompts.prompt_version(
+                    episode.env.config.sdk_profile, show_turn_budget=self.show_turn_budget
+                ),
                 "reset": scene.get("reset"),
             },
         }
@@ -295,7 +307,9 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
                 return await self._close(trajectory, episode)
             remaining = episode.env.budgets()["physics_steps_remaining"]
             budget = prompts.budget_text(
-                self.max_turns - trajectory.num_turns, remaining, episode.physics_dt_s
+                self.max_turns - trajectory.num_turns if self.show_turn_budget else None,
+                remaining,
+                episode.physics_dt_s,
             )
             trajectory.add_message(
                 Message.user(f"{prompts.NO_CODE_FEEDBACK}\n\n# Budgets\n{budget}")
@@ -317,6 +331,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             self._state_text(obs),
             self._budget_text(episode, obs, turns_used=trajectory.num_turns),
             last=last,
+            show_turn_budget=self.show_turn_budget,
         )
         trajectory.add_message(Message.user(self._user_content(text, obs.images)))
         if not ended and closing:
@@ -446,7 +461,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
     def observation_view(self, messages: Sequence[Message]) -> list[Message]:
         """Image mode keeps images only in the last ``image_history_turns`` user turns."""
         view = super().observation_view(messages)
-        if self.observation != "image":
+        if self.observation != "image" or self.image_history_turns is None:
             return view
         with_images = [
             i for i, m in enumerate(view) if m.role == "user" and _image_parts(m.content)
@@ -495,7 +510,9 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
 
     def _budget_text(self, episode: _Episode, obs: Any, *, turns_used: int) -> str:
         return prompts.budget_text(
-            self.max_turns - turns_used, obs.physics_steps_remaining, episode.physics_dt_s
+            self.max_turns - turns_used if self.show_turn_budget else None,
+            obs.physics_steps_remaining,
+            episode.physics_dt_s,
         )
 
 

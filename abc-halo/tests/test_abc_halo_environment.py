@@ -267,8 +267,13 @@ def test_image_mode_replaces_a_sliver_image_with_a_note(isolated_registry):
     step = _step(env, eid, _reply("show(robot.look('top').rgb[:3], 'rows')"))
     parts = step.observation[-1]["content"]
     texts = [p["text"] for p in parts if p["type"] == "text"]
-    assert "[image: camera image, rows: not shown, 80x3 px; show() images at least 32 px on each side]" in texts
-    assert [_png_size(p["image_url"]["url"]) for p in parts if p["type"] == "image_url"] == [(80, 60)]
+    assert (
+        "[image: camera image, rows: not shown, 80x3 px; show() images at least 32 px on each side]"
+        in texts
+    )
+    assert [_png_size(p["image_url"]["url"]) for p in parts if p["type"] == "image_url"] == [
+        (80, 60)
+    ]
     env.cleanup([eid])
 
 
@@ -321,3 +326,70 @@ def test_scripted_handover_seed5_grades_one_through_halo(isolated_registry):
     env.cleanup([eid])
     assert step.trajectory.total_reward == pytest.approx(1.0)
     assert metrics["outcome/success"] == 1.0 and metrics["outcome/handover_completed"] == 1.0
+
+
+# --------------------------------------------------------------------------- contract v3
+_TURN_TEXT = re.compile(
+    r"turns? remaining|turns \d+/\d+|last turn|turns run out|turns are few|five cells|"
+    r"turns remain|turn budget",
+    re.IGNORECASE,
+)
+
+
+def _texts(messages) -> str:
+    out = []
+    for m in messages:
+        content = m["content"]
+        if isinstance(content, str):
+            out.append(content)
+        else:
+            out += [p.get("text", "") for p in content if p["type"] == "text"]
+    return "\n".join(out)
+
+
+def test_contract_v3_never_tells_the_model_a_turn_count_and_still_caps_turns(isolated_registry):
+    env = _env(
+        max_turns=3,
+        observation="image",
+        image_history_turns="all",
+        show_turn_budget=False,
+    )
+    assert not env.rewrites_history_in_view
+    eid, step = _reset(env, _row(sdk_profile="minimal_v2_unaided"))
+    seen = [step.observation]
+    for _ in range(3):
+        step = _step(env, eid, _reply("robot.wait(0.1)"))
+        seen.append(step.observation)
+    assert step.done and step.truncated  # the cap is enforced silently
+    text = "\n".join(_texts(obs) for obs in seen)
+    assert not _TURN_TEXT.search(text), _TURN_TEXT.search(text).group(0)
+    assert "Motion budget remaining" in text and "physics steps" in text
+    assert step.trajectory.info["abc"]["prompt_version"] == "abc-halo-v2-unaided-noturns"
+    env.cleanup([eid])
+
+
+def test_contract_v3_keeps_every_turns_images(isolated_registry):
+    env = _env(observation="image", image_history_turns="all", show_turn_budget=False)
+    eid, _ = _reset(env, _row(sdk_profile="minimal_v2_unaided"))
+    for _ in range(3):
+        step = _step(env, eid, _reply("robot.wait(0.1)"))
+    users = [m for m in step.observation if m["role"] == "user"]
+    assert len(users) == 4
+    assert all(any(p["type"] == "image_url" for p in u["content"]) for u in users)
+    assert "(image omitted from older turns)" not in _texts(step.observation)
+    env.cleanup([eid])
+
+
+def test_contract_v2_still_shows_the_turn_budget(isolated_registry):
+    env = _env(max_turns=3, observation="image")
+    eid, step = _reset(env, _row(sdk_profile="minimal_v2_unaided"))
+    assert "Turns remaining: 3" in _texts(step.observation)
+    step = _step(env, eid, _reply("robot.wait(0.1)"))
+    assert "budget: turns 1/3 used" in _texts(step.observation)
+    env.cleanup([eid])
+
+
+def test_image_history_accepts_only_a_positive_count_or_all(isolated_registry):
+    for bad in (0, "some"):
+        with pytest.raises(ValueError, match="image_history_turns"):
+            _env(observation="image", image_history_turns=bad)

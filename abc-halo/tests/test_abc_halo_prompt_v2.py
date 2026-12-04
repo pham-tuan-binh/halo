@@ -61,3 +61,29 @@ def test_reset_records_the_prompt_version_of_the_row_profile(isolated_registry):
         assert system and "robot.reachable" in system[0].content
     finally:
         env.close()
+
+
+@pytest.mark.parametrize("profile", ["minimal_v2", "minimal_v2_unaided"])
+def test_hidden_turn_budget_removes_only_the_turn_sentences(profile):
+    shown = prompts.system_prompt(_SDK, profile=profile, observation="image", max_images=3)
+    hidden = prompts.system_prompt(
+        _SDK, profile=profile, observation="image", max_images=3, show_turn_budget=False
+    )
+    assert "turns run out" in shown and "five cells" in shown
+    assert "turns run out" not in hidden and "five cells" not in hidden
+    assert "while turns remain" not in hidden and "Do not stop early." in hidden
+    assert len(shown) - len(hidden) < 200
+    assert prompts.prompt_version(profile, show_turn_budget=False).endswith("-noturns")
+
+
+def test_hide_turns_keeps_the_motion_budget():
+    fb = "ok\nbudget: turns 4/7 used (3 left); physics steps 10/100 used (90 left)"
+    assert prompts.hide_turns(fb) == "ok\nbudget: physics steps 10/100 used (90 left)"
+    assert prompts.budget_text(None, 90, 0.002).startswith("Motion budget remaining: 90")
+
+
+def test_hidden_turn_budget_needs_a_v2_profile():
+    with pytest.raises(ValueError, match="v2 profile"):
+        prompts.system_prompt(
+            _SDK, profile="minimal", observation="image", max_images=2, show_turn_budget=False
+        )
