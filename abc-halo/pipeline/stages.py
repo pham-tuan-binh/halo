@@ -536,6 +536,15 @@ def _eval_items(ctx: Context, seed: int, split: str) -> Path:
     return path
 
 
+def same_items(res: Path, digest: str) -> bool:
+    """Whether ``res`` was last scored on items with this sha256; records the digest either way."""
+    stamp = res / "items.sha256"
+    same = stamp.exists() and stamp.read_text().strip() == digest
+    res.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(digest + "\n")
+    return same
+
+
 def _env_kwargs(s: dict[str, Any]) -> dict[str, Any]:
     kwargs: dict[str, Any] = {"observation": s.get("observation", "image")}
     for key in ("backend", "sandbox", "image_size"):
@@ -585,8 +594,9 @@ def stage_eval(ctx: Context, *, base_url: str | None = None) -> None:
                     continue
                 for role, model in models.items():
                     res = ctx.out / "results" / role / f"g{seed}" / split
-                    if (res / "results.json").exists():
-                        continue  # resumable: finished cells are kept
+                    digest = hashlib.sha256(dataset.read_bytes()).hexdigest()
+                    if (res / "results.json").exists() and same_items(res, digest):
+                        continue  # resumable: a finished cell on the same items is kept
                     res.mkdir(parents=True, exist_ok=True)
                     ctx.run(
                         [

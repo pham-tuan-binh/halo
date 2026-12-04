@@ -45,6 +45,7 @@ from pathlib import Path
 from pipeline.fetch_abc import fetch as fetch_abc
 from pipeline.record import ABC_HALO, REPO_ROOT, RunRecord, abc_state
 from pipeline.report import summarize_eval
+from pipeline.stages import same_items
 
 #: Wheels halo:hopper-1.3.0 lacks (it has numpy, scipy, pillow, absl-py, tyro), pinned to
 #: abc-halo/uv.lock: 11.4 MB to download, 43 MB unpacked.
@@ -321,7 +322,8 @@ def run_inside(args: argparse.Namespace) -> int:
             record.note(f"items {name}: generator_seed={gen_seed} rows={rows} sha256={digest}")
         for name, (gen_seed, _split, _rows) in parts.items():
             res = out / "results" / "model" / f"g{gen_seed}" / name
-            if (res / "results.json").exists():
+            digest = hashlib.sha256(datasets[name].read_bytes()).hexdigest()
+            if (res / "results.json").exists() and same_items(res, digest):
                 continue
             res.mkdir(parents=True, exist_ok=True)
             _run(
