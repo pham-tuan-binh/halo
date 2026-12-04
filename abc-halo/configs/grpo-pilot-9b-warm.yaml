@@ -86,7 +86,7 @@ gradient_checkpointing_kwargs:
 # --- Output ---
 output_dir: checkpoints/grpo-pilot-9b-warm
 eval_strategy: "no"
-save_steps: 8
+save_steps: 1                  # every step: the sync probe (experiments/grpo-pilot/sync_probe.py) reads each adapter
 save_total_limit: null
 save_only_model: true
 

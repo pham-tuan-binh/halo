@@ -1,0 +1,95 @@
+# Stage 3 of the GRPO plan (lead, 2026-12-04): reach_above from the warm start, sized by informative groups:
+# 8 groups of 8 per optimizer step (the warm start carries reward variance in ~90 % of reach_above groups), episodes
+# capped at 4 turns (nearly every warm-start pass comes from the first probe-and-map move), lr 5e-5. Otherwise as
+# configs/grpo-pilot-9b-warm.yaml. Also the 4-turn eval contract for the fixed eval rows (rollouts.py
+# --training-config). Data parallel over trainer GPUs: gradient_accumulation_steps is per rank, so the step's
+# episodes are nproc x gradient_accumulation_steps; run.sh sets it from GROUPS_PER_STEP.
+# --- Model ---
+model_name_or_path: Qwen/Qwen3.5-9B   # replaced on the command line by the merged warm start
+chat_template: jinja-templates/qwen3/qwen3.5-native.jinja
+force_chat_template: true
+attn_implementation: flash_attention_2
+
+# --- LoRA (fresh adapter on the merged warm start; same shape as the SFT adapter) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# --- Environment ---
+environment_type: abc_code
+max_turns: 4                   # 7 in the frozen contract: later turns add tokens, little reward
+environment_kwargs:
+  observation: image
+  image_size: [480, 640]
+  max_images_per_observation: 3
+  image_history_turns: 2
+  max_prompt_images: 4
+  sdk_profile: minimal_v2_unaided
+  sandbox: subprocess
+  max_length_cutoff_recoveries: 2
+rewards:
+  - source: environment
+
+# --- Ray workers ---
+rollout_actor_budget: 64
+max_concurrent_rollouts: 64
+request_timeout: 600.0
+episode_timeout: 2400.0
+
+# --- Image rows (Halo patch) ---
+train_on_image_observations: true
+train_on_sampled_tokens: true
+max_train_row_tokens: 15500
+
+# --- Rollout generation ---
+rollout_temperature: 0.7
+rollout_max_tokens: 1536
+rollout_thinking: false
+rollout_max_episode_tokens: 15000
+enable_prefetch: true
+
+# --- Dataset (run.sh: reach_above only, unaided 0.75 / aided 0.25, generator seed 1621) ---
+dataset:
+- abc-halo/data/grpo-pilot/train-warm-ra.jsonl
+test_size: null
+context_fields: [task, seed, perturbation, sdk_profile, max_physics_steps]
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.01                     # KL to the warm-started policy (adapter off)
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+drop_degenerate_groups: true
+balance_token_mass: true       # new vs the from-base run: there advantage/net_token_mass was negative (failures run
+                               # longer than solves) and entropy rose 0.18 -> 0.24 over 40 steps; Halo's env recipes
+                               # cancel the round's net token-weighted push for exactly that drift
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 8
+gradient_accumulation_steps: 64  # 8 groups of 8 on one trainer rank; 16 per rank on 4 ranks (run.sh)
+num_train_epochs: 1.0
+max_steps: 40
+learning_rate: 5.0e-05         # lead: raised less than proportionally with the batch (2x episodes, 1.7x rate); the
+                               # fold's realised share is re-measured at this rate before the curve is read
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 2
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/grpo-pilot-9b-warm-8x8
+eval_strategy: "no"
+save_steps: 2                  # the sync probe reads the early adapters; evals read every 10th
+save_total_limit: null
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+log_completions: true
+num_completions_to_print: 2
+log_phase_times: true

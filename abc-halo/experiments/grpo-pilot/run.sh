@@ -31,6 +31,8 @@ REVISION=c202236235762e1c871ad0ccb60c8ee5ba337b9a
 TRAIN_SEED=1601 TRAIN_ROWS=480
 BASE_MODEL="${BASE_MODEL:-$MODEL}"     # the model the run trains on and serves (a local merged path for `warm`)
 TRAIN_DATA="${TRAIN_DATA:-train}"     # rows under $OUT/data/<TRAIN_DATA>/train.jsonl
+TRAINERS="${TRAINERS:-1}"             # trainer GPUs 0..TRAINERS-1 (torchrun above 1)
+SERVERS="${SERVERS:-1}"               # vLLM servers on the next GPUs, ports 8000..
 EVAL_SEED=1602 EVAL_ROWS=100 EVAL_SAMPLES="${EVAL_SAMPLES:-4}"
 WARM_BASE="${WARM_BASE:-$S/abc-runs/warmstart/merged-step726}"
 if [ "${1:-}" = warm ] || [ "${RUN:-}" = warm ]; then
@@ -103,28 +105,53 @@ eval_lora() {  # eval-lora stepA [stepB ...]: the adapters served beside the bas
     for name in "$@"; do log "eval $RUN-$name-lora: $(tail -1 "$OUT/eval/$RUN-$name-lora.log")"; done
 }
 
+serve_many() {  # SERVERS vLLM servers for BASE_MODEL on GPUs TRAINERS.., ports 8000.., one compose project each
+    local i gpu rev="" extra t0
+    [ "$BASE_MODEL" = "$MODEL" ] && rev="--revision $REVISION"
+    sudo HALO_SCRATCH="$S" docker compose -f docker-compose.vllm.yml down vllm-server >/dev/null 2>&1 || true
+    for ((i = 0; i < SERVERS; i++)); do
+        gpu=$((TRAINERS + i))
+        extra="--chat-template /jinja-templates/qwen3/qwen3.5-native.jinja --max-model-len 32768 --limit-mm-per-prompt.image 4 $rev"
+        sudo HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$BASE_MODEL" VLLM_PORT=$((8000 + i)) VLLM_CUDA_DEVICES=$gpu \
+            VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER=qwen3 VLLM_EXTRA_ARGS="$extra" \
+            docker compose -p "abc-vllm$i" -f docker-compose.vllm.yml up -d --force-recreate vllm-server 2>&1 | tail -1
+    done
+    for ((i = 0; i < SERVERS; i++)); do
+        t0=$(date +%s)
+        until curl -sf "localhost:$((8000 + i))/health" >/dev/null; do
+            sleep 5; [ $(( $(date +%s) - t0 )) -gt 900 ] && { log "server $i did not come up"; return 1; }
+        done
+    done
+    log "served $BASE_MODEL on $SERVERS server(s), GPUs $TRAINERS..$((TRAINERS + SERVERS - 1))"
+}
+
 train() {
-    local dir="$OUT/train/$RUN" cfg="$OUT/train/$RUN.yaml"
+    local dir="$OUT/train/$RUN" cfg="$OUT/train/$RUN.yaml" gpus
     mkdir -p "$dir"
-    # Halo reads `dataset` only from the YAML: train from a copy that points at the generated rows.
-    python3 - "$CONFIG" "$cfg" "$OUT/data/$TRAIN_DATA/train.jsonl" <<'EOF'
-import re, sys
-src, dst, rows = sys.argv[1:]
-text = open(src).read()
-text, n = re.subn(r"^dataset:\n(- .*\n)+", f"dataset:\n- {rows}\n", text, flags=re.M)
-assert n == 1, "config has no dataset list"
-open(dst, "w").write(text)
-EOF
-    serve_base
+    # Halo reads list fields only from the YAML: train from a copy with the generated rows, the servers and the
+    # per-rank accumulation (GROUPS_PER_STEP groups of num_generations over TRAINERS ranks) written in.
+    python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$OUT/data/$TRAIN_DATA/train.jsonl" \
+        --trainers "$TRAINERS" --servers "$SERVERS" ${GROUPS_PER_STEP:+--groups "$GROUPS_PER_STEP"}
+    if [ "$TRAINERS" = 1 ] && [ "$SERVERS" = 1 ]; then serve_base; else serve_many; fi
+    gpus=$(seq -s, 0 $((TRAINERS - 1)))
     local model_arg=""; [ "$BASE_MODEL" != "$MODEL" ] && model_arg="--model_name_or_path=$BASE_MODEL"
-    log "train $RUN: $cfg $model_arg ${TRAIN_ARGS:-}"
+    log "train $RUN: $cfg trainers=$TRAINERS servers=$SERVERS $model_arg ${TRAIN_ARGS:-}"
+    local launch=(python); [ "$TRAINERS" -gt 1 ] && launch=(torchrun --nproc_per_node="$TRAINERS")
     # shellcheck disable=SC2086  # TRAIN_ARGS is a list of --key=value flags
-    sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES=0 \
+    sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES="$gpus" \
         -e DIST_NCCL_TIMEOUT_MINUTES=60 -e NCCL_IB_DISABLE=1 -e NCCL_NET=Socket \
         -e "NCCL_SOCKET_IFNAME=^docker,veth" -e NCCL_DEBUG=WARN abc-halo \
-        python abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" --report_to=none $model_arg ${TRAIN_ARGS:-} \
+        "${launch[@]}" abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" --report_to=none $model_arg ${TRAIN_ARGS:-} \
         > "$dir.log" 2>&1
     log "train $RUN: exit $?"
+}
+
+eval_checkpoints() {  # EVAL_STEPS (default: every checkpoint) as LoRA, the last one folded too
+    local steps=()
+    if [ -n "${EVAL_STEPS:-}" ]; then for n in $EVAL_STEPS; do steps+=("step$n"); done
+    else for c in $(ls -d "$OUT/train/$RUN"/checkpoint-* | sort -t- -k2 -n); do steps+=("step${c##*-}"); done; fi
+    eval_lora "${steps[@]}"
+    eval_model "${steps[-1]}"
 }
 
 warm_data() {
@@ -147,23 +174,20 @@ case "${1:?usage: run.sh data|eval NAME|eval-lora stepN...|train|all}" in
 data) data ;;
 eval) eval_model "${2:?eval base|stepN}" ;;
 eval-lora) shift; eval_lora "$@" ;;
+eval-checkpoints) eval_checkpoints ;;
 train) train ;;
 all)
     data
     eval_model base
     train
-    steps=(); for c in "$OUT/train/$RUN"/checkpoint-*; do steps+=("step${c##*-}"); done
-    eval_lora "${steps[@]}"
-    eval_model "${steps[-1]}"
+    eval_checkpoints
     ;;
 warm)
     data
     warm_data
     warm_base
     train
-    steps=(); for c in "$OUT/train/$RUN"/checkpoint-*; do steps+=("step${c##*-}"); done
-    eval_lora "${steps[@]}"
-    eval_model "${steps[-1]}"
+    eval_checkpoints
     ;;
 *) echo "unknown step $1"; exit 2 ;;
 esac
