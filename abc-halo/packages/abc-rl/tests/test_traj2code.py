@@ -139,3 +139,52 @@ def test_cell_numbers_sit_on_the_grids():
     )
     assert _vec((0.55, -0.1, -0.83)) == "(0.55, -0.1, -0.85)"
     assert _vec((0.3014, -0.2, 0.05), 0.005) == "(0.3, -0.2, 0.05)"
+
+
+def _cell_functions(arm: str = "left", unaided: bool = True) -> dict:
+    """Execute the first cell's composed functions (not the probe) with a stub robot."""
+    from abc_rl.traj2code import demo2
+
+    class _Iface:
+        gripper_by = "eye" if unaided else "marker"
+
+    d = demo2.GoalDemonstrator.__new__(demo2.GoalDemonstrator)
+    d.arm, d.other, d.speed, d.interface = arm, "right", 0.08, _Iface()
+    d.h = {k: v[0] for k, v in demo2._NAMES.items()}
+    ns: dict = {"np": np, "math": math, "robot": None}
+    exec("\n".join(d._functions()), ns)
+    return ns
+
+
+def test_v2_tool_orientation_matches_canon_and_sdk_frame():
+    from abc_harness.geometry import quat_from_axes, quat_to_matrix
+    from abc_rl.traj2code import demo2
+
+    ns = _cell_functions()
+    for tilt, az, roll in [(0, 0, 0), (30, 45, 330), (75, -60, 15), (90, 120, 270)]:
+        q = ns["grip_pose"](tilt, az, roll)
+        ap, cl = demo2._orient_np(tilt, az, roll)
+        ref = quat_from_axes(approach=tuple(ap), closing=tuple(cl))
+        assert np.allclose(
+            np.asarray(quat_to_matrix(q)), np.asarray(quat_to_matrix(ref)), atol=1e-6
+        )
+        # canon recovers the angles a cell would be written with
+        assert demo2.canon(ap, cl) == (tilt, az if tilt else 0, roll) or tilt == 0
+
+
+def test_v2_atomic_check_flags_calls_outside_the_basis():
+    from abc_rl.traj2code.checks import atomic_violations
+
+    def ep(cell: str, profile: str = "minimal_v2_unaided") -> dict:
+        return {"env_config": {"sdk_profile": profile}, "turns": [{"input_cell": cell}]}
+
+    ok = "robot.move(left=(0.3, 0.1, 0.2))\nrobot.gripper(left=0.0)\nrobot.state()\nrobot.look('top')"
+    assert atomic_violations(ep(ok)) == []
+    assert atomic_violations(ep("robot.move_waypoints([])")) == ["robot.move_waypoints"]
+    assert atomic_violations(ep("robot.move(left=(0, 0, 0.2), left_gripper=0.5)")) == [
+        "gripper inside robot.move"
+    ]
+    assert atomic_violations(ep("m = marker_position(img, 'left')")) == [
+        "marker_position (unaided)"
+    ]
+    assert atomic_violations(ep("m = marker_position(img, 'left')", "minimal_v2")) == []

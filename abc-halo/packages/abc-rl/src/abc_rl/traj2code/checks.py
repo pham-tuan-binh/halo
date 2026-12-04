@@ -18,6 +18,9 @@ import numpy as np
 from ..teacher import checks as teacher_checks
 
 _NUM = re.compile(r"-?\d+(\.\d+)?")
+_ROBOT_CALL = re.compile(r"\brobot\.(\w+)")
+#: The robot calls a ``traj-v2`` cell may make (``demo2.ATOMIC``; ``show``/``done`` are free).
+ATOMIC_ROBOT = frozenset({"look", "state", "move", "gripper"})
 
 
 class StartingEnv:
@@ -52,6 +55,35 @@ def privileged(episode: dict[str, Any]) -> dict[str, float]:
 
 def leak_scan(episode: dict[str, Any]) -> list[str]:
     return teacher_checks.leak_scan(episode, privileged(episode))
+
+
+def atomic_violations(episode: dict[str, Any]) -> list[str]:
+    """Calls outside the five-call basis in an episode's cells: robot methods other than
+    look/state/move/gripper, a gripper keyword inside ``robot.move``, and ``marker_position``
+    in an unaided episode."""
+    unaided = "unaided" in str(
+        (episode.get("env_config") or {}).get("sdk_profile") or episode.get("policy") or ""
+    )
+    out = []
+    for t in episode.get("turns") or []:
+        cell = t.get("input_cell") or ""
+        out += [f"robot.{m}" for m in _ROBOT_CALL.findall(cell) if m not in ATOMIC_ROBOT]
+        for call in re.findall(r"robot\.move\((.*)", cell):
+            if "gripper" in call:
+                out.append("gripper inside robot.move")
+        if unaided and "marker_position" in cell:
+            out.append("marker_position (unaided)")
+    return sorted(set(out))
+
+
+def atomic_counts(episode: dict[str, Any]) -> dict[str, int]:
+    """Robot calls written in the cells (helper bodies counted once, where defined)."""
+    counts: dict[str, int] = defaultdict(int)
+    for t in episode.get("turns") or []:
+        for m in _ROBOT_CALL.findall(t.get("input_cell") or ""):
+            counts[f"robot.{m}"] += 1
+        counts["done"] += len(re.findall(r"\bdone\(", t.get("input_cell") or ""))
+    return dict(counts)
 
 
 def _replies(episode: dict[str, Any]) -> str:
