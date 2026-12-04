@@ -3,10 +3,11 @@
 
     python abc-halo/baseline-sample/warmstart/select_rows.py --out arm.jsonl \
         --rows train.jsonl --where reading_source=true --where row_kind=episode \
-        [--rows perception.jsonl --sample 3616] [--seed 0]
+        [--rows perception.jsonl --where-not question=offset --sample 3616] [--seed 0]
 
-Each ``--rows`` starts a source; the ``--where key=v1,v2`` and ``--sample N`` that follow apply to it (a row
-is kept when every where-key matches one of its values; ``--sample`` draws N kept rows with ``--seed``).
+Each ``--rows`` starts a source; the ``--where key=v1,v2``, ``--where-not key=v1,v2`` and ``--sample N`` that
+follow apply to it (a row is kept when every where-key matches one of its values and no where-not key does;
+values compare as lower-case strings; ``--sample`` draws N kept rows with ``--seed``).
 Sources are concatenated into ``--out``. Prints ``select_done`` with the counts. Standard library only.
 """
 
@@ -24,10 +25,13 @@ def _sources(argv: list[str]) -> list[dict]:
     it = iter(argv)
     for arg in it:
         if arg == "--rows":
-            sources.append({"path": Path(next(it)), "where": {}, "sample": None})
+            sources.append({"path": Path(next(it)), "where": {}, "where_not": {}, "sample": None})
         elif arg == "--where":
             key, _, values = next(it).partition("=")
             sources[-1]["where"][key] = set(values.split(","))
+        elif arg == "--where-not":
+            key, _, values = next(it).partition("=")
+            sources[-1]["where_not"][key] = set(values.split(","))
         elif arg == "--sample":
             sources[-1]["sample"] = int(next(it))
     return sources
@@ -49,7 +53,9 @@ def main() -> None:
             if not line.strip():
                 continue
             row = json.loads(line)
-            if all(str(row.get(k)).lower() in v for k, v in src["where"].items()):
+            if all(str(row.get(k)).lower() in v for k, v in src["where"].items()) and not any(
+                str(row.get(k)).lower() in v for k, v in src["where_not"].items()
+            ):
                 kept.append(line)
         if src["sample"] is not None:
             if src["sample"] > len(kept):

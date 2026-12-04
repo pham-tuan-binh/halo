@@ -22,7 +22,7 @@
 #   probe   first-turn readings: own image vs another scene's image (probe.py)
 #   full    the five core catalogue tasks (eval split, generator seed 1604, 10 rows each, mild), 8 samples,
 #           unaided, signal-v2-frozen.yaml (the contract the traj-v1 rows were built with)
-#   (ARM=true|trueperc|mixed: the teacher-v3 ablation; prep selects that arm's rows into $OUT/rows.jsonl;
+#   (ARM=true|trueperc|mixed|e: the teacher-v3 ablation and arm (e), the teacher-v4 mix; prep selects that arm's rows into $OUT/rows.jsonl;
 #    TRAJ_NAME=traj-v2 adds that recorded-trajectory set, copied from ~/traj-v2, with its own validation split)
 #   resets3 resets/rows/study.jsonl near_goal (3 bins), near_object (3 bins), stable_grasp, 8 samples, unaided
 #
@@ -49,6 +49,7 @@ if [ "${MIX:-0}" = 1 ]; then
     ROWS="$TEACHER/sft/train.jsonl $TRAJ/train.jsonl=$TRAJ/val.jsonl"
 fi
 TEACHER3="$S/teacher-v3"
+TEACHER4="$S/teacher-v4"
 if [ -n "${ARM:-}" ]; then
     ROWS="$OUT/rows.jsonl"
     # TRAJ_NAME=traj-v2 adds a recorded-trajectory set (all of it, its own val split) to the arm's rows
@@ -95,12 +96,25 @@ prep() {
             mkdir -p "$TEACHER3" && cp -r "$HOME/teacher-v3/." "$TEACHER3/"
             for f in train perception; do python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER3/$f.jsonl" "$TEACHER3"; done
         fi
+        if [ "$ARM" = e ] && [ ! -f "$TEACHER4/train.jsonl" ]; then
+            log "prep: copy teacher-v4 rows to $TEACHER4"
+            mkdir -p "$TEACHER4" && cp -r "$HOME/teacher-v4/." "$TEACHER4/"
+            python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER4/train.jsonl" "$TEACHER4"
+        fi
         # The ablation arms (all teacher-v3, true readings unless noted; held out by episode below).
         local sel=(--rows "$TEACHER3/train.jsonl")
         case "$ARM" in
         true) sel+=(--where reading_source=true) ;;
         trueperc) sel+=(--where reading_source=true --rows "$TEACHER3/perception.jsonl" --sample 3616) ;;
         mixed) ;;
+        e)  # teacher-v4 round 1 without its redacted rows (Halo's image SFT would train "(…)" as output);
+            # teacher-v3 true episodes without check/low turns (they state a directly read offset);
+            # perception without the offset question: every target and gripper question + 700 of the rest
+            sel=(--rows "$TEACHER4/train.jsonl" --where redacted=false
+                 --rows "$TEACHER3/train.jsonl" --where reading_source=true --where row_kind=episode
+                 --where-not phase=check,low
+                 --rows "$TEACHER3/perception.jsonl" --where question=target,grippers
+                 --rows "$TEACHER3/perception.jsonl" --where-not question=offset,target,grippers --sample 700) ;;
         *) echo "unknown ARM $ARM"; exit 2 ;;
         esac
         record select python3 "$HERE/select_rows.py" --out "$OUT/rows.jsonl" --seed 0 "${sel[@]}"
