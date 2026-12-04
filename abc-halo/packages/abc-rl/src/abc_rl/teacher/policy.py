@@ -56,6 +56,13 @@ class TeacherConfig:
     #: Unaided checks may read the target's offset from the gripper when both are close
     #: (smaller, assumed noise); False keeps every gripper reading absolute.
     offset_readings: bool = True
+    #: Every check turn states the gripper's and the target's position in the current
+    #: image as well as the offset (teacher-v4: readings tied to the image shown).
+    explicit_check_readings: bool = False
+    #: The view a check turn shows before reading (``top`` = the automatic top view only).
+    check_view: str = "top"
+    #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
+    tags: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {**asdict(self), "noise": self.noise.to_dict()}
@@ -111,6 +118,10 @@ class TeacherPolicy:
             self.sightings.append(_Sighting(home, self.oracle.project(home)))
         self.phase = "probe1"
         self.stage = "hover"
+        # Started from a restored mid-episode state (a student's): no track of earlier looks.
+        self.restored = bool(getattr(self.env, "options", {}).get("reset"))
+        if self.restored:
+            self.stage = "servo"
         self.pending: str | None = None  # where a check's "close enough" branch leads
         self.derived: list[float] = []  # numbers computed from readings (leak scan exempts them)
         self.events: list[str] = []
@@ -134,6 +145,9 @@ class TeacherPolicy:
             "probe_scale": float(rng.choice([1.0, 1.0, 0.6, 0.4])),
             "first_gain": float(rng.choice([1.0, 1.0, 0.8, 0.6])),
         }
+        if self.restored and self.rung == "reach_above":
+            # From a restored state the work happens at the rung's own height: 5-10 cm above the top.
+            self.params["servo_above_m"] = self.params["above_m"]
         others = self.oracle.other_objects(self.target.name)
         if others and self.noise.misread():
             name = str(rng.choice(sorted(others)))
@@ -150,6 +164,9 @@ class TeacherPolicy:
             "privileged": self.oracle.privileged_values(),
             "reading_source": self.noise.source,
             "noise_scale": 0.0 if self.noise.source == "true" else self.config.noise.scale,
+            "restored": self.restored,
+            "check_view": self.config.check_view,
+            "tags": dict(self.config.tags),
         }
 
     def act(self, observation: Observation) -> str | None:
@@ -298,8 +315,34 @@ class TeacherPolicy:
         return goal - np.asarray(s.position[:2])
 
     # ------------------------------------------------------------------ turns
+    def _local_probe_plan(self) -> None:
+        """From a restored state: go to just above the object's top here, then two small known
+        steps toward the target, so one cell gives a local map (privileged reachability check)."""
+        start = np.asarray(self.oracle.tool(self.arm))
+        c = np.asarray(self.target.center)
+        z = _grid(self.noise.height(self.target.top_z_m) + self.params["servo_above_m"])
+        self.derived.append(z)
+        sx = 1.0 if c[0] > start[0] else -1.0
+        sy = 1.0 if c[1] > start[1] else -1.0
+        for scale in (1.0, 0.7, 0.5, -1.0):
+            size = self.rng.uniform(0.03, 0.05) * abs(scale)
+            flip = -1.0 if scale < 0 else 1.0  # last resort: step away from the target instead
+            steps = [(_grid(flip * sx * size), 0.0, 0.0), (0.0, _grid(flip * sy * size), 0.0)]
+            if self.rng.random() < 0.5:
+                steps.reverse()
+            p = np.array([start[0], start[1], z])
+            points = [tuple(p)]
+            for st in steps:
+                p = p + np.asarray(st)
+                points.append(tuple(p))
+            if self._reachable(points, 0.0):
+                break
+        self.probe = {"offset": (0.0, 0.0, z), "steps": steps}
+
     def _probe_plan(self) -> None:
         """Working height, first offset and three probe steps the arm can reach (privileged check)."""
+        if self.restored:
+            return self._local_probe_plan()
         start = np.asarray(self.oracle.tool(self.arm))
         inward = -1.0 if self.arm == "left" else 1.0
         ty = self.target.center[1]
@@ -351,11 +394,14 @@ class TeacherPolicy:
 
     def _probe_one_cell(self, t: Reading, r: Readings) -> tuple[str, str]:
         home = self._read_gripper(0) if self.interface.gripper_by == "eye" else None
-        flat = [
-            (a, st)
-            for a, st in zip(self.params["axes"], self.probe["steps"], strict=True)
-            if a != "z"
-        ]
+        if self.restored:
+            flat = [("x" if st[0] else "y", st) for st in self.probe["steps"]]
+        else:
+            flat = [
+                (a, st)
+                for a, st in zip(self.params["axes"], self.probe["steps"], strict=True)
+                if a != "z"
+            ]
         side = "left" if self.target.center[1] > 0 else "right"
         plan = self.say.first_one_cell(
             self.designator,
@@ -367,9 +413,44 @@ class TeacherPolicy:
             [self.say.step_words(a, sum(st)) for a, st in flat],
         )
         off = self.probe["offset"]
-        cell = self.writer.probe_fast(r, t, home, (off[0], off[1], off[2]), [st for _, st in flat])
+        if self.restored:
+            plan = (
+                self._situation()
+                + " "
+                + self.say.local_probe(
+                    self._coords(self.target_reading),
+                    self._coords(home.value) if home else None,
+                    off[2],
+                    [self.say.step_words(a, sum(st)) for a, st in flat],
+                )
+            )
+            cell = self.writer.probe_fast(
+                r, t, home, (off[0], off[1], off[2]), [st for _, st in flat]
+            )
+        else:
+            cell = self.writer.probe_fast(
+                r, t, home, (off[0], off[1], off[2]), [st for _, st in flat]
+            )
         self.phase = "go"
         return plan, cell
+
+    def _situation(self) -> str:
+        """What the camera shows of the start: the gripper's place relative to the target."""
+        p = np.asarray(self.oracle.tool(self.arm))
+        c = np.asarray(self.target.center)
+        dx, dy = (c[:2] - p[:2]) * 100
+        up = (p[2] - self.target.top_z_m) * 100
+        parts = []
+        if abs(dx) >= 1:
+            parts.append(
+                f"about {abs(dx):.0f} cm {'short of' if dx > 0 else 'past'} {self.designator}"
+            )
+        if abs(dy) >= 1:
+            parts.append(f"{abs(dy):.0f} cm to its {'right' if dy > 0 else 'left'}")
+        if not parts:
+            parts.append(f"almost over {self.designator}")
+        where = f"{up:.0f} cm above its top" if up >= 0 else f"{-up:.0f} cm below its top"
+        return self.say.situation(self.arm, ", ".join(parts), where)
 
     def _turn_probe2(self, obs: Observation, r: Readings) -> tuple[str, str]:
         g0, g1 = self._read_gripper(0), self._read_gripper(1)
@@ -405,13 +486,14 @@ class TeacherPolicy:
             if angle is None:
                 new_yaw = self._grasp_yaw()
                 self.yaw = new_yaw
-        self.hover = self.height + self.params["above_m"]
+        above = self.params["servo_above_m"] if self.restored else self.params["above_m"]
+        self.hover = self.height + above
         plan = self.say.go(
             self.arm,
             [self._coords(g.value) for _, g in sorted(grips.items())],
             self.designator,
             self.height,
-            self.params["above_m"],
+            above,
             self._coords(target.value) if target else None,
             self.style.estimator,
         )
@@ -420,7 +502,7 @@ class TeacherPolicy:
             grips,
             height,
             target,
-            self.params["above_m"],
+            above,
             new_yaw,
             angle=angle,
             first_gain=self.params["first_gain"],
@@ -504,6 +586,8 @@ class TeacherPolicy:
         idx = len(self.sightings) - 1
         if self.interface.gripper_by == "marker":
             return self._check_marker(idx, r)
+        if self.config.explicit_check_readings:
+            return self._check_subtract(idx, r)
         rel = self._read_offset(idx) if self.config.offset_readings else None
         if rel is not None:
             return self._check_relative(idx, rel, r)
@@ -554,6 +638,41 @@ class TeacherPolicy:
             self.params["gain"],
             False,
             rel=rel,
+            view=self.config.check_view,
+        )
+        self._expect(nxt)
+        return plan, cell
+
+    def _check_subtract(
+        self, idx: int, r: Readings, z_expr: str | None = None, body_close: tuple | None = None
+    ) -> tuple[str, str]:
+        """teacher-v4: read the gripper and the target in this image, subtract in code, refit the map
+        from every logged (pose, reading) pair, then correct or finish."""
+        g = self._read_gripper(idx)
+        t = self._read_target()
+        body, words, nxt = body_close or self._close_action()
+        pairs = sum(1 for s in self.sightings[: idx + 1] if s.reading is not None)
+        plan = self.say.subtract(
+            self.designator,
+            self._coords(t.value),
+            self.arm,
+            self._coords(g.value),
+            pairs,
+            self._tol(),
+            words,
+        )
+        cell = self.writer.check(
+            r,
+            idx,
+            None,
+            None,
+            self._tol(),
+            body,
+            z_expr or self._z_expr(),
+            self.params["gain"],
+            False,
+            absolute=(g, t),
+            view=self.config.check_view,
         )
         self._expect(nxt)
         return plan, cell
@@ -629,9 +748,23 @@ class TeacherPolicy:
         if self.counts["low"] > 2:
             return self._honest_stop("Two corrections at the object did not complete the rung.")
         idx = len(self.sightings) - 1
+        z = self.sightings[idx].position[2]
+        if self.config.explicit_check_readings:
+            body = (
+                "print('within tolerance at this height; trying 1 cm lower')\n"
+                + self.writer.descend_block(
+                    fmt(max(0.012, z - 0.01)), then_close=self.rung == "touch"
+                )
+            )
+            plan, cell = self._check_subtract(
+                idx, r, z_expr=fmt(z), body_close=(body, "go 1 cm lower", "low")
+            )
+            self.pending = None  # the low phase decides on its own counter
+            return self.say.low(
+                "both positions are re-read below", "the position"
+            ) + " " + plan, cell
         rel = self._read_offset(idx)
         g = None if rel is not None else self._read_gripper(idx)
-        z = self.sightings[idx].position[2]
         seen = self._offset_words(rel.value) if rel is not None else self._coords(g.value)
         plan = self.say.low(seen, "the position")
         body = (

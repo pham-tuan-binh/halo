@@ -450,6 +450,8 @@ class CellWriter:
         refit: bool,
         rel: Reading | None = None,
         average_target: bool = False,
+        absolute: tuple[Reading, Reading] | None = None,
+        view: str = "top",
     ) -> str:
         """State the latest sighting (absolute, or the target's offset from the gripper),
         compute the remaining error, then correct or finish."""
@@ -458,7 +460,20 @@ class CellWriter:
         if self.s.comments:
             lines.append("# Where is the target relative to the gripper in the latest view?")
         body = []
-        if rel is not None:
+        if absolute is not None:
+            # Both positions read from this image; the offset is their difference, computed,
+            # and the map is refitted from every (pose, reading) pair logged so far.
+            g_abs, t_abs = absolute
+            body.append(f"{n['pix']}[{idx}] = {r.slot(g_abs)}  # gripper in this view")
+            body.append(f"{n['target']} = {r.slot(t_abs)}  # target in this view")
+            body += self._fit_lines(upto=f"{idx + 1}")
+            body.append(
+                f"rel = np.subtract({n['target']}, {n['pix']}[{idx}])  # offset by subtraction"
+            )
+            body.append("print('offset (target - gripper):', rel.tolist())")
+            body.append(f"d = rel - {n['jac']}[:, 2] * ({n['height']} - {n['log']}[{idx}][2])")
+            body.append(f"err = np.linalg.solve({n['jac']}[:, :2], d)")
+        elif rel is not None:
             body.append(f"rel = {r.slot(rel)}  # target minus gripper tip, latest view")
             body.append(
                 f"d = np.asarray(rel, float) - {n['jac']}[:, 2] * ({n['height']} - {n['log']}[{idx}][2])"
@@ -491,6 +506,7 @@ class CellWriter:
         )
         body += ["    " + s for s in self._guarded(step)]
         body += ["    " + s for s in self._log_view(None)]
+        body += ["    " + s for s in self.extra_view(view)]
         if self.i.gripper_by == "marker" and rel is None and g is None:
             lines.append(f"if {idx} not in {n['pix']}:")
             lines.append(f"    print({UNSEEN_MARK!r})")
@@ -503,6 +519,21 @@ class CellWriter:
             lines += body
         lines.append(self._print_log())
         return r.fill("\n".join(lines)) + "\n"
+
+    def extra_view(self, view: str) -> list[str]:
+        """A second image for the next check (shown before the automatic top view)."""
+        if view == "top":
+            return []
+        if view == "wrist":
+            return ["show(robot.look(ARM + '_wrist'), 'wrist')"]
+        if view == "crop":
+            t = self.n["target"]
+            return [
+                "img = robot.look('top').rgb",
+                f"cx, cy = int({t}[0] * img.shape[1] / 1000), int({t}[1] * img.shape[0] / 1000)",
+                "show(img[max(0, cy - 60):cy + 60, max(0, cx - 80):cx + 80], 'crop around the target')",
+            ]
+        raise ValueError(f"Expected check view in ['top', 'wrist', 'crop'], got {view!r}")
 
     def descend_block(self, z_expr: str, *, then_close: bool) -> str:
         """Body for ``on_close`` (``err`` is in scope): go to ``z_expr`` at the corrected xy (and close)."""

@@ -285,6 +285,51 @@ class Phrases:
             ]
         )
 
+    def situation(self, arm: str, where: str, height: str) -> str:
+        return self.pick(
+            [
+                f"In this view the {arm} gripper is {where}, {height}.",
+                f"Starting from here: the {arm} gripper sits {where}, {height}.",
+                f"The top view shows the {arm} gripper {where}, {height}.",
+            ]
+        )
+
+    def local_probe(
+        self, target_at: str, gripper_at: str | None, z_m: float, steps: list[str]
+    ) -> str:
+        g = f" and the gripper at {gripper_at}" if gripper_at else ""
+        return self.pick(
+            [
+                f"I read the target at {target_at}{g}. I have no map of this view yet, so one short local probe: go to {z_m * 100:.1f} cm (image A), then {steps[0]} (image B) and {steps[1]}; three nearby sightings give the local scale, then I correct.",
+                f"Target at {target_at}{g}. Before correcting I measure the local image scale with small known moves: down or up to {z_m * 100:.1f} cm (A), {steps[0]} (B), {steps[1]}.",
+            ]
+        )
+
+    def subtract(
+        self,
+        designator: str,
+        target_at: str,
+        arm: str,
+        gripper_at: str,
+        pairs: int,
+        tol_m: float,
+        on_close: str,
+    ) -> str:
+        read = self.pick(
+            [
+                f"In this image {designator} is at {target_at} and the {arm} grasp point at {gripper_at}.",
+                f"Reading this view: target {target_at}, {arm} gripper {gripper_at}.",
+                f"Fresh look: {designator} at {target_at}, the {arm} grasp point at {gripper_at}.",
+            ]
+        )
+        how = self.pick(
+            [
+                f"The cell subtracts the two, refits the map from all {pairs} logged pose-reading pairs, and converts the offset to centimetres;",
+                f"Offset = target minus gripper, computed; the map is refitted by least squares over the {pairs} pairs logged so far;",
+            ]
+        )
+        return f"{read} {how} under {tol_m * 100:.1f} cm I {on_close}, otherwise I step by it and look again."
+
     def unreachable(self) -> str:
         return self.pick(
             [

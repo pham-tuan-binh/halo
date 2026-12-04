@@ -65,3 +65,13 @@ def test_blind_baseline_scores_the_mean_and_the_majority():
     )
     assert b["presence"]["classes"] == {"present": 2, "absent": 1}
     assert b["half"]["blind_accuracy"] == 1.0
+
+
+def test_history_redaction_hides_every_stated_image_coordinate():
+    from abc_rl.adapters.sft_abc_code import redact_coordinates
+
+    text = "target at (412, 263), gripper x=390, y=301; offset (-10, 30)\npix[0] = (412, 263)"
+    out = redact_coordinates(text)
+    assert "412" not in out and "263" not in out and "390" not in out and "-10" not in out
+    assert out.count("(…)") == 3 and "x=…" in out
+    assert redact_coordinates("go((p[0] + 0.035, p[1], 0.14))") == "go((p[0] + 0.035, p[1], 0.14))"

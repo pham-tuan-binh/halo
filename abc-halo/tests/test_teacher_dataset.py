@@ -135,3 +135,13 @@ def test_states_refuse_reset_rows_outside_the_train_split(tmp_path):
     )
     with pytest.raises(SystemExit):
         _teacher_module().states(args)
+
+
+def test_teacher_from_student_states_refuses_starts_outside_the_train_split(tmp_path):
+    starts = tmp_path / "starts.jsonl"
+    starts.write_text(
+        json.dumps({"state_id": "x", "task": "handover.reach", "seed": 15000, "reset": {}}) + "\n"
+    )
+    args = argparse.Namespace(starts=str(starts), interface="minimal_v2", round=1, check_view="top")
+    with pytest.raises(SystemExit):
+        _teacher_module()._from_starts(args)

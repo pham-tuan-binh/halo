@@ -31,7 +31,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from abc_rl.tasks import rung_tasks
+from abc_rl.tasks import get_task, rung_tasks
 
 TRAIN_SEEDS = (0, 10_000)
 #: Held-out material the teacher never touches (abc-halo/scripts/make_dataset.py).
@@ -102,6 +102,244 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
     return specs
 
 
+def _student_one(row: dict[str, Any], sample: int, args_d: dict[str, Any]) -> dict[str, Any]:
+    from abc_rl.teacher.student import rollout
+
+    kwargs, max_turns, sampling = args_d["env"], args_d["max_turns"], args_d["sampling"]
+    rec = rollout(
+        row,
+        environment_kwargs=kwargs,
+        max_turns=max_turns,
+        sampling=sampling,
+        base_url=args_d["base_url"],
+        model=args_d["model"],
+        out_dir=args_d["out"],
+        sample=sample,
+    )
+    return rec
+
+
+def student(args: argparse.Namespace) -> None:
+    """Roll out the served student on train rows; snapshot every non-final turn (teacher-v4 states)."""
+    import yaml
+
+    rows = [json.loads(line) for line in Path(args.rows).read_text().splitlines()]
+    bad = [
+        r
+        for r in rows
+        if not (TRAIN_SEEDS[0] <= int(r["seed"]) < TRAIN_SEEDS[1])
+        or r.get("perturbation") == HELDOUT_PERTURBATION
+    ]
+    if bad or any(r["task"].startswith(HELDOUT_TASK_PREFIXES) for r in rows):
+        raise SystemExit("student rollouts use train rows only")
+    cfg = yaml.safe_load(Path(args.grpo_config).read_text())
+    env = dict(cfg["environment_kwargs"])
+    env.pop("max_length_cutoff_recoveries", None)
+    if args.sdk_profile:
+        env["sdk_profile"] = args.sdk_profile
+        for r in rows:
+            r["sdk_profile"] = args.sdk_profile
+    sampling = {
+        "temperature": args.temperature
+        if args.temperature is not None
+        else float(cfg.get("rollout_temperature", 0.7)),
+        "max_tokens": int(cfg.get("rollout_max_tokens", 1536)),
+        "max_episode_tokens": int(cfg.get("rollout_max_episode_tokens", 15000)),
+    }
+    out = Path(args.out) / "student"
+    out.mkdir(parents=True, exist_ok=True)
+    index = out / "episodes.jsonl"
+    done = {json.loads(line)["id"] for line in index.open()} if index.exists() else set()
+    args_d = {
+        "env": env,
+        "max_turns": int(cfg["max_turns"]),
+        "sampling": sampling,
+        "base_url": args.base_url,
+        "model": args.model,
+        "out": str(out),
+    }
+    (out / "student_args.json").write_text(
+        json.dumps(
+            {**vars(args), "sampling": sampling, "environment_kwargs": env}, indent=1, default=str
+        )
+    )
+    jobs = []
+    ctx = mp.get_context("spawn")
+    with ctx.Pool(args.workers, maxtasksperchild=4) as pool, index.open("a") as f:
+        for r in rows:
+            for k in range(args.samples):
+                eid = f"{r['task']}-s{r['seed']}-{r.get('perturbation', 'none')}-k{k}"
+                if eid not in done:
+                    jobs.append(pool.apply_async(_student_one, (r, k, args_d)))
+        ok = n_succ = 0
+        for i, job in enumerate(jobs):
+            try:
+                rec = job.get(timeout=3600)
+            except Exception as e:
+                rec = {"id": f"job{i}", "ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
+            rec["student_adapter"] = args.model
+            f.write(json.dumps(rec) + "\n")
+            f.flush()
+            ok += bool(rec.get("ok"))
+            n_succ += bool(rec.get("success"))
+            if (i + 1) % 20 == 0 or i + 1 == len(jobs):
+                print(f"student done={i + 1}/{len(jobs)} ok={ok} success={n_succ}", flush=True)
+
+
+_BINS = ((0.5, 2.0), (2.0, 5.0), (5.0, 10.0), (10.0, 20.0), (20.0, 40.0))
+
+
+def _bin(d: float) -> str | None:
+    for lo, hi in _BINS:
+        if lo <= d < hi:
+            return f"{lo:g}-{hi:g}cm"
+    return None
+
+
+def select(args: argparse.Namespace) -> None:
+    """Stratified student states: every distance bin, all directions, the failure flags first."""
+    out = Path(args.out)
+    states = []
+    for path in sorted((out / "student" / "states").glob("*.jsonl")):
+        for line in path.read_text().splitlines():
+            st = json.loads(line)
+            m = st["metrics"]
+            b = _bin(m["dist_xy_cm"])
+            if b is None:
+                continue
+            flags = [k for k in ("moved_away", "unreachable", "too_high", "nudged") if m.get(k)]
+            states.append(
+                {
+                    "path": str(path),
+                    "state_id": st["state_id"],
+                    "bin": b,
+                    "sector": int(m["dir_deg"] // 45),
+                    "flags": flags,
+                    "dist": m["dist_xy_cm"],
+                }
+            )
+    rng = random.Random(args.seed)
+    rng.shuffle(states)
+    chosen = []
+    by_bin: dict[str, list[dict[str, Any]]] = {}
+    for st in states:
+        by_bin.setdefault(st["bin"], []).append(st)
+    for _bin_name, group in sorted(by_bin.items()):
+        # Flagged states first, then round-robin over the eight directions.
+        group.sort(key=lambda x: (not x["flags"], rng.random()))
+        flagged = [x for x in group if x["flags"]][: args.per_bin // 2]
+        rest = [x for x in group if x not in flagged]
+        sectors: dict[int, list[dict[str, Any]]] = {}
+        for x in rest:
+            sectors.setdefault(x["sector"], []).append(x)
+        picked = list(flagged)
+        while len(picked) < args.per_bin and any(sectors.values()):
+            for sec in sorted(sectors):
+                if sectors[sec] and len(picked) < args.per_bin:
+                    picked.append(sectors[sec].pop())
+        chosen += picked
+    wanted = {x["state_id"]: x for x in chosen}
+    adapter = None
+    idx_path = out / "student" / "episodes.jsonl"
+    if idx_path.exists():
+        adapter = next((json.loads(line).get("student_adapter") for line in idx_path.open()), None)
+    n = 0
+    with open(out / "starts.jsonl", "w") as f:
+        for path in sorted({x["path"] for x in chosen}):
+            for line in Path(path).read_text().splitlines():
+                st = json.loads(line)
+                if st["state_id"] not in wanted:
+                    continue
+                sel = wanted[st["state_id"]]
+                reset = {
+                    "task": st["task"],
+                    "seed": st["seed"],
+                    "perturbation": st["perturbation"],
+                    "type": "student",
+                    "index": n,
+                    "difficulty": sel["bin"],
+                    "situation": "",
+                    "params": st["metrics"],
+                    "native_reward": float(st["metrics"]["objective"]),
+                    "noop_success": False,
+                    "release_success": False,
+                    "attempts": 1,
+                    "state": st["snapshot"],
+                }
+                f.write(
+                    json.dumps(
+                        {
+                            "state_id": st["state_id"],
+                            "task": st["task"],
+                            "seed": st["seed"],
+                            "perturbation": st["perturbation"],
+                            "bin": sel["bin"],
+                            "flags": sel["flags"],
+                            "metrics": st["metrics"],
+                            "student_adapter": adapter,
+                            "reset": reset,
+                        }
+                    )
+                    + "\n"
+                )
+                n += 1
+    counts = Counter(x["bin"] for x in chosen)
+    all_counts = Counter(x["bin"] for x in states)
+    flags = Counter(fl for x in chosen for fl in x["flags"])
+    summary = {
+        "states_seen": len(states),
+        "by_bin_seen": dict(all_counts),
+        "selected": n,
+        "by_bin": dict(counts),
+        "flags": dict(flags),
+    }
+    (out / "select.json").write_text(json.dumps(summary, indent=1))
+    print("select " + json.dumps(summary))
+
+
+def _from_starts(args: argparse.Namespace) -> list[dict[str, Any]]:
+    """Teacher episodes that begin at selected student states (``select``); unaided, true readings."""
+    from abc_rl.teacher.interface import UNAIDED
+
+    specs = []
+    for line in Path(args.starts).read_text().splitlines():
+        st = json.loads(line)
+        if (
+            not (TRAIN_SEEDS[0] <= int(st["seed"]) < TRAIN_SEEDS[1])
+            or st.get("perturbation") == HELDOUT_PERTURBATION
+        ):
+            raise SystemExit(f"Start {st['state_id']} is outside the train split")
+        task = get_task(st["task"])
+        specs.append(
+            {
+                "id": f"{st['state_id']}-teach",
+                "interface": UNAIDED[args.interface],
+                "aided": False,
+                "reading_source": "true",
+                "noise_scale": 0.0,
+                "task": task.name,
+                "family": task.family,
+                "rung": task.rung,
+                "seed": int(st["seed"]),
+                "perturbation": st.get("perturbation", "none"),
+                "explicit_check_readings": True,
+                "offset_readings": False,
+                "check_view": args.check_view,
+                "tags": {
+                    "origin": "student-state",
+                    "offset_mode": "subtract",
+                    "student_adapter": st.get("student_adapter"),
+                    "round": int(args.round),
+                    "state_bin": st.get("bin"),
+                    "state_flags": st.get("flags"),
+                },
+                "state_bin": st.get("bin"),
+                "start": st["reset"],
+            }
+        )
+    return specs
+
+
 def _run_one(
     spec: dict[str, Any], out: str, noise_scale: float, max_turns: int, offset_readings: bool
 ) -> dict[str, Any]:
@@ -120,7 +358,15 @@ def _run_one(
         if spec.get("reading_source", "noised") == "noised"
         else NoiseConfig(scale=0.0, exact=True)
     )
-    teacher = TeacherConfig(interface=interface, noise=noise, offset_readings=offset_readings)
+    teacher = TeacherConfig(
+        interface=interface,
+        noise=noise,
+        offset_readings=bool(spec.get("offset_readings", offset_readings)),
+        explicit_check_readings=bool(spec.get("explicit_check_readings")),
+        check_view=spec.get("check_view", "top"),
+        tags=dict(spec.get("tags") or {}),
+    )
+    start = spec.pop("start", None)  # a restored state (teacher-v4): the episode begins there
     from abc_rl.teacher import get_interface
 
     iface = get_interface(interface)
@@ -141,7 +387,15 @@ def _run_one(
     )
     policy = TeacherPolicy(env, seed=spec["seed"], config=teacher)
     run_dir = Path(out) / "episodes" / spec["id"]
-    summary = run_episode(env, policy, spec["task"], spec["seed"], limits, run_dir)
+    summary = run_episode(
+        env,
+        policy,
+        spec["task"],
+        spec["seed"],
+        limits,
+        run_dir,
+        options={"reset": start} if start else None,
+    )
     record = {**spec, "summary": summary.to_dict(), "wall_s": round(time.time() - t0, 1)}
     episode_path = run_dir / "episode.json"
     if episode_path.exists():
@@ -166,7 +420,7 @@ def _run_one(
 def generate(args: argparse.Namespace) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    specs = _draw(args)
+    specs = _from_starts(args) if args.starts else _draw(args)
     from abc_harness.profiles import PROFILES
     from abc_rl.teacher import get_interface
 
@@ -382,6 +636,7 @@ def rows(args: argparse.Namespace) -> None:
         environment_kwargs=kwargs,
         max_turns=max_turns,
         image_root=args.image_root,
+        history_redaction=args.history_redaction,
     )
     div = diversity([load_episode(out / "episodes" / r["id"]) for r in kept])
     checks = (
@@ -730,6 +985,9 @@ def main() -> None:
     g.add_argument(
         "--interface", default="minimal", help="the aided interface (or one without aids)"
     )
+    g.add_argument("--starts", default=None, help="select's starts.jsonl: teach from student states")
+    g.add_argument("--round", type=int, default=1, help="DAgger round recorded in the rows")
+    g.add_argument("--check-view", default="top", choices=["top", "wrist", "crop"])
     g.add_argument(
         "--unaided-share",
         type=float,
@@ -766,11 +1024,33 @@ def main() -> None:
     )
     w.add_argument("--max-turns", type=int, default=8)
     w.add_argument(
+        "--history-redaction",
+        type=float,
+        default=0.0,
+        help="share of rows whose earlier turns' image coordinates read (…)",
+    )
+    w.add_argument(
         "--image-root",
         default=None,
         help="prefix of image paths in rows (default: absolute sft dir)",
     )
     w.add_argument("--failure-share", type=float, default=0.1)
+    su = sub.add_parser("student")
+    su.add_argument("--out", required=True)
+    su.add_argument("--rows", required=True, help="make_dataset.py train rows (rung tasks)")
+    su.add_argument(
+        "--grpo-config", required=True, help="the rollout contract (environment, turns, sampling)"
+    )
+    su.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
+    su.add_argument("--model", required=True, help="served model name (the LoRA name)")
+    su.add_argument("--samples", type=int, default=1)
+    su.add_argument("--workers", type=int, default=8)
+    su.add_argument("--temperature", type=float, default=None)
+    su.add_argument("--sdk-profile", default="minimal_v2_unaided")
+    se = sub.add_parser("select")
+    se.add_argument("--out", required=True)
+    se.add_argument("--per-bin", type=int, default=800)
+    se.add_argument("--seed", type=int, default=0)
     st = sub.add_parser("states")
     st.add_argument("--out", required=True)
     st.add_argument(
@@ -798,6 +1078,8 @@ def main() -> None:
         "check": check,
         "rows": rows,
         "states": states,
+        "student": student,
+        "select": select,
         "perception": perception,
     }[args.cmd](args)
 

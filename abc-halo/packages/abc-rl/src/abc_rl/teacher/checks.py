@@ -143,7 +143,15 @@ def replay_positions(env: Any, episode: dict[str, Any], cells: list[str]) -> lis
         ),
         session=spec.default_limits.session,
     )
-    obs, _ = env.reset(task=episode["task"], seed=int(episode["seed"]), limits=limits)
+    # An episode that began at a restored state (teacher-v4) replays from that state.
+    options = (
+        {"reset": (episode.get("options") or {}).get("reset")}
+        if (episode.get("options") or {}).get("reset")
+        else None
+    )
+    obs, _ = env.reset(
+        task=episode["task"], seed=int(episode["seed"]), limits=limits, options=options
+    )
     out = []
     for cell in cells:
         obs, _, term, trunc, _ = env.step(cell)

@@ -27,6 +27,8 @@ import base64
 import hashlib
 import io
 import json
+import random
+import re
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -197,6 +199,9 @@ def episode_tags(episode: dict[str, Any]) -> dict[str, Any]:
         # v2 traces carry no tag: their readings were noised at the measured scale.
         "reading_source": meta.get("reading_source", "noised"),
         "noise_scale": float(meta.get("noise_scale", 1.0)),
+        "check_view": meta.get("check_view", "top"),
+        "origin": "teacher",
+        **(meta.get("tags") or {}),
     }
 
 
@@ -270,14 +275,34 @@ def reset_view(
     return messages, used
 
 
+_COORD_PATTERNS = (
+    re.compile(r"\(\s*-?\d{1,4}\s*,\s*-?\d{1,4}\s*\)"),
+    re.compile(r"\b([xyuv])=-?\d{1,4}"),
+)
+
+
+def redact_coordinates(text: str) -> str:
+    """Image coordinates stated in ``text`` replaced by a neutral token (anti-copying)."""
+    text = _COORD_PATTERNS[0].sub("(…)", text)
+    return _COORD_PATTERNS[1].sub(lambda m: f"{m.group(1)}=…", text)
+
+
 def episode_rows(
     run_dir: str | Path,
     *,
     environment_kwargs: dict[str, Any],
     max_turns: int,
     image_prefix: str,
+    history_redaction: float = 0.0,
+    seed: int = 0,
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    """One row per assistant turn of a recorded teacher episode; returns rows and image paths used."""
+    """One row per assistant turn of a recorded teacher episode; returns rows and image paths used.
+
+    With ``history_redaction`` p, each row (independently, probability p) has the image
+    coordinates its earlier assistant turns stated replaced by ``(…)``, so the turn being
+    taught cannot copy them and must read the current image. Halo's VLM SFT trains every
+    assistant turn of a row, the redacted history turns included.
+    """
     run_dir = Path(run_dir)
     episode = json.loads((run_dir / "episode.json").read_text())
     tags = episode_tags(episode)
@@ -289,6 +314,12 @@ def episode_rows(
         image_prefix=image_prefix,
     ):
         reply = turn["policy_output"]["raw_text"]
+        rng = random.Random(f"{seed}:{run_dir.name}:{k}")
+        redacted = bool(history_redaction) and k > 0 and rng.random() < history_redaction
+        if redacted:
+            for m in messages:
+                if m["role"] == "assistant" and isinstance(m["content"], str):
+                    m["content"] = redact_coordinates(m["content"])
         messages.append({"role": "assistant", "content": reply})
         used_all |= set(used)
         n_images = sum(
@@ -315,6 +346,8 @@ def episode_rows(
                 "turn": k + 1,
                 "row_kind": "episode",
                 **tags,
+                "history_redaction": history_redaction,
+                "redacted": redacted,
                 "phase": ((turn.get("policy_output") or {}).get("teacher") or {}).get("phase"),
                 "n_assistant": sum(m["role"] == "assistant" for m in messages),
                 "n_images": n_images,
@@ -333,6 +366,7 @@ def write_rows(
     max_turns: int,
     file_name: str = "train.jsonl",
     image_root: str | None = None,
+    history_redaction: float = 0.0,
 ) -> dict[str, Any]:
     """Write ``<out_dir>/<file_name>`` and copy every referenced image under ``<out_dir>/images``.
 
@@ -352,6 +386,7 @@ def write_rows(
                 environment_kwargs=environment_kwargs,
                 max_turns=max_turns,
                 image_prefix=f"{root}/{prefix}",
+                history_redaction=history_redaction,
             )
             for rel in used:
                 target = out_dir / prefix / rel
