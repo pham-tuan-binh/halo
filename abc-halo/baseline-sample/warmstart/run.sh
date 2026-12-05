@@ -342,6 +342,7 @@ adopt)  # adopt DIR STEP [SUITE...]: an adapter trained elsewhere (e.g. ~/adapte
     # then serve and evaluate it like the study's own adapters
     mkdir -p "$OUT/train"
     [ -d "$OUT/train/checkpoint-$3" ] || cp -r "$2" "$OUT/train/checkpoint-$3"
+    data
     st="$3"
     shift 3
     model "step$st" "$@"
