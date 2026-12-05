@@ -121,6 +121,7 @@ class TeacherPolicy:
         if self.env.task.rung is None and self.env.task.name in FULL_TASKS:
             attach_full_task_plan(self.env)
         self.oracle = Oracle(self.env)
+        self._episode_sent = False
         self.rung = self.env.task.rung or "full"
         if self.rung not in RUNGS:
             raise ValueError(f"Expected a rung in {list(RUNGS)}, got {self.rung!r}")
@@ -245,8 +246,10 @@ class TeacherPolicy:
                 ],
             },
         }
-        if phase == "probe1":
-            # run_episode records policy.metadata before reset; the episode record rides on turn 1.
+        if not getattr(self, "_episode_sent", False):
+            # run_episode records policy.metadata before reset; the episode record rides on turn 1
+            # (whatever its phase: a goal start opens with a verify turn).
+            self._episode_sent = True
             self.last_metadata["teacher"]["episode"] = self.metadata["episode"]
         return cell
 
