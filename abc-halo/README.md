@@ -1013,6 +1013,42 @@ adapter it rolls out the base model itself. Measured numbers are in
 `docs/COORDINATION.md` (teacher-v5 notes) and in each run's `report.md`,
 `checks.json`, `contamination.json` and `sft-c3/manifest.json`.
 
+**`teacher-v6`: the stop is learnt from evidence.** In deployment no success detector ends
+an episode and no turn count is shown, so v6 generates the same way:
+`generate --verify-stop` runs with `end_on_success: false` and a silent cap of 20 turns.
+
+How each kind of episode stops:
+- **Reach rungs:** after the final motion, a verify turn re-reads the gripper and the target
+  in the new image. Its cell calls done() stating the measured error, or corrects.
+- **touch and grasp_lift:** decided in a cell from the finger gap.
+- **Full tasks:** read the object against the goal after the release; the cell calls done()
+  with the success line or "Not completed: … N cm from the goal".
+
+No stop comes from a count of turns or corrections, or from the episode still running.
+
+`outcome()` classes each episode by the teacher's own claim against the settled state
+(`success`, `honest_failure`, `wrong_claim`, `no_stop`). Only the first two become rows.
+
+`infra/sft/teacher_v6.sh` stages:
+- **`scratch`:** from-scratch episodes on every rung and the full put_relative /
+  grab_from_clutter tasks.
+- **`goal`:** reach starts within 1 cm of the goal (`hold`: verify and done, no move) or
+  3.5-7 cm off it (`near`), from `goal_starts.py`.
+- **`bottle`:** full bottle tasks from mid-task starts with every bottle but one in the bin.
+- **`student`:** the teacher from student states.
+- **`traj`:** traj-v2's full-task episodes replayed with the detector off, a release if the
+  object is still held, then a verify turn.
+- **`rerender`:** rows again from the traces in the bucket.
+- **`tokens`:** exact lengths via `count_tokens.py`.
+
+Further details:
+- **Execution offset:** `EnvConfig.execution_offset_m` is a training-only aid, off in
+  evaluation. Each arm move lands off its command by a seeded horizontal N(0, sigma).
+- **Mixes:** `infra/sft/mix_rows.py` builds a mix from row files with filters and seeded
+  counts.
+- **Replay length:** rows replay every recorded turn. The replay environment used to stop at
+  the contract's `max_turns`, which cut longer episodes.
+
 **SFT** (`configs/sft-teacher-qwen3.5-9b.yaml`, stock Halo SFT-VLM path, LoRA
 r 32 on the language model's q/k/v/o/gate/up/down, matching
 `docs/halo_gpu/abc-9b-image.yaml`; nothing from the abc-halo GRPO patch):
