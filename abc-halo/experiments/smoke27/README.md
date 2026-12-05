@@ -148,3 +148,34 @@ The judges' rerun of this command needs one H100 for either model (`halo:vllm-0.
 
 Projections are step time x steps at the smoke rows' lengths (median 8.6k tokens); the real Gemma mix (median 4.4k,
 perception rows included) ran at ~6.3-7.6 s/step (gemma-warm).
+
+## Side by side (what works, what it needs)
+
+| stage | Gemma-4-26B-A4B (`ft-gemma`, primary) | Qwen3.8-27B (`ft-hf`, fallback) |
+|---|---|---|
+| image SFT config (CPU) | works (our template, marker `<\|turn>model\n`, eos `<turn\|>`) | works (`qwen3.5-native.jinja`) |
+| row rendering / label masking (CPU) | works (`labels_ok`); needs `abc-halo/templates/gemma4-image-nothink.jinja` | works |
+| image tokens per 640x480 frame | 266 (+2) | 300 (+2) |
+| LoRA SFT, 1x H100 | **fails** (fp32 logits OOM; fused loss forced off for the `gemma4` wrapper) | works with `liger_kernel_config: {fused_linear_cross_entropy: true, cross_entropy: false}`: 31.5 s/step, 68.9 GB |
+| LoRA SFT, smallest working layout | 2x H100, ep1, ZeRO-3: 9.05 s/step (smoke rows), 68-75 GB; real mix 6.3-7.6 s/step, 74 GB | 1x H100 |
+| LoRA targets | q/k/v/o (PEFT) + native expert LoRA (974.6M trainable) | q/k/v/o + MLP (159.4M) |
+| merge | works, 433-497 s (streaming) | works, 212 s |
+| serve (Halo vLLM, 1x H100) | works, 0.90, ~200 s | works with `--max-num-seqs 256` (Mamba cache blocks), 0.92, ~165 s |
+| serve the LoRA adapter itself | **fails** (vLLM 0.32 refuses native expert LoRA; Halo's export refuses Gemma by design): serve merged | not tried (dense LoRA is the usual vLLM path) |
+| unaided eval slice, contract c3 | works (0 invalid) | works (0 invalid) |
+| judged eval (`run.py judged-eval`) | works on base (0.04) and merged step2678 (0.535); 17-18 min, 1x H100 | works on base (0.085); 22 min, 1x H100 |
+| environmental image GRPO | **refused** by our patch (no `gemma4` image-row builder; ~100-150 lines in `halo/trainers/**` needed) | admitted (config + family check); not run (needs ≥ a3-highgpu-4g) |
+| real warm start | done (`../gemma-warm/`): reach 0.046 → 0.619, full 0 → 0.051 | not run |
+| cost per optimizer step (8 rows, smoke mix) | $0.016 | $0.028 |
+
+**Final run hardware and cost (Gemma):** one epoch of the c3 mix (22.5k rows, 2,678 steps) on a3-highgpu-2g spot: 6 h
+23 min, ~$41 at catalogue; evals of one adapter on 1x H100: ~85 min for the three suites (~$4.5), judged eval 17 min.
+Judges' rerun: one H100, `halo:vllm-0.32.0`, the merged checkpoint.
+
+**Pipeline changes made (all under `abc-halo/`, 9B path unchanged):** `pipeline/judged_eval.py` (contract copy with the
+evaluated model's id and revision; per-model template, reasoning parser and vLLM flags; `--max-images`);
+`infra/sft/inspect_labels.py` (`--model/--revision/--template/--marker/--eos`); `configs/sft-image-lora.yaml` +
+`experiments/smoke27/models.sh` (one model-agnostic recipe and a per-model table); `templates/gemma4-image-nothink.jinja`;
+`packages/abc-rl` `EnvConfig.end_on_success` + `abc_code`'s `end_on_success` kwarg and the episode records'
+`ever_success`/`done_called` fields (deployment mode, default unchanged); `baseline-sample/rollouts/rollouts.py` (those
+fields). Nothing under `halo/**` changed.
