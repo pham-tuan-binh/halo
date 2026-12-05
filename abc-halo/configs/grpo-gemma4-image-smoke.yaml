@@ -1,0 +1,97 @@
+# Image GRPO smoke on Gemma-4-26B-A4B (agent gemma-grpo): abc_code in image mode under rollout contract v3
+# (baseline-sample/signal/configs/signal-v3.yaml: environment, rollout and GRPO keys copied unchanged) with the
+# Gemma keys of the text-mode run that synced (docs/halo_gpu/abc-gemma4-text.yaml in the workspace repo) and our
+# Gemma image template, served by the vLLM server with the same file. Driven by experiments/gemma-grpo/run.sh, which
+# writes the rows, the per-rank accumulation and the servers into a copy.
+
+# --- Model ---
+model_name_or_path: google/gemma-4-26B-A4B-it
+model_revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+chat_template: abc-halo/templates/gemma4-image-nothink.jinja  # served from a copy of the same file
+force_chat_template: true
+attn_implementation: sdpa          # global_head_dim 512: no flash-attention path
+expert_parallel_size: 1
+use_grouped_gemm: true             # installs the EP layer the weight sync reads
+moe_balancing: none
+
+# --- LoRA (attention projections of the language model; the experts stay frozen) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj]
+
+# --- Environment (contract v3) ---
+environment_type: abc_code
+max_turns: 7
+environment_kwargs:
+  observation: image
+  image_size: [480, 640]
+  max_images_per_observation: 3
+  image_history_turns: all
+  max_prompt_images: 24
+  show_turn_budget: false
+  sdk_profile: minimal_v2
+  sandbox: subprocess
+  max_length_cutoff_recoveries: 2
+rewards:
+  - source: environment
+
+# --- Ray workers ---
+rollout_actor_budget: 16
+max_concurrent_rollouts: 32
+request_timeout: 600.0
+episode_timeout: 2400.0
+
+# --- Image rows ---
+train_on_image_observations: true
+train_on_sampled_tokens: true
+max_train_row_tokens: 15500
+
+# --- Rollout generation (contract v3) ---
+rollout_temperature: 0.7
+rollout_max_tokens: 1536
+rollout_thinking: false
+rollout_max_episode_tokens: 15000
+enable_prefetch: false
+log_phase_times: true
+
+# --- Dataset (run.sh writes the generated rows) ---
+dataset:
+- abc-halo/data/gemma-grpo/train.jsonl
+test_size: null
+context_fields: [task, seed, perturbation, sdk_profile, max_physics_steps]
+
+# --- GRPO (contract v3) ---
+use_chunked_grpo_logprobs: true    # text rounds only; image rounds score on the full-logits path
+num_generations: 8
+beta: 0.0
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+drop_degenerate_groups: false      # a smoke step trains whatever the round holds
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 8
+gradient_accumulation_steps: 16    # 2 groups of 8 on one rank; run.sh divides it over the trainer ranks
+num_train_epochs: 1.0
+max_steps: 3
+learning_rate: 1.0e-04             # a smoke rate, large enough that one step moves the served log-probs
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 0
+gradient_checkpointing_kwargs:
+  use_reentrant: true              # a MoE runs reentrant checkpointing
+
+# --- Output ---
+output_dir: checkpoints/gemma-grpo-smoke
+eval_strategy: "no"
+save_steps: 1
+save_total_limit: 4
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+log_completions: true
+num_completions_to_print: 2
