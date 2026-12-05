@@ -73,6 +73,7 @@ if [ "${CONTRACT_SET:-v2}" = c3 ]; then
     TAG=-c3
 fi
 TEACHER3SUB="$S/teacher-v3sub-c3"
+V5MIX="$S/gemma-warm"   # smoke27's teacher-v5 c3 mix (experiments/gemma-warm/build.sh), from its data bucket
 PROCS="${PROCS:-8}" CONC="${CONC:-6}"
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
@@ -113,6 +114,11 @@ prep() {
             mkdir -p "$TEACHER3SUB" && cp -r "$HOME/teacher-v3sub-c3/." "$TEACHER3SUB/"
             python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER3SUB/train.jsonl" "$TEACHER3SUB"
         fi
+        if [ "$ARM" = v5mix ] && [ ! -f "$V5MIX/train.jsonl" ]; then
+            log "prep: copy the teacher-v5 mix from gs://${V5MIX_BUCKET:-abc-gwarm-data-c3-0}"
+            gcloud storage rsync -r "gs://${V5MIX_BUCKET:-abc-gwarm-data-c3-0}" "$V5MIX" > "$OUT/gcs.log" 2>&1
+            python3 abc-halo/infra/sft/relocate_rows.py "$V5MIX/train.jsonl" "$V5MIX"
+        fi
         if [ "$ARM" = e ] && [ ! -f "$TEACHER4/train.jsonl" ]; then
             log "prep: copy teacher-v4 rows to $TEACHER4"
             mkdir -p "$TEACHER4" && cp -r "$HOME/teacher-v4/." "$TEACHER4/"
@@ -124,6 +130,8 @@ prep() {
         true) sel+=(--where reading_source=true) ;;
         trueperc) sel+=(--where reading_source=true --rows "$TEACHER3/perception.jsonl" --sample 3616) ;;
         mixed) ;;
+        v5mix)  # the same rows smoke27's Gemma warm start trains on (its selection, seed 0); same split below
+            sel=(--rows "$V5MIX/train.jsonl") ;;
         c3sub)  # percept's (b') draw (subtraction check turns), rendered under contract v3: one row per episode
             sel=(--rows "$TEACHER3SUB/train.jsonl" --where reading_source=true) ;;
         e)  # teacher-v4 round 1 without its redacted rows (Halo's image SFT would train "(…)" as output);
