@@ -218,7 +218,11 @@ def episode_views(
     through ``AbcCodeEnvironment`` itself."""
     run_dir = Path(run_dir)
     episode = json.loads((run_dir / "episode.json").read_text())
-    env = build_replay_environment(environment_kwargs, max_turns, run_dir, episode)
+    # The replay must reach every recorded turn: an episode generated under a longer silent cap
+    # than the contract's (teacher-v6: 20) would otherwise be cut at the contract's max_turns.
+    env = build_replay_environment(
+        environment_kwargs, max(max_turns, len(episode["turns"])), run_dir, episode
+    )
     ctx = {
         "task": episode["task"],
         "seed": episode["seed"],
@@ -373,6 +377,11 @@ def episode_rows(
         used_all |= set(used)
         if full_episode and k + 1 < n_turns:
             continue
+        replies = sum(m["role"] == "assistant" for m in messages)
+        if full_episode and replies != k + 1:
+            raise ValueError(
+                f"Row of {run_dir.name} holds {replies} replies for {k + 1} recorded turns"
+            )
         n_images = sum(
             1
             for m in messages

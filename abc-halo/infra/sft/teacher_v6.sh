@@ -14,6 +14,7 @@
 #   bottle   full bottle_placement / bottle_throw from mid-task starts (every bottle but one already in the bin)
 #   student  the teacher from student states (STARTS, a select starts.jsonl, e.g. teacher-v5's)
 #   traj     traj-v2's full-task episodes (TRAJ_SRC + TRAJ_LIST) replayed with the detector off, then a verify turn
+#   rerender rows again from the traces of RENDER_STAGES (pulled from BUCKET without the old rows)
 #   tokens   exact token lengths of every stage's rows under MODEL / REVISION / TEMPLATE (needs the processor files)
 # Every teacher episode runs with no success detector (end_on_success false), a silent cap of MAX_TURNS, and the
 # stop decided in a cell from the readings of the last image. Outputs: <stage>/{episodes.jsonl,report.md,checks.json,
@@ -107,6 +108,22 @@ for stage in $STAGES; do
         $SIM $T replay --out "$out" --src "$TRAJ_SRC" --list "$TRAJ_LIST" --workers "${W_TRAJ:-64}" \
             > "$out.replay.log" 2>&1
         finish "$out" ;;
+    rerender)  # rows again from the traces (RENDER_STAGES), pulled from BUCKET when absent here
+        for st in ${RENDER_STAGES:-scratch goal bottle student traj}; do
+            out="$ROOT/$st"
+            if [ -n "${BUCKET:-}" ]; then
+                mkdir -p "$out"
+                gsutil -m -q rsync -r -x '^sft.*' "$BUCKET/$st" "$out" 2>/dev/null
+            fi
+            rm -rf "$out/sft"
+            $HALO $T rows --out "$out" --grpo-config "$CONTRACT" --history-redaction 0 --workers "$W" \
+                --full-episode-rows --require-seen-images --failure-share "${FAILURE_SHARE:-0.08}" > "$out/rows-c3.log" 2>&1
+            rm -rf "$out/sft-c3" && mv "$out/sft" "$out/sft-c3"
+            log "$st $(tail -1 "$out/rows-c3.log" | cut -c1-300)"
+            if [ -n "${BUCKET:-}" ]; then
+                gsutil -m -q rsync -r -d "$out/sft-c3" "$BUCKET/$st/sft-c3" 2>/dev/null && log "$st rows uploaded"
+            fi
+        done ;;
     tokens)
         files=$(ls "$ROOT"/*/sft-c3/train.jsonl)
         $HALO abc-halo/infra/sft/count_tokens.py --rows $files --out "$ROOT/tokens.json" --model "$MODEL" \
