@@ -31,6 +31,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from abc_rl.tasks import get_task, rung_tasks
 
 TRAIN_SEEDS = (0, 10_000)
@@ -353,7 +354,7 @@ def _from_starts(args: argparse.Namespace) -> list[dict[str, Any]]:
                 "keep_occluded_target": bool(getattr(args, "keep_occluded_target", False)),
                 "check_view": args.check_view,
                 "tags": {
-                    "origin": "student-state",
+                    "origin": st.get("origin", "student-state"),
                     "offset_mode": "subtract",
                     **({"dataset": args.dataset} if getattr(args, "dataset", None) else {}),
                     "student_adapter": st.get("student_adapter"),
@@ -377,6 +378,14 @@ def _check_modes(specs: list[dict[str, Any]], args: argparse.Namespace) -> list[
     if getattr(args, "hidden_turns", False):
         for spec in specs:
             spec["hidden_turns"] = True
+    if getattr(args, "verify_stop", False):
+        # teacher-v6: stops from evidence, no success detector, a training-only execution offset.
+        offsets = _parse_mix(args.offset_mix) if args.offset_mix else {"0": 1.0}
+        for spec in specs:
+            rng = random.Random(f"{args.generator_seed}:{spec['id']}:v6")
+            sigma = float(rng.choices(list(offsets), weights=list(offsets.values()))[0])
+            spec.update({"verify_stop": True, "end_on_success": False, "execution_offset_m": sigma})
+            spec["tags"] = {**spec.get("tags", {}), "stop": "evidence", "execution_offset_m": sigma}
     if not carried and not big_miss:
         return specs
     for spec in specs:
@@ -420,6 +429,7 @@ def _run_one(
         target_mode=spec.get("target_mode", "reread"),
         first_gain=spec.get("first_gain"),
         stop_on_last_turn=not spec.get("hidden_turns", False),
+        verify_stop=bool(spec.get("verify_stop")),
         check_view=spec.get("check_view", "top"),
         tags=dict(spec.get("tags") or {}),
     )
@@ -435,6 +445,8 @@ def _run_one(
             sandbox="subprocess",
             record_video=False,
             perturbation=spec["perturbation"],
+            end_on_success=bool(spec.get("end_on_success", True)),
+            execution_offset_m=float(spec.get("execution_offset_m", 0.0)),
         )
     )
     limits = EpisodeLimits(
@@ -454,6 +466,10 @@ def _run_one(
         options={"reset": start} if start else None,
     )
     record = {**spec, "summary": summary.to_dict(), "wall_s": round(time.time() - t0, 1)}
+    offsets = getattr(getattr(env, "_backend", None), "execution_offsets", None)
+    if offsets:
+        # Training-only aid: the commanded-to-reached offset of every arm move (m).
+        record["execution_offsets"] = [[round(x, 4), round(y, 4)] for x, y in offsets]
     episode_path = run_dir / "episode.json"
     if episode_path.exists():
         doc = json.loads(episode_path.read_text())
@@ -469,6 +485,7 @@ def _run_one(
                 if meta
                 else None,
                 "n_readings": sum(len(m.get("readings") or []) for m in meta),
+                "done_message": _done_message(turns),
             }
         )
     return record
@@ -524,6 +541,39 @@ def _records(out: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in (out / "episodes.jsonl").open()]
 
 
+def _done_message(turns: list[dict[str, Any]]) -> str | None:
+    """The message of the episode's done() call as the cell feedback reports it, if any."""
+    for t in reversed(turns):
+        fb = (t.get("observation_after") or {}).get("feedback") or ""
+        for line in fb.splitlines():
+            if line.startswith("done() called"):
+                return line.partition(": ")[2] or ""
+    return None
+
+
+def outcome(r: dict[str, Any]) -> str:
+    """success | honest_failure | wrong_claim | no_stop | invalid for one generated episode.
+
+    teacher-v6 (no success detector): success = the teacher's own done() claims success and the
+    settled state passes; honest_failure = it reports "Not completed" and the state fails;
+    wrong_claim = the claim and the settled state disagree; no_stop = the silent cap ended it."""
+    s = r.get("summary") or {}
+    if s.get("infrastructure_failure") or r.get("error") or not r.get("phases"):
+        return "invalid"
+    if not r.get("verify_stop"):
+        if s.get("success"):
+            return "success"
+        return "honest_failure" if "honest_stop" in (r.get("events") or []) else "no_stop"
+    msg = r.get("done_message")
+    if msg is None:
+        return "no_stop"
+    claims = not msg.startswith("Not completed")
+    passed = bool(s.get("settled_success"))
+    if claims == passed:
+        return "success" if passed else "honest_failure"
+    return "wrong_claim"
+
+
 def kept_episodes(
     records: list[dict[str, Any]], failure_share: float, seed: int = 0
 ) -> list[dict[str, Any]]:
@@ -534,9 +584,12 @@ def kept_episodes(
         phases = r.get("phases") or []
         if s.get("infrastructure_failure") or r.get("error") or not phases:
             continue
-        if s.get("success") and phases[-1] in _GOAL_PHASES:
+        kind = outcome(r)
+        if kind == "success" and (r.get("verify_stop") or phases[-1] in _GOAL_PHASES):
             good.append({**r, "kind": "success"})
-        elif not s.get("success") and "honest_stop" in (r.get("events") or []):
+        elif kind == "honest_failure" and (
+            r.get("verify_stop") or "honest_stop" in (r.get("events") or [])
+        ):
             honest.append({**r, "kind": "honest_failure"})
     rng = random.Random(seed)
     rng.shuffle(honest)
@@ -555,7 +608,7 @@ def report(args: argparse.Namespace) -> None:
         if r.get("error") or s.get("infrastructure_failure"):
             cell[2] += 1
         else:
-            cell[0] += bool(s.get("success"))
+            cell[0] += outcome(r) == "success"
             cell[1] += 1
     print("| profile | rung | family | perturbation | success / valid | invalid (reset/crash) |")
     print("| --- | --- | --- | --- | --- | --- |")
@@ -575,6 +628,18 @@ def report(args: argparse.Namespace) -> None:
             print(" ".join(key) + f" success={ok}/{n}")
     events = Counter(e for r in recs for e in (r.get("events") or []))
     print("events", dict(events))
+    outcomes = Counter(outcome(r) for r in recs)
+    print("outcomes", dict(outcomes))
+    claims = outcomes["success"] + outcomes["wrong_claim"]
+    if any(r.get("verify_stop") for r in recs) and claims:
+        # How often the teacher's own done() verdict matches the settled state.
+        print(f"stop precision {(outcomes['success'] + outcomes['honest_failure']) / max(1, claims + outcomes['honest_failure']):.3f}")
+    turns = Counter(len(r.get("phases") or []) for r in recs if outcome(r) == "success")
+    print("turns of successes", dict(sorted(turns.items())))
+    offs = [np.hypot(*o) for r in recs for o in (r.get("execution_offsets") or [])]
+    if offs:
+        q = np.quantile(offs, [0.5, 0.9, 0.99])
+        print(f"execution offsets (m): n={len(offs)} median={q[0]:.4f} p90={q[1]:.4f} p99={q[2]:.4f} max={max(offs):.4f}")
 
 
 def _check_one(run_dir: str, causal: bool, seed: int, perturbation: str) -> dict[str, Any]:
@@ -920,6 +985,110 @@ def recontract(args: argparse.Namespace) -> None:
         raise SystemExit(f"{unseen} trained turns read an image the row lacks")
 
 
+def _replay_one(job: tuple[str, str]) -> dict[str, Any]:
+    """Child process: replay one recorded full-task episode with the detector off, then verify."""
+    from abc_rl.teacher.replay_verify import replay_verify
+
+    src, out = Path(job[0]), Path(job[1])
+    ep = json.loads((src / "episode.json").read_text())
+    rid = src.name
+    spec = get_task(ep["task"])
+    pert = (ep.get("scene_config") or {}).get("perturbation")
+    record: dict[str, Any] = {
+        "id": rid,
+        "task": ep["task"],
+        "family": spec.family,
+        "rung": spec.rung or "full",
+        "seed": int(ep["seed"]),
+        "perturbation": (pert.get("preset") if isinstance(pert, dict) else pert) or "none",
+        "interface": (ep.get("env_config") or {}).get("sdk_profile"),
+        "reading_source": "true",
+        "verify_stop": True,
+        "tags": {"origin": "traj-v2-replay", "source_run": rid, "stop": "evidence"},
+    }
+    t0 = time.time()
+    try:
+        record["summary"] = replay_verify(src, out / "episodes" / rid)
+    except Exception as e:  # a scene that cannot be rebuilt or re-planned: counted, not fatal
+        record["error"] = f"{type(e).__name__}: {e}"[:300]
+        return record
+    doc = json.loads((out / "episodes" / rid / "episode.json").read_text())
+    turns = doc.get("turns") or []
+    meta = [((t.get("policy_output") or {}).get("teacher") or {}) for t in turns]
+    record.update(
+        {
+            "phases": [m.get("phase") for m in meta],
+            "events": sorted({e for m in meta for e in (m.get("events") or [])}),
+            "done_message": _done_message(turns),
+            "wall_s": round(time.time() - t0, 1),
+        }
+    )
+    return record
+
+
+def replay(args: argparse.Namespace) -> None:
+    """traj-v2 full-task episodes replayed with the success detector off, ending in a verify turn."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    dirs = [line.strip() for line in Path(args.list).read_text().splitlines() if line.strip()]
+    done_ids = set()
+    if (out / "episodes.jsonl").exists():
+        done_ids = {json.loads(line)["id"] for line in (out / "episodes.jsonl").open()}
+    jobs = [
+        (str(Path(args.src) / d), str(out))
+        for d in dirs
+        if Path(d).name not in done_ids and (Path(args.src) / d / "episode.json").exists()
+    ]
+    print(f"replay episodes={len(dirs)} todo={len(jobs)} workers={args.workers}", flush=True)
+    with mp.get_context("spawn").Pool(args.workers) as pool, open(out / "episodes.jsonl", "a") as f:
+        for i, rec in enumerate(pool.imap_unordered(_replay_one, jobs), 1):
+            f.write(json.dumps(rec) + "\n")
+            f.flush()
+            if i % 50 == 0 or i == len(jobs):
+                print(f"replay {i}/{len(jobs)} last={rec['id']} outcome={outcome(rec)}", flush=True)
+
+
+def _goal_one(job: tuple[str, int, str, str, int]) -> dict[str, Any]:
+    from abc_rl.teacher.goal_starts import goal_start
+
+    try:
+        return goal_start(*job)
+    except Exception as e:  # a scene the generator cannot handle: counted, not fatal
+        return {"skipped": f"{type(e).__name__}: {e}"}
+
+
+def goal_starts(args: argparse.Namespace) -> None:
+    """teacher-v6 hold / near-miss starts on reach rungs (train seeds), written as starts.jsonl."""
+    rng = random.Random(args.generator_seed)
+    pool = [t for t in rung_tasks("core", rungs=("reach",))]
+    families = sorted({t.family for t in pool})
+    kinds = _parse_mix(args.kinds)
+    presets = _parse_mix(args.perturbations)
+    jobs, used = [], set()
+    while len(jobs) < args.n:
+        fam = families[len(jobs) % len(families)]
+        task = rng.choice([t for t in pool if t.family == fam])
+        seed = rng.randrange(*TRAIN_SEEDS)
+        if seed in task.excluded_seeds or (task.name, seed) in used:
+            continue
+        used.add((task.name, seed))
+        kind = rng.choices(list(kinds), weights=list(kinds.values()))[0]
+        preset = rng.choices(list(presets), weights=list(presets.values()))[0]
+        jobs.append((task.name, seed, preset, kind, len(jobs)))
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    skipped: Counter = Counter()
+    kept: Counter = Counter()
+    with mp.get_context("spawn").Pool(args.workers) as pool_, open(out, "w") as f:
+        for rec in pool_.imap_unordered(_goal_one, jobs):
+            if "skipped" in rec:
+                skipped[rec["skipped"].split(":")[0].split(" state")[0]] += 1
+                continue
+            kept[rec["bin"]] += 1
+            f.write(json.dumps(rec) + "\n")
+    print("goal-starts", json.dumps({"drawn": len(jobs), "kept": dict(kept), "skipped": dict(skipped)}))
+
+
 def contamination(args: argparse.Namespace) -> None:
     """(task, seed) pairs of every demonstration and student rollout against the eval and
     held-out suites ``make_dataset.py`` draws; exits non-zero on any overlap."""
@@ -1184,6 +1353,16 @@ def main() -> None:
     )
     g.add_argument("--dataset", default=None, help="dataset name recorded in every row's tags")
     g.add_argument(
+        "--verify-stop",
+        action="store_true",
+        help="teacher-v6: stops from evidence (verify turns), no success detector",
+    )
+    g.add_argument(
+        "--offset-mix",
+        default="",
+        help="teacher-v6 training aid: execution-offset sigma (m) mix per episode, e.g. 0=0.25,0.01=0.75",
+    )
+    g.add_argument(
         "--hidden-turns",
         action="store_true",
         help="contract v3: the teacher never stops because the turns run out (the model cannot see them)",
@@ -1303,6 +1482,18 @@ def main() -> None:
     rc.add_argument("--rows", required=True, help="per-turn rows (train.jsonl)")
     rc.add_argument("--out", required=True)
     rc.add_argument("--grpo-config", required=True, help="the target contract")
+    rp = sub.add_parser("replay")
+    rp.add_argument("--out", required=True)
+    rp.add_argument("--src", required=True, help="directory the recorded episode dirs are under")
+    rp.add_argument("--list", required=True, help="file of episode dirs (relative to --src)")
+    rp.add_argument("--workers", type=int, default=1)
+    gs = sub.add_parser("goal-starts")
+    gs.add_argument("--out", required=True, help="starts.jsonl to write")
+    gs.add_argument("--n", type=int, default=100)
+    gs.add_argument("--kinds", default="hold=0.5,near=0.5")
+    gs.add_argument("--perturbations", default="mild=0.5,strong=0.5")
+    gs.add_argument("--generator-seed", type=int, default=0)
+    gs.add_argument("--workers", type=int, default=1)
     co = sub.add_parser("contamination")
     co.add_argument("--out", required=True)
     co.add_argument("--rows", type=int, default=2000, help="rows per suite")
@@ -1337,6 +1528,8 @@ def main() -> None:
         "select": select,
         "perception": perception,
         "contamination": contamination,
+        "goal-starts": goal_starts,
+        "replay": replay,
         "recontract": recontract,
     }[args.cmd](args)
 

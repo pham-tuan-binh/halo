@@ -180,3 +180,27 @@ def test_check_modes_tag_episodes_without_changing_the_draw():
     assert all(0.3 <= d["first_gain"] <= 0.5 and d["id"].endswith("-bigmiss") for d in big)
     none = argparse.Namespace(generator_seed=0, carried_share=0.0, big_miss_share=0.0)
     assert m._check_modes(_draw(**base), none) == plain
+
+
+def test_v6_outcome_needs_the_teachers_own_claim_to_match_the_settled_state():
+    m = _teacher_module()
+    base = {"verify_stop": True, "phases": ["probe1", "verify"]}
+    ok = {
+        **base,
+        "done_message": "The left grasp point is at the mug: 1.2 cm",
+        "summary": {"settled_success": True},
+    }
+    assert m.outcome(ok) == "success"
+    assert m.outcome({**ok, "summary": {"settled_success": False}}) == "wrong_claim"
+    give_up = {
+        **base,
+        "done_message": "Not completed: it reads 4.1 cm off",
+        "summary": {"settled_success": False},
+    }
+    assert m.outcome(give_up) == "honest_failure"
+    assert m.outcome({**give_up, "summary": {"settled_success": True}}) == "wrong_claim"
+    assert (
+        m.outcome({**base, "done_message": None, "summary": {"settled_success": True}}) == "no_stop"
+    )
+    kept = m.kept_episodes([ok, give_up, {**ok, "summary": {"settled_success": False}}], 0.5)
+    assert [r["kind"] for r in kept] == ["success", "honest_failure"]
