@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import inspect
 import math
@@ -117,6 +118,12 @@ class AbcBackend:
         self._closed = False
         self._painted: list[tuple[int, int, np.ndarray]] = []  # (geom, matid, rgba) to restore
         self._over = False
+        #: Training-only aid (``EnvConfig.execution_offset_m``): every arm move lands at its
+        #: commanded position plus a random horizontal offset, so where an arm ends cannot be
+        #: predicted from the command; 0 (the default, and evaluation) leaves moves exact.
+        self.execution_offset_m = 0.0
+        self._offset_rng: np.random.Generator | None = None
+        self.execution_offsets: list[tuple[float, float]] = []
         self._idle_canvas = None
         self._reset_kept_model = False
 
@@ -750,6 +757,36 @@ class AbcBackend:
         )
         return self._result("ok", message, 0, 0)
 
+    def set_execution_offset(self, sigma_m: float, seed: int) -> None:
+        """Offset each later move's arm targets by N(0, sigma) per horizontal axis (clipped at 2.5
+        sigma), one draw per arm and call, seeded per episode; ``execution_offsets`` logs them."""
+        self.execution_offset_m = float(sigma_m)
+        self._offset_rng = np.random.default_rng([int(seed), 104729])
+
+    def _offset_waypoints(self, waypoints: list[Waypoint]) -> list[Waypoint]:
+        sigma = self.execution_offset_m
+        moving = [a for a in ARMS if any(getattr(w, a) and getattr(w, a).pose for w in waypoints)]
+        if sigma <= 0 or self._offset_rng is None or not moving:
+            return waypoints
+        shift = {}
+        for arm in moving:
+            d = np.clip(self._offset_rng.normal(0.0, sigma, 2), -2.5 * sigma, 2.5 * sigma)
+            shift[arm] = (float(d[0]), float(d[1]))
+            self.execution_offsets.append(shift[arm])
+        out = []
+        for w in waypoints:
+            kw = {}
+            for arm in moving:
+                t = getattr(w, arm)
+                if t is not None and t.pose is not None:
+                    p = t.pose.position
+                    pose = dataclasses.replace(
+                        t.pose, position=(p[0] + shift[arm][0], p[1] + shift[arm][1], p[2])
+                    )
+                    kw[arm] = dataclasses.replace(t, pose=pose)
+            out.append(dataclasses.replace(w, **kw))
+        return out
+
     def execute(self, waypoints: Sequence[Waypoint]) -> MotionResult:
         if self._closed:
             raise RuntimeError("Expected an open backend, got a closed one")
@@ -762,6 +799,7 @@ class AbcBackend:
         waypoints = [Waypoint.from_dict(w) if isinstance(w, dict) else w for w in waypoints]
         if not waypoints:
             return self._result("ok", "No waypoints given; nothing was executed.", 0, 0)
+        waypoints = self._offset_waypoints(waypoints)
         notes: list[str] = []
         plan = self._plan(waypoints, notes)
         if isinstance(plan, MotionResult):

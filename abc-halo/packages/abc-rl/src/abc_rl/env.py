@@ -132,6 +132,9 @@ class EnvConfig:
     #: ("deployment mode", no success detector on a real robot): it ends only on done() or a budget;
     #: ``ever_success`` and the settled success still record what happened.
     end_on_success: bool = True
+    #: Training-only aid: each arm move lands off its command by N(0, sigma) metres per horizontal
+    #: axis (``AbcBackend.set_execution_offset``); 0 keeps moves exact (evaluation).
+    execution_offset_m: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -534,6 +537,8 @@ class AbcCodeEnv:
             )
             self._perturbation = self._perturb(spec)
             self.reset_state = self._restore_reset(spec)
+            if self.config.execution_offset_m > 0:
+                self._backend.set_execution_offset(self.config.execution_offset_m, self.seed)
             self._hooks = _Hooks(self._backend, spec)
             self._has_callback = self._hooks.set_callback(self._on_control_step)
             sf = self.config.session_factory or default_session_factory
