@@ -30,6 +30,8 @@ REVISION=${REVISION:-4d7ae4984b7db7de8f8457170b3f1a419ee76d52}
 TEMPLATE=${TEMPLATE:-abc-halo/templates/gemma4-image-nothink.jinja}
 W=${W:-$(( $(nproc --all) - 2 ))}
 [ "$W" -ge 1 ] || W=1
+# Start generators build in-process simulators (several GB each): 94 at once ran the VM out of memory.
+W_START=${W_START:-32}
 SIM=${ABC_PY:-abc-halo/.venv/bin/python}
 HALO=${HALO_PY:-abc-halo/.venv-halo/bin/python}
 T=abc-halo/scripts/make_teacher_dataset.py
@@ -73,7 +75,7 @@ for stage in $STAGES; do
         out="$ROOT/goal"
         mkdir -p "$out"
         [ -s "$out/starts.jsonl" ] || $SIM $T goal-starts --out "$out/starts.jsonl" --n "${N_GOAL:-3000}" \
-            --generator-seed "$((SEED + 1))" --workers "$W" > "$out/goal-starts.log" 2>&1
+            --generator-seed "$((SEED + 1))" --workers "${W_START:-32}" > "$out/goal-starts.log" 2>&1
         log "goal $(tail -1 "$out/goal-starts.log")"
         $SIM $T generate --out "$out" --starts "$out/starts.jsonl" --workers "$W" --generator-seed "$((SEED + 1))" \
             "${V6[@]}" > "$out.generate.log" 2>&1
@@ -82,7 +84,7 @@ for stage in $STAGES; do
         out="$ROOT/bottle"
         mkdir -p "$out"
         [ -s "$out/starts.jsonl" ] || $SIM $T midtask-starts --out "$out/starts.jsonl" --n "${N_BOTTLE:-3000}" \
-            --generator-seed "$((SEED + 3))" --workers "$W" > "$out/midtask-starts.log" 2>&1
+            --generator-seed "$((SEED + 3))" --workers "${W_START:-32}" > "$out/midtask-starts.log" 2>&1
         log "bottle $(tail -1 "$out/midtask-starts.log")"
         $SIM $T generate --out "$out" --starts "$out/starts.jsonl" --workers "$W" --generator-seed "$((SEED + 3))" \
             "${V6[@]}" > "$out.generate.log" 2>&1
