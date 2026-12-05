@@ -58,6 +58,11 @@ def main() -> None:
     p.add_argument("--val-frac", type=float, default=0.05)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--keep-phases", default=None, help="comma list; e.g. probe,approach,check")
+    p.add_argument(
+        "--shuffle",
+        action="store_true",
+        help="shuffle each split's rows (seeded) so image-heavy rows do not share a preprocessing shard",
+    )
     args = p.parse_args()
     keep = set(args.keep_phases.split(",")) if args.keep_phases else None
 
@@ -98,6 +103,12 @@ def main() -> None:
     record["keep_phases"] = sorted(keep) if keep else None
     record["train"] = {"rows": len(splits["train"]), **_weights(splits["train"])}
     record["test"] = {"rows": len(splits["test"]), **_weights(splits["test"])}
+    if args.shuffle:
+        # Halo's VLM map writes each worker's shard of decoded images as one Arrow array (2 GB cap); contiguous
+        # image-heavy rows (8-9 images each) overflow it. The split's membership is already fixed above.
+        for rows in splits.values():
+            random.Random(args.seed).shuffle(rows)
+    record["shuffled"] = args.shuffle
     args.out.mkdir(parents=True, exist_ok=True)
     DatasetDict({k: Dataset.from_list(v) for k, v in splits.items()}).save_to_disk(
         str(args.out / "dataset")

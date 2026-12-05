@@ -148,7 +148,7 @@ prep() {
     fi
     # shellcheck disable=SC2086  # ROWS is a list of files
     record prep "${EXEC[@]}" python "$HERE/split_rows.py" --rows $ROWS --out "$OUT/split" --seed 0 --val-frac 0.05 \
-        ${KEEP_PHASES:+--keep-phases $KEEP_PHASES}
+        ${KEEP_PHASES:+--keep-phases $KEEP_PHASES} ${SPLIT_ARGS:-}
 }
 
 data() {
