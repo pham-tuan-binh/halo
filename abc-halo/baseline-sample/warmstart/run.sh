@@ -325,26 +325,42 @@ suite() {  # suite NAME SUITE (the model is served)
 }
 
 swap() {  # percept's check-turn image-swap probe (baseline-sample/percept) under this run's contract, for the
-    # adapters in SWAP_ADAPTERS ("name=dir ...", served as LoRA modules beside the base); states from ~/percept-states
-    local st="$OUT/swap$TAG" P=abc-halo/baseline-sample/percept lora="" models="" pair
+    # adapters in SWAP_ADAPTERS ("name=dir ...", each merged and served alone, as every eval here); the probe states
+    # are percept's (states.py, 64 scenes x 12, seed 0, training pairs excluded), regenerated on CPU when missing
+    local st="$OUT/swap$TAG" P=abc-halo/baseline-sample/percept pair name merged
     [ -f "$st/probe.json" ] && { log "swap: done already"; return 0; }
     mkdir -p "$st"
-    [ -d "$st/states" ] || cp -r "$HOME/percept-states" "$st/states"
-    record swap-requests "${EXEC[@]}" bash -c "python $P/build_requests.py --states '$st/states' \
-        --contract $PILOT_CONTRACT > '$st/requests.log' 2>&1"
+    if [ ! -s "$st/states/requests.jsonl" ]; then
+        [ -d "$st/states/scenes" ] || record swap-states "${EXEC[@]}" bash -c "python $P/states.py --out '$st/states' \
+            --scenes 64 --per-scene 12 --workers ${SW:-16} --exclude $P/used_pairs.json > '$st/states.log' 2>&1"
+        record swap-requests "${EXEC[@]}" bash -c "python $P/build_requests.py --states '$st/states' \
+            --contract $PILOT_CONTRACT > '$st/requests.log' 2>&1"
+        log "swap: $(tail -1 "$st/requests.log")"
+    fi
+    [ "${SWAP_STATES_ONLY:-0}" = 1 ] && return 0
     for pair in ${SWAP_ADAPTERS:?set SWAP_ADAPTERS}; do
-        lora="$lora $pair"
-        models="$models ${pair%%=*}=${pair%%=*}"
+        name="${pair%%=*}"
+        [ -s "$st/replies-$name.jsonl" ] && grep -q ask_done "$st/ask-$name.log" 2>/dev/null && continue
+        merged="$OUT/merged/swap-$name"
+        if [ ! -f "$merged/config.json" ]; then
+            stop_server
+            record "swap-merge-$name" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
+                --adapter_dir "${pair#*=}" --output_dir "$merged" --base_revision "$REVISION"
+            "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
+AutoProcessor.from_pretrained('$MODEL', revision='$REVISION').save_pretrained(sys.argv[1])" "$merged"
+        fi
+        stop_server
+        record "swap-serve-$name" env GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES="$IMAGES" \
+            bash abc-halo/infra/sky/serve_halo.sh "$merged"
+        record "swap-ask-$name" "${EXEC[@]}" bash -c "python $P/ask.py --requests '$st/states/requests.jsonl' \
+            --models '$name=$merged' --contract $PILOT_CONTRACT --out '$st/replies-$name.jsonl' > '$st/ask-$name.log' 2>&1"
+        stop_server
+        sudo rm -rf "$merged"
     done
-    stop_server
-    record swap-serve env REVISION="$REVISION" GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES="$IMAGES" LORA="${lora# }" \
-        VLLM_ARGS="--max-loras 4" bash abc-halo/infra/sky/serve_halo.sh "$MODEL"
-    record swap-ask "${EXEC[@]}" bash -c "python $P/ask.py --requests '$st/states/requests.jsonl' --models$models \
-        --contract $PILOT_CONTRACT --out '$st/replies.jsonl' > '$st/ask.log' 2>&1"
+    cat "$st"/replies-*.jsonl > "$st/replies.jsonl"
     record swap-score "${EXEC[@]}" bash -c "python $P/score.py --replies '$st/replies.jsonl' --states '$st/states' \
         --out '$st/probe.json' > '$st/score.log' 2>&1"
     log "swap: $(tail -1 "$st/score.log")"
-    stop_server
 }
 
 model() {  # model NAME SUITE...
