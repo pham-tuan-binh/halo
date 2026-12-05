@@ -70,8 +70,10 @@ serve() {  # Halo's vLLM image on SERVER_GPU, port 8000, the model's template fr
     stop_server
     local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 --revision $REV"
     log "serve $HUB on GPU $SERVER_GPU: $extra"
+    # The GCP image exports NCCL_NET=gIB; sudo -E would carry it past the compose's Socket default, and a server on
+    # another NCCL transport than the trainer's refuses the weight-sync group ("invalid usage").
     HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$HUB" VLLM_CUDA_DEVICES="$SERVER_GPU" VLLM_GPU_MEM=0.90 \
-    VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER= VLLM_EXTRA_ARGS="$extra" \
+    VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER= VLLM_EXTRA_ARGS="$extra" NCCL_NET=Socket \
         sudo -E docker compose -f docker-compose.vllm.yml up -d vllm-server 2>&1 | tail -1
     t0=$(date +%s)
     until curl -sf localhost:8000/health >/dev/null; do
