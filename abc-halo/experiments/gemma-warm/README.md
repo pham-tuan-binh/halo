@@ -120,3 +120,38 @@ offsets; the probe's states come from train-split scenes, which v5's rows may sh
 | eval, 3 suites (1,392 episodes) | 1x H100 | ~75 min (base) to ~85 min (adapter) | ~$4.5 on a3-highgpu-1g |
 | percept probe (470 states x 9 variants) | 1x H100 | ~25 min | ~$1.5 |
 | judged eval (200 episodes) | 1x H100 | 17 min | ~$1 |
+
+## Deployment mode (owner's question: no success detector, no visible turn count)
+
+`end_on_success: false` (`abc_rl` `EnvConfig`, the `abc_code` environment kwarg; default `true`, so the standard eval
+is unchanged): the success check no longer ends an episode; it ends on done(), the silent turn cap, or the visible
+physics budget. Contract v3 (`show_turn_budget: false`) already emits no "This is your last turn" tail and no turn
+count, so nothing else had to change. Commands (merged step2678, both caps in parallel on the 2-GPU VM):
+
+```bash
+sky exec abc-smoke27 abc-halo/experiments/gemma-warm/gemma-warm.sky.yaml --gpus H100:1 --env GPU=0 --env PORT=8000 \
+    --env TAG=-deploy7 --env DEPLOY=1 --env MAX_TURNS=7 --env STEP="eval step2678 main rungs2 full"
+sky exec abc-smoke27 abc-halo/experiments/gemma-warm/gemma-warm.sky.yaml --gpus H100:1 --env GPU=1 --env PORT=8001 \
+    --env MAXLEN=65536 --env TAG=-deploy20 --env DEPLOY=1 --env MAX_TURNS=20 --env STEP="eval step2678 main rungs2 full"
+python3 abc-halo/experiments/gemma-warm/deploy_table.py abc-halo/runs/gemma-warm/eval \
+    --runs step2678-deploy7 step2678-deploy20 --standard step2678 \
+    --alias step2678-deploy20/full=abc-halo/runs/gemma-warm/eval/step2678-deploy20b/full   # results/deploy.{md,json}
+```
+
+(Cap 20's full suite ran as `-deploy20b` on the other GPU to finish sooner: same settings.) Full table:
+`results/deploy.md`. Summary:
+
+| suite | standard final pass | deploy cap 7 final / any point | deploy cap 20 final / any point | cap 20 − cap 7 final (paired) | stop precision cap 7 / 20 (success claims) |
+|---|---|---|---|---|---|
+| reach | 0.619 | 0.575 / 0.711 | 0.497 / 0.711 | **−0.077 [−0.122, −0.034]** | 0.56 / 0.56 |
+| touch + grasp_lift | 0.570 | 0.539 / 0.602 | 0.574 / 0.668 | +0.035 [−0.031, +0.098] | 0.80 / 0.71 |
+| full | 0.051 | 0.060 / 0.092 | 0.057 / 0.098 | −0.003 [−0.051, +0.045] | 0.07 / 0.08 |
+
+- The detector's share: deploy cap 7 − standard = reach −0.044 [−0.094, +0.003], touch/grasp −0.031 [−0.102, +0.043],
+  full +0.009: small.
+- More turns do not help: on reach the goal is reached as often (0.711) but left more (30 % vs 19 % of goal-reaching
+  episodes; median final distance of those 3.8-4.0 cm). Cap-20 prompts reach 35.8k-41.3k tokens (65k context needed),
+  ~2.7x the longest training row: a confound.
+- The stop: done() rate 0.55 (cap 7) / 0.97 (cap 20) on reach; success claims are right 56 % of the time. At cap 20,
+  375 of 775 reach stops are "Not completed: Two corrections at the object did not complete the rung." (a phrase in
+  499 training rows), 170 of which end in a passing state.
