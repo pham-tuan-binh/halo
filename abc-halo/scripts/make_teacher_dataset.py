@@ -643,13 +643,17 @@ def report(args: argparse.Namespace) -> None:
     claims = outcomes["success"] + outcomes["wrong_claim"]
     if any(r.get("verify_stop") for r in recs) and claims:
         # How often the teacher's own done() verdict matches the settled state.
-        print(f"stop precision {(outcomes['success'] + outcomes['honest_failure']) / max(1, claims + outcomes['honest_failure']):.3f}")
+        print(
+            f"stop precision {(outcomes['success'] + outcomes['honest_failure']) / max(1, claims + outcomes['honest_failure']):.3f}"
+        )
     turns = Counter(len(r.get("phases") or []) for r in recs if outcome(r) == "success")
     print("turns of successes", dict(sorted(turns.items())))
     offs = [np.hypot(*o) for r in recs for o in (r.get("execution_offsets") or [])]
     if offs:
         q = np.quantile(offs, [0.5, 0.9, 0.99])
-        print(f"execution offsets (m): n={len(offs)} median={q[0]:.4f} p90={q[1]:.4f} p99={q[2]:.4f} max={max(offs):.4f}")
+        print(
+            f"execution offsets (m): n={len(offs)} median={q[0]:.4f} p90={q[1]:.4f} p99={q[2]:.4f} max={max(offs):.4f}"
+        )
 
 
 def _check_one(run_dir: str, causal: bool, seed: int, perturbation: str) -> dict[str, Any]:
@@ -1043,6 +1047,9 @@ def replay(args: argparse.Namespace) -> None:
     """traj-v2 full-task episodes replayed with the success detector off, ending in a verify turn."""
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    (out / "generate_args.json").write_text(
+        json.dumps({"cmd": "replay", **vars(args)}, indent=1, default=str)
+    )
     dirs = [line.strip() for line in Path(args.list).read_text().splitlines() if line.strip()]
     done_ids = set()
     if (out / "episodes.jsonl").exists():
@@ -1096,7 +1103,10 @@ def midtask_starts(args: argparse.Namespace) -> None:
                 continue
             kept[rec["task"]] += 1
             f.write(json.dumps(rec) + "\n")
-    print("midtask-starts", json.dumps({"drawn": len(jobs), "kept": dict(kept), "skipped": dict(skipped)}))
+    print(
+        "midtask-starts",
+        json.dumps({"drawn": len(jobs), "kept": dict(kept), "skipped": dict(skipped)}),
+    )
 
 
 def _goal_one(job: tuple[str, int, str, str, int]) -> dict[str, Any]:
@@ -1137,7 +1147,10 @@ def goal_starts(args: argparse.Namespace) -> None:
                 continue
             kept[rec["bin"]] += 1
             f.write(json.dumps(rec) + "\n")
-    print("goal-starts", json.dumps({"drawn": len(jobs), "kept": dict(kept), "skipped": dict(skipped)}))
+    print(
+        "goal-starts",
+        json.dumps({"drawn": len(jobs), "kept": dict(kept), "skipped": dict(skipped)}),
+    )
 
 
 def contamination(args: argparse.Namespace) -> None:
