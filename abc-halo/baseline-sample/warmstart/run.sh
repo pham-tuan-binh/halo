@@ -316,6 +316,29 @@ suite() {  # suite NAME SUITE (the model is served)
     esac
 }
 
+swap() {  # percept's check-turn image-swap probe (baseline-sample/percept) under this run's contract, for the
+    # adapters in SWAP_ADAPTERS ("name=dir ...", served as LoRA modules beside the base); states from ~/percept-states
+    local st="$OUT/swap$TAG" P=abc-halo/baseline-sample/percept lora="" models="" pair
+    [ -f "$st/probe.json" ] && { log "swap: done already"; return 0; }
+    mkdir -p "$st"
+    [ -d "$st/states" ] || cp -r "$HOME/percept-states" "$st/states"
+    record swap-requests "${EXEC[@]}" bash -c "python $P/build_requests.py --states '$st/states' \
+        --contract $PILOT_CONTRACT > '$st/requests.log' 2>&1"
+    for pair in ${SWAP_ADAPTERS:?set SWAP_ADAPTERS}; do
+        lora="$lora $pair"
+        models="$models ${pair%%=*}=${pair%%=*}"
+    done
+    stop_server
+    record swap-serve env REVISION="$REVISION" GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES="$IMAGES" LORA="${lora# }" \
+        VLLM_ARGS="--max-loras 4" bash abc-halo/infra/sky/serve_halo.sh "$MODEL"
+    record swap-ask "${EXEC[@]}" bash -c "python $P/ask.py --requests '$st/states/requests.jsonl' --models$models \
+        --contract $PILOT_CONTRACT --out '$st/replies.jsonl' > '$st/ask.log' 2>&1"
+    record swap-score "${EXEC[@]}" bash -c "python $P/score.py --replies '$st/replies.jsonl' --states '$st/states' \
+        --out '$st/probe.json' > '$st/score.log' 2>&1"
+    log "swap: $(tail -1 "$st/score.log")"
+    stop_server
+}
+
 model() {  # model NAME SUITE...
     local name="$1"
     shift
@@ -366,6 +389,7 @@ print(json.dumps({"train_loss_mean_per_save_interval": [(lo, mean([l for s, l in
 EOF2
     ;;
 stop) stop_server ;;
+swap) swap ;;
 all)
     prep
     data
