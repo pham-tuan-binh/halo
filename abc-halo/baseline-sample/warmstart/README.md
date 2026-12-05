@@ -287,6 +287,29 @@ swapped; the c3-trained adapter barely does, and redacting the earlier
 coordinates in the text helps it. Training without unseen-image readings did not
 move the correction loop onto the image.
 
+### The teacher-v5 c3 mix, 9B against Gemma
+
+The 9B trained on exactly the rows smoke27's Gemma-4-26B-A4B warm start used
+(teacher-v5 scratch and student-state episodes in the carried target mode,
+teacher-v4-c3, 12,000 perception rows without offset questions; 21,420 train /
+1,122 held-out rows by episode), one pass (2,678 steps, 6 h 08 min on one H100,
+peak 44.5 GB), evaluated under `signal-v3.yaml` (`results/v5mix-*.json`).
+Halo's VLM dataset map overflowed Arrow's 2 GB per-array limit on this mix
+(8-9-image rows contiguous in one preprocessing shard); `split_rows.py --shuffle`
+fixed it without changing the rows or the split.
+
+| suite | 9B | Gemma (smoke27) |
+| --- | --- | --- |
+| reach_above / reach | 0.537 / 0.420 | 0.652 / 0.585 |
+| reach pooled | 0.479 [0.414, 0.545] | 0.619 [0.547, 0.684] |
+| touch / grasp_lift | 0.647 / 0.300 | 0.743 / 0.375 |
+| full tasks (42 rows) | 10/336 | 17/336 |
+
+This is the 9B's best reach result (+0.075 [+0.015, +0.141] over the c3
+controlled test). Its check-turn estimates still do not rank with the true error
+(0.00; direction 0.52); Gemma's do (percept's probe). For full tasks the 9B's best
+remains arm (b) + traj-v2 under v2.
+
 ## Memorisation versus skill
 
 **Copies** (`memo.py`, `results/memo.json`). Cells are the code blocks; numbers
