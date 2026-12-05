@@ -195,7 +195,7 @@ def episode_tags(episode: dict[str, Any]) -> dict[str, Any]:
     return {
         "sdk_profile": (episode.get("env_config") or {}).get("sdk_profile"),
         "family": spec.get("family"),
-        "rung": spec.get("rung"),
+        "rung": spec.get("rung") or "full",  # a catalogue task is the full task
         "perturbation": (pert.get("preset") if isinstance(pert, dict) else pert) or "none",
         # v2 traces carry no tag: their readings were noised at the measured scale.
         "reading_source": meta.get("reading_source", "noised"),
