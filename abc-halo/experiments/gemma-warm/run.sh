@@ -17,7 +17,7 @@
 # (adapter + optimizer) every SAVE (250) steps, eval loss every SAVE steps on the 5 % held-out episodes.
 # Evals: the warm-start study's fixed rows (warmstart/run.sh data: reach seed 1602 x 100, touch/grasp_lift seed 1603
 # x 32, 42 full-task rows seed 1604; sha256 checked against bigbase/rows.sha256), 8 samples, unaided, contract v3
-# (signal-v3.yaml), served by Halo's vLLM image with data parallelism over the VM's GPUs.
+# (signal-v3.yaml), served by Halo's vLLM image on one GPU (DP=N: data parallelism, failed for Gemma here).
 # Environment: OUT (<scratch>/abc-runs/gemma-warm), DATA (<scratch>/gwdata: the data bucket), CKPT (<scratch>/gwckpt:
 # the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8). Every step appends a line to
 # $OUT/record.jsonl (step, commit, start, seconds, rc); GPU memory is sampled every 2 s during training.
@@ -173,7 +173,7 @@ serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image, data pa
     curl -sf localhost:8000/v1/models 2>/dev/null | grep -q "\"id\":\"$model\"" && return 0
     mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
     stop_server
-    gpus=$(nvidia-smi -L | wc -l)
+    gpus="${DP:-1}"   # DP=2 crash-looped on Gemma in the compose setup (NCCL 'invalid usage' at worker start)
     local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 --data-parallel-size $gpus $rev $SERVE"
     log "serve $name: $model gpus=$gpus mem=$MEM args: $extra"
     HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES="$(seq -s, 0 $(( gpus - 1 )))" \
