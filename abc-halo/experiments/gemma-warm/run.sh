@@ -141,16 +141,27 @@ ckpt_of() {  # ckpt_of stepN: the checkpoint directory on disk, else from the bu
     echo "$d"
 }
 
-merge() {  # merge stepN: the adapter folded into the base (streaming), with the processor beside it
-    local merged="$OUT/merged/$1" t0
-    [ -f "$merged/config.json" ] && return 0
+local_adapter() {  # local_adapter stepN: the adapter (waiting for training to save it) copied onto local disk
+    local ck adapter="$OUT/adapters/$1" t0
+    [ -f "$adapter/adapter_model.safetensors" ] && { echo "$adapter"; return 0; }
     t0=$(date +%s)
-    until [ -f "$(ckpt_of "$1")/trainer_state.json" ]; do   # a queued eval waits for training to get there
-        [ $(( $(date +%s) - t0 )) -lt 7200 ] || { log "merge $1: no checkpoint after 2 h"; return 1; }
+    # A bucket copy appears file by file: wait for every file the merge or the server reads.
+    until ck=$(ckpt_of "$1") && [ -f "$ck/trainer_state.json" ] && [ -f "$ck/adapter_model.safetensors" ] \
+        && [ -f "$ck/adapter_config.json" ]; do
+        [ $(( $(date +%s) - t0 )) -lt 7200 ] || { echo "no checkpoint $1 after 2 h" >&2; return 1; }
         sleep 60
     done
+    sleep 30
+    sudo mkdir -p "$adapter" && sudo cp "$ck"/adapter_* "$ck/trainer_state.json" "$adapter/"
+    echo "$adapter"
+}
+
+merge() {  # merge stepN: the adapter folded into the base (streaming), with the processor beside it
+    local merged="$OUT/merged/$1" adapter
+    [ -f "$merged/config.json" ] && return 0
+    adapter=$(local_adapter "$1")
     record "merge-$1" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
-        --adapter_dir "$(ckpt_of "$1")" --output_dir "$merged" --base_revision "$REV"
+        --adapter_dir "$adapter" --output_dir "$merged" --base_revision "$REV"
     "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
 AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[1])" "$merged"
 }
@@ -227,7 +238,7 @@ judged() {  # judged NAME: the manifest's eval command, base or an adapter
             args=(--model "$OUT/merged/$1" --chat-template "$TEMPLATE" --reasoning-parser "$PARSER" --server-args "$SERVE")
             tag="$1-merged"
         else
-            args+=(--adapter "$(ckpt_of "$1")")
+            args+=(--adapter "$(local_adapter "$1")")
         fi
     fi
     stop_server

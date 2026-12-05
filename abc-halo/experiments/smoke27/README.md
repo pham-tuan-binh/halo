@@ -97,3 +97,54 @@ in the teacher's format and cells executing (trajectory read). Success 0/40 afte
 check, not a result.
 
 Spot VMs in europe-west2 were preempted twice in ~1.5 h (once mid-eval, once while serving the base model).
+
+### Judged eval (`python abc-halo/run.py judged-eval`)
+
+`judged_eval.py` had the 9B baked in, fixed (the 9B path is unchanged):
+1. It passed the pilot contract (`model_name_or_path: Qwen/Qwen3.5-9B`, `model_revision: c2022…`) unchanged, and the
+   episode side loads its stop-token tokenizer from those two keys (`halo/entrypoints/eval_contract.py`): a Gemma run
+   would have asked the Gemma repo for the 9B's revision. Now a copy of the contract with the evaluated model's id and
+   revision (`<out>/contract.yaml`); for the 9B the copy has the same keys and values (one comment line dropped).
+2. The chat template and vLLM reasoning parser were Qwen's, hard-coded; now `MODEL_SERVING` (hub id → template,
+   parser, extra vLLM flags) with `--chat-template` / `--reasoning-parser` overrides. A checkout-path template is
+   copied to scratch for the server.
+3. `--limit-mm-per-prompt.image 6` was fixed; now `--max-images` (6; contract v3 needs 24).
+4. Qwen3.8-27B on one H100 needs `--max-num-seqs 256` (see below), in `MODEL_SERVING`.
+5. The host side needs Python ≥ 3.11: on the VMs run it as `uv run --no-project --python 3.12 python abc-halo/run.py …`
+   (README's `abc` alias), which `run.sh judged` does.
+
+| model (seed 1, base) | episodes | invalid | success | mean reward | wall (1x H100, serving incl.) |
+|---|---|---|---|---|---|
+| Gemma-4-26B-A4B | 200 | 0 | 0.04 | 0.0926 | 1,079 s |
+| Qwen3.8-27B | 200 | 0 | 0.085 | 0.1403 | 1,315 s |
+
+The judges' rerun of this command needs one H100 for either model (`halo:vllm-0.32.0`, 0.90 / 0.92 of the GPU).
+
+## Qwen3.8-27B (fallback)
+
+- CPU: SFT config_ok, `labels_ok` with `qwen3.5-native.jinja`; dense `qwen3_5` is admitted by the image-observation
+  GRPO patch (`resolve_image_row_family` ok, 300 placeholders per frame, count check matches).
+- **SFT on one H100:** OOM at the default (fp32 logits of the 248k vocabulary, 11.2 GiB, 65.3 GB allocated). `qwen3_5`
+  is not one of the wrappers Halo forces the fused loss off for, so one config line fixes it:
+  `liger_kernel_config: {fused_linear_cross_entropy: true, cross_entropy: false}` (run.sh `CONFIG_APPEND`). 40 steps x 8
+  rows: loss 0.930 → 0.086, eval loss 0.0860, **31.5 s/step**, **peak 68.9 GB**, 159.4M trainable (0.58 %).
+- Merge 212 s; vLLM crash-looped first: `max_num_seqs (1024) exceeds available Mamba cache blocks (357)` at 0.92 of an
+  H100 (linear-attention layers take one block per sequence). `--max-num-seqs 256` (models.sh `SERVE`,
+  `MODEL_SERVING`) fixes it: served in 160-170 s.
+- Eval slice (10 reach rows x 4, unaided, c3): tuned 40 episodes in 392 s, base 40 in 259 s; 0 invalid, 0 generation
+  errors each; success 2/40 both (a plumbing check).
+- **GRPO 2-step smoke: not run.** It needs a trainer GPU and a separate vLLM GPU (one a3-highgpu-2g). On one H100 the
+  trainer would hold 51 GB of weights plus 15k-token image rows, where the 9B's image GRPO already sat at 79.5 GB
+  (Q11), and GRPO's log-prob pass does not use the SFT fused loss: it would most likely need the trainer on 2 GPUs
+  (FSDP2) + 1-2 for vLLM, i.e. a3-highgpu-4g. With Gemma primary and Gemma's image GRPO refused by our patch, I spent
+  the budget on the Gemma warm start instead.
+
+## Cost per optimizer step (8 rows of the smoke mix, catalogue spot, europe-west2)
+
+| model | layout | s/step | $/h | $/step | 728 steps (9B exposure) | 1,823 steps (mix-v1) |
+|---|---|---|---|---|---|---|
+| Gemma-4-26B-A4B | 2x H100 ZeRO-3 | 9.05 | 6.45 | 0.016 | 1.8 h, $11.8 | 4.6 h, $29.6 |
+| Qwen3.8-27B | 1x H100, fused loss | 31.5 | 3.22 | 0.028 | 6.4 h, $20.5 | 16.0 h, $51.4 |
+
+Projections are step time x steps at the smoke rows' lengths (median 8.6k tokens); the real Gemma mix (median 4.4k,
+perception rows included) ran at ~6.3-7.6 s/step (gemma-warm).
