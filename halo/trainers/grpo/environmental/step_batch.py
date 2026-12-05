@@ -357,9 +357,7 @@ class StepBatchMixin:
         prompt_completion_ids = torch.cat([prompt_ids, completion_ids], dim=1)
         images = None
         if any(row.images is not None for row in rows):
-            images = stack_turn_images(
-                [row.images for row in rows], prompt_completion_ids, self._image_rows.image_token_id
-            )
+            images = stack_turn_images([row.images for row in rows], prompt_completion_ids, self._image_rows)
         return StepRows(
             prompt_ids=prompt_ids,
             completion_ids=completion_ids,

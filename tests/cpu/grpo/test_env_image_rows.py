@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """Environmental GRPO on image observations: per-turn rows rebuilt with the images each request carried, the
 placeholder-count check, the refusals of every path that would train a row image-blind, the stacked round's images
-through scoring and TRL's buffer shuffle, and the loss forward on a tiny Qwen3-VL that must see them."""
+through scoring and TRL's buffer shuffle, and the loss forward on a tiny Qwen3-VL and a tiny Gemma 4 that must see
+them."""
 
 import types
 
@@ -25,6 +26,7 @@ from halo.trainers.grpo.environmental.step_batch import _row_on_device
 from halo.trainers.grpo.environmental.trajectory_tokenize import single_trajectory_row
 from halo.trainers.grpo.environmental.turn_images import (
     IMAGE_GRID_KEY,
+    IMAGE_POSITIONS_KEY,
     NUM_IMAGES_KEY,
     PIXEL_VALUES_KEY,
     TOKEN_TYPES_KEY,
@@ -36,8 +38,8 @@ from halo.trainers.grpo.environmental.turn_images import (
 )
 from tests.common.env_grpo_batch import batch_host, build, episode
 from tests.common.env_grpo_batch import row as text_row
-from tests.common.env_image_rows import image_rows_host, tiny_image_setup
-from tests.common.image_episodes import PLACEHOLDERS_PER_IMAGE, SAMPLED_IDS, image_episode, png_data_uri
+from tests.common.env_image_rows import image_family_cases, image_rows_host
+from tests.common.image_episodes import SAMPLED_IDS, image_episode, png_data_uri
 
 CPU = torch.device("cpu")
 _BLOCKERS = {
@@ -50,8 +52,18 @@ _BLOCKERS = {
 
 
 @pytest.fixture(scope="module")
-def tiny():
-    return tiny_image_setup()
+def cases():
+    return image_family_cases()
+
+
+@pytest.fixture(params=["qwen3_vl", "gemma4"])
+def case(request, cases):
+    return cases[request.param]
+
+
+@pytest.fixture(scope="module")
+def tiny(cases):
+    return cases["qwen3_vl"].processor, cases["qwen3_vl"].model
 
 
 def _rows(host, results: list[RolloutResult]):
@@ -72,10 +84,21 @@ def test_image_rows_are_off_by_default_and_refused_beside_every_blind_path(subte
             AsyncRolloutConfig(train_on_image_observations=True, **fields)
 
 
-def test_only_a_supported_vision_family_with_its_image_processor_builds_rows(tiny):
+def test_only_a_supported_vision_family_with_its_image_processor_builds_rows(tiny, cases):
     processor, model = tiny
     family = resolve_image_row_family(model, processor.image_processor)
-    assert (family.image_token_id, family.merge_size) == (processor.image_token_id, 2)
+    assert (family.image_token_id, family.grid_key, family.patches_per_placeholder) == (
+        processor.image_token_id,
+        IMAGE_GRID_KEY,
+        4,
+    )
+    gemma = cases["gemma4"]
+    family = resolve_image_row_family(gemma.model, gemma.processor.image_processor)
+    assert (family.image_token_id, family.grid_key, family.patches_per_placeholder) == (
+        gemma.processor.image_token_id,
+        IMAGE_POSITIONS_KEY,
+        9,
+    )
 
     dense_qwen35 = torch.nn.Module()
     dense_qwen35.config = Qwen3_5Config()
@@ -89,9 +112,9 @@ def test_only_a_supported_vision_family_with_its_image_processor_builds_rows(tin
         resolve_image_row_family(model, None)
 
 
-def test_each_turn_row_carries_exactly_the_images_its_request_showed(tiny):
+def test_each_turn_row_carries_exactly_the_images_its_request_showed(case):
     """Uncapped, turn 2's prompt shows both frames; capped to one, only the second: the row follows the engine."""
-    processor, model = tiny
+    processor, model = case.processor, case.model
     for cap, expected in ((None, [[1], [1, 2]]), (1, [[1], [2]])):
         env_kwargs = {} if cap is None else {"max_prompt_images": cap}
         result = image_episode(processor, env_kwargs)
@@ -101,22 +124,23 @@ def test_each_turn_row_carries_exactly_the_images_its_request_showed(tiny):
 
         assert [row.completion_ids.tolist() for row in rows] == [SAMPLED_IDS, SAMPLED_IDS]
         for row, seeds in zip(rows, expected, strict=True):
-            assert row.images.image_grid_thw.size(0) == len(seeds)
+            assert row.images.grid.size(0) == len(seeds)
             placeholders = int((row.prompt_ids == processor.image_token_id).sum())
-            assert placeholders == PLACEHOLDERS_PER_IMAGE * len(seeds)
+            assert placeholders == case.placeholders_per_image * len(seeds)
             reference = processor.image_processor(
                 images=[_decoded(result, seed) for seed in seeds], return_tensors="pt"
             )
             torch.testing.assert_close(row.images.pixel_values, reference["pixel_values"])
+            torch.testing.assert_close(row.images.grid, reference[host._image_rows.grid_key])
 
 
 def _decoded(result: RolloutResult, seed: int):
     return decode_image(result.trajectory.images[image_id(png_data_uri(seed))]).convert("RGB")
 
 
-def test_a_placeholder_count_the_processor_does_not_make_fails_the_step(tiny):
+def test_a_placeholder_count_the_processor_does_not_make_fails_the_step(case):
     """An engine that resized differently would run the tower against the wrong tokens: the step raises."""
-    processor, model = tiny
+    processor, model, expected = case.processor, case.model, case.placeholders_per_image
     result = image_episode(processor)
     turn = next(m for m in result.trajectory.messages if m.role == "assistant")
     first = turn.prompt_token_ids.index(processor.image_token_id)
@@ -126,7 +150,9 @@ def test_a_placeholder_count_the_processor_does_not_make_fails_the_step(tiny):
     _rows(host, [result])
 
     with pytest.raises(
-        ValueError, match=r"holds 3 image placeholder tokens, and the trainer's image processor makes 4"
+        ValueError,
+        match=rf"holds {expected - 1} image placeholder tokens, and the trainer's image processor makes "
+        rf"{expected} ",
     ):
         host._batch_errors.reject()
 
@@ -212,7 +238,7 @@ def test_stacked_images_follow_their_rows_through_selection():
         TurnImages(torch.cat([torch.full((8, 3), 2.0), torch.full((4, 3), 3.0)]), torch.cat([wide, small])),
     ]
     ids = torch.tensor([[0, 9, 0], [9, 9, 0], [9, 0, 0]])
-    images = stack_turn_images(rows, ids, image_token_id=9)
+    images = stack_turn_images(rows, ids, types.SimpleNamespace(image_token_id=9, grid_key=IMAGE_GRID_KEY))
 
     assert images[NUM_IMAGES_KEY] == [0, 1, 2]
     assert images[TOKEN_TYPES_KEY].tolist() == [[0, 1, 0], [1, 1, 0], [1, 0, 0]]
@@ -224,11 +250,32 @@ def test_stacked_images_follow_their_rows_through_selection():
     assert select_image_rows(images, [0]) is None, "a selection showing no image must send no patch tensor"
 
 
+def test_stacked_patch_positions_follow_their_rows_through_selection():
+    """Gemma 4's layout, one padded patch block and one position block per image: a permutation of rows takes each
+    row's own blocks."""
+
+    def frames(*values: float) -> TurnImages:
+        return TurnImages(
+            torch.stack([torch.full((6, 3), value) for value in values]),
+            torch.stack([torch.full((6, 2), int(value)) for value in values]),
+        )
+
+    family = types.SimpleNamespace(image_token_id=9, grid_key=IMAGE_POSITIONS_KEY)
+    images = stack_turn_images([frames(1.0), None, frames(2.0, 3.0)], torch.tensor([[9], [0], [9]]), family)
+
+    assert set(images) == {PIXEL_VALUES_KEY, IMAGE_POSITIONS_KEY, NUM_IMAGES_KEY, TOKEN_TYPES_KEY}
+    picked = select_image_rows(images, [2, 1, 0])
+    assert picked[NUM_IMAGES_KEY] == [2, 0, 1]
+    assert picked[PIXEL_VALUES_KEY][:, 0, 0].tolist() == [2.0, 3.0, 1.0]
+    assert picked[IMAGE_POSITIONS_KEY][:, 0, 0].tolist() == [2, 3, 1]
+    assert IMAGE_GRID_KEY not in picked
+
+
 def test_the_step_batch_hands_the_loss_forward_its_images():
     """The batch TRL's loss reads carries the stacked image keys beside the rows, a text row counting no image."""
     image_row = text_row([4, 5])._replace(images=TurnImages(torch.ones(4, 3), torch.tensor([[1, 2, 2]])))
     host = batch_host([image_row, text_row([6, 7])], torch.zeros(2, 2), training=True)
-    host._image_rows = types.SimpleNamespace(image_token_id=4)
+    host._image_rows = types.SimpleNamespace(image_token_id=4, grid_key=IMAGE_GRID_KEY)
     referenced = []
     host._compute_ref_logps = lambda ids, mask, keep, order, plan=None, images=None: referenced.append(images)
 
@@ -277,16 +324,19 @@ def _round(processor, model, seeds: tuple[tuple[int, int], ...]):
     return host, host._stack_rows(rows, CPU)
 
 
-def test_the_round_trains_on_its_images_end_to_end(tiny):
+def test_the_round_trains_on_its_images_end_to_end(case):
     """Two episodes of two image turns plus a dummy row: the no-grad pass scores them in a dealt order, TRL's buffer
     shuffles and splits them, and each micro-batch's loss forward reproduces its rows' scores, with every image reaching
     the tower and the tower taking a gradient."""
-    processor, model = tiny
+    processor, model = case.processor, case.model
     host, step = _round(processor, model, ((1, 2), (3, 4)))
     assert step.images[NUM_IMAGES_KEY] == [1, 2, 1, 2, 0]
 
     seen: list[int] = []
-    hook = model.model.visual.register_forward_pre_hook(lambda _m, args: seen.append(args[0].size(0)))
+    hook = case.tower.register_forward_pre_hook(
+        lambda _m, args, kwargs: seen.append(case.tower_images(args[0] if args else kwargs["pixel_values"])),
+        with_kwargs=True,
+    )
     order = torch.tensor([3, 0, 4, 2, 1])
     model.eval()
     with torch.no_grad():
@@ -298,8 +348,7 @@ def test_the_round_trains_on_its_images_end_to_end(tiny):
             order,
             images=step.images,
         )
-    patches_per_image = 16
-    assert sum(seen) == patches_per_image * 6, "the no-grad pass must encode every image of the round once"
+    assert sum(seen) == 6, "the no-grad pass must encode every image of the round once"
 
     batch = {
         "row": torch.arange(5),
@@ -317,17 +366,18 @@ def test_the_round_trains_on_its_images_end_to_end(tiny):
         torch.testing.assert_close(logps.detach(), scored[micro["row"]], atol=1e-5, rtol=1e-4)
         loss = -(logps * micro["completion_mask"]).sum()
         loss.backward()
-        tower = model.model.visual.patch_embed.proj.weight.grad
+        tower = case.tower_weight()
         shows_images = sum(micro[NUM_IMAGES_KEY]) > 0
         assert (tower is not None and bool(tower.abs().sum() > 0)) == shows_images
     hook.remove()
     assert 0 not in seen, "a micro-batch with no image must forward no empty patch tensor"
 
 
-def test_the_scores_read_the_pixels_not_only_the_placeholders(tiny):
+def test_the_scores_read_the_pixels_not_only_the_placeholders(case):
     """Same text, same token ids, other frames: a row's log-probs move with its images, and drop to the image-blind
-    values when the image keys are withheld."""
-    processor, model = tiny
+    values when the image keys are withheld. A family whose image tokens attend each other reads that from the token
+    types: zeroed, the row scores causally."""
+    processor, model = case.processor, case.model
     model.eval()
     scores = []
     for seeds in ((1, 2), (5, 6)):
@@ -348,6 +398,13 @@ def test_the_scores_read_the_pixels_not_only_the_placeholders(tiny):
     real = step.completion_mask.bool()
     assert (scores[0] - scores[1])[real].abs().max() > 1e-4
     assert (scores[1] - blind)[real].abs().max() > 1e-4
+    if getattr(model.config.get_text_config(), "use_bidirectional_attention", None) == "vision":
+        causal = {**step.images, TOKEN_TYPES_KEY: torch.zeros_like(step.images[TOKEN_TYPES_KEY])}
+        with torch.no_grad():
+            causal_scores = host._scored_rows(
+                model, step.prompt_completion_ids, step.attention_mask, step.logits_to_keep, None, images=causal
+            )
+        assert (scores[1] - causal_scores)[real].abs().max() > 1e-4
 
 
 def test_a_text_batch_scored_by_a_text_only_trainer_still_refuses_images(tiny):
