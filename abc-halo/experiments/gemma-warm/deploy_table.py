@@ -9,7 +9,8 @@ Per suite and run: final pass (settled success at the end, the warm-start metric
 the goal state held at some control step), done() rate, stop precision (of the episodes the model ended with done(),
 the share whose final state passes; also with done() messages that admit failure left out), reached-then-left (passed
 at some point, final state fails), mean turns, how episodes ended. 95 % intervals resample eval rows (a row's samples
-together); the paired difference of the second run against the first on shared rows. Metric helpers are grpo-pilot's,
+together); paired differences on shared rows: the first run against ``--standard``, the second against the first.
+``--alias NAME=DIR`` reads a run's suite from another directory (a suite rerun under another tag). Metric helpers are grpo-pilot's,
 through ``baseline-sample/warmstart/analyze.py``.
 """
 
@@ -100,7 +101,9 @@ def main() -> None:
     p.add_argument("--standard", default=None, help="the same model's standard run (the detector ends episodes)")
     p.add_argument("--suites", nargs="*", default=["main", "rungs2", "full"])
     p.add_argument("--json", type=Path)
+    p.add_argument("--alias", nargs="*", default=[], help="RUN/SUITE=DIR: read that suite from DIR instead")
     a = p.parse_args()
+    alias = dict(x.split("=", 1) for x in a.alias)
     rng = random.Random(0)
     out, lines = {}, []
     head = ("| suite | run | episodes | final pass [95 %] | pass at any point [95 %] | done() rate | stop precision | "
@@ -110,7 +113,7 @@ def main() -> None:
         names = ([a.standard] if a.standard else []) + list(a.runs)
         rows = {}
         for name in names:
-            path = a.eval_root / name / suite
+            path = Path(alias[f"{name}/{suite}"]) if f"{name}/{suite}" in alias else a.eval_root / name / suite
             if not (path / "episodes.jsonl").exists():
                 continue
             eps = [e for e in pilot._episodes(path) if not e.get("invalid")]
@@ -126,6 +129,13 @@ def main() -> None:
                 f"{st['stop_precision']:.2f} | {st['claim_precision']:.2f} | "
                 f"{st['left_share']:.2f} / {st['left_of_ever']:.2f} | {st['turns']:.1f} | "
                 + ", ".join(f"{k} {v}" for k, v in ends.most_common()) + " |"
+            )
+        if a.standard in rows and a.runs[0] in rows:
+            d = _paired(rows[a.standard], rows[a.runs[0]], rng)
+            out[suite]["paired_vs_standard"] = d
+            lines.append(
+                f"| {suite} | {a.runs[0]} − {a.standard} (paired, {d['rows']} rows) | | "
+                f"{d['pass']['delta']:+.3f} [{d['pass']['ci'][0]:+.3f}, {d['pass']['ci'][1]:+.3f}] | | | | | | | |"
             )
         if all(n in rows for n in a.runs):
             d = _paired(rows[a.runs[0]], rows[a.runs[1]], rng)
