@@ -1,0 +1,31 @@
+# One H100 for the bigger-base-model study (inference only): Halo's vLLM image (or the Inkling 2 build) serving one
+# base model at a time, rollouts in the `abc-halo` container on the VM's CPUs. From the checkout root:
+#
+#   sky launch -c abc-bigbase abc-halo/baseline-sample/bigbase/bigbase.sky.yaml --use-spot -i 20 --down -y
+#   sky exec   abc-bigbase abc-halo/baseline-sample/bigbase/bigbase.sky.yaml --env STEP="model gemma4-26b main rungs2 full"
+#
+# Long work only as `sky exec` jobs: autostop ignores ssh sessions. setup = repro's host_setup.sh halo.
+name: abc-bigbase
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 500
+  disk_tier: high
+
+workdir: .
+
+envs:
+  STEP: none
+  PROCS: 8
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/baseline-sample/bigbase/run.sh $STEP
