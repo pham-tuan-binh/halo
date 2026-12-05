@@ -1197,7 +1197,10 @@ def contamination(args: argparse.Namespace) -> None:
     report["heldout_tasks"] = sorted({t for t, _ in pairs if t.startswith(HELDOUT_TASK_PREFIXES)})
     report["heldout_band"] = HELDOUT_PERTURBATION in perts
     bad += len(report["heldout_tasks"]) + int(report["heldout_band"])
-    bad += int(report["max_seed"] >= TRAIN_SEEDS[1])
+    # Eval and held-out rows draw seeds in [10,000, 30,000) (make_dataset.py); recording-derived
+    # sources (traj-v2) use seeds above every band, which cannot meet them.
+    report["seeds_in_eval_or_heldout_bands"] = sum(TRAIN_SEEDS[1] <= s < 30_000 for _, s in pairs)
+    bad += report["seeds_in_eval_or_heldout_bands"]
     (out / "contamination.json").write_text(json.dumps(report, indent=1))
     print("contamination", json.dumps({k: v for k, v in report.items() if k != "examples"}))
     if bad:
