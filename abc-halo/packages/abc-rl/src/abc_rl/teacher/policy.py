@@ -47,6 +47,10 @@ _OCCLUDED_M = 0.05
 UNREACHABLE_MARK = "cannot reach:"
 _EMPTY_GAP_M = 0.004  # fingers closer than this hold nothing
 _MAX_CORRECTIONS = 4
+#: teacher-v6 hold checks at the object's top, before any probe: image units per metre of the
+#: top camera at the workspace centre (measured at (0.30, 0, 0.05), unperturbed: u = -666 y,
+#: v = -790 x; 620-860 across the workspace), rounded, the same constant in every episode.
+NOMINAL_SCALE = ((0.0, -670.0), (-780.0, 0.0))
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,12 @@ class TeacherConfig:
     #: Stop with done() on the last turn when the goal is not confirmed. Contract v3 hides the
     #: turn count from the model, so its teacher keeps working until the cap ends the episode.
     stop_on_last_turn: bool = True
+    #: teacher-v6: a rung ends only on evidence. After the final motion a verify turn re-reads the
+    #: gripper and the target in the new image and calls done() stating the measured error, or
+    #: corrects; touch and grasp_lift decide from the finger gap; a full task reads the object
+    #: against the goal after the release. No stop is decided from a count of turns or
+    #: corrections, and none from the episode still running (the success detector is off).
+    verify_stop: bool = False
     #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
     tags: dict[str, Any] = field(default_factory=dict)
 
@@ -141,6 +151,10 @@ class TeacherPolicy:
         self.restored = bool(getattr(self.env, "options", {}).get("reset"))
         if self.restored:
             self.stage = "servo"
+        start = (getattr(self.env, "options", {}) or {}).get("reset") or {}
+        if self.config.verify_stop and start.get("type") == "goal":
+            # A start at (or a few cm from) the goal: judge from the first image whether to stop.
+            self.phase = "verify0"
         self.pending: str | None = None  # where a check's "close enough" branch leads
         self.derived: list[float] = []  # numbers computed from readings (leak scan exempts them)
         self.events: list[str] = []
@@ -207,11 +221,15 @@ class TeacherPolicy:
             and phase not in ("probe1", "carry_check")
         ):
             plan, cell = self._honest_stop("This is the last turn and the goal is not confirmed.")
-        elif UNREACHABLE_MARK in (observation.feedback or "") and phase in ("check", "low"):
+        elif UNREACHABLE_MARK in (observation.feedback or "") and phase in (
+            "check",
+            "low",
+            "verify",
+        ):
             plan, cell = self._turn_unreachable(observation)
         else:
             plan, cell = getattr(self, f"_turn_{phase}")(observation, readings)
-        reply = f"{plan}\n\n```python\n{cell.rstrip()}\n```"
+        reply = compose_reply(plan, cell)
         self.last_metadata = {
             "raw_text": reply,
             "teacher": {
@@ -234,6 +252,10 @@ class TeacherPolicy:
 
     # ------------------------------------------------------------------ privileged plumbing
     def _choose_arm(self) -> str:
+        start = (getattr(self.env, "options", {}) or {}).get("reset") or {}
+        arm = (start.get("params") or {}).get("arm")
+        if start.get("type") == "goal" and arm in ("left", "right"):
+            return arm  # the arm the start state put at (or near) the goal
         y = self.target.center[1]
         if abs(y) < 0.03:
             return str(self.rng.choice(["left", "right"]))
@@ -569,6 +591,16 @@ class TeacherPolicy:
                 f"take out the small remaining error while lowering to {z * 100:.1f} cm, then check again from close by",
                 "servo",
             )
+        if self.config.verify_stop and self.rung in ("reach_above", "reach"):
+            if self.rung == "reach_above":
+                z_expr, what = self.writer.n["hover"], "take out the remaining error at the hover height"
+            else:
+                z = max(0.015, h + float(self.rng.choice([-0.01, -0.005, 0.0])))
+                self.derived.append(z)
+                z_expr, what = fmt(z), f"descend to {z * 100:.1f} cm, taking out the remaining error"
+            self.final_z = z_expr
+            body = self.writer.descend_block(z_expr, then_close=False)
+            return body, self.say.settle(what), "verify"
         if self.rung == "reach_above":
             msg = f"The {self.arm} gripper hovers above {self.designator}; last measured error under tolerance."
             body = self.writer.descend_block(self.writer.n["hover"], then_close=False)
@@ -692,7 +724,12 @@ class TeacherPolicy:
         return plan, cell
 
     def _check_subtract(
-        self, idx: int, r: Readings, z_expr: str | None = None, body_close: tuple | None = None
+        self,
+        idx: int,
+        r: Readings,
+        z_expr: str | None = None,
+        body_close: tuple | None = None,
+        clear_z: str | None = None,
     ) -> tuple[str, str]:
         """teacher-v4: read the gripper and the target in this image, subtract in code, refit the map
         from every logged (pose, reading) pair, then correct or finish."""
@@ -742,6 +779,7 @@ class TeacherPolicy:
             absolute=(g, t),
             view=self.config.check_view,
             kept="carried" if carried else "hidden",
+            clear_z=clear_z,
         )
         self._expect(nxt)
         return plan, cell
@@ -808,7 +846,7 @@ class TeacherPolicy:
                 self.phase = nxt
         elif CORRECT_MARK in feedback:
             self.counts["corrections"] += 1
-            if self.counts["corrections"] > _MAX_CORRECTIONS:
+            if self.counts["corrections"] > _MAX_CORRECTIONS and not self.config.verify_stop:
                 self.phase = "stop"
 
     def _turn_low(self, obs: Observation, r: Readings) -> tuple[str, str]:
@@ -856,6 +894,8 @@ class TeacherPolicy:
 
     def _turn_grasp(self, obs: Observation, r: Readings) -> tuple[str, str]:
         gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
+        if gap > _EMPTY_GAP_M and self.rung == "touch" and self.config.verify_stop:
+            return self._gap_done(gap, f"the fingers are on {self.designator}", "Touching")
         if gap > _EMPTY_GAP_M and self.rung == "touch":
             return self._honest_stop("The fingers closed on something but no touch was detected.")
         if gap > _EMPTY_GAP_M and self.rung in ("carry_to", "full"):
@@ -871,6 +911,8 @@ class TeacherPolicy:
         gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
         if gap > _EMPTY_GAP_M and self.rung in ("carry_to", "full"):
             return self._turn_carry(obs, r)
+        if gap > _EMPTY_GAP_M and self.config.verify_stop:
+            return self._gap_done(gap, f"{self.designator} is held and lifted", "Holding")
         if gap > _EMPTY_GAP_M:
             return self._honest_stop("It is held but the lift did not complete the rung.")
         return self._regrasp(gap)
@@ -920,9 +962,15 @@ class TeacherPolicy:
         hidden = float(np.hypot(gx - tool[0], gy - tool[1])) < _OCCLUDED_M
         carried = not hidden and self.config.target_mode == "carried"  # the goal never moves
         goal = None if hidden or carried else self._read_goal()
-        if self.rung == "carry_to":
+        if self.rung == "carry_to" and self.config.verify_stop:
+            msg = f"Holding {self.designator} {words}: " + "{np.hypot(*err) * 100:.1f} cm from the goal centre in the last image."
+            body, what = f"done(f{msg!r})", "stop there and call done() with the measured error"
+        elif self.rung == "carry_to":
             msg = f"Holding {self.designator} {words}; last measured error under tolerance."
             body, what = f"done({msg!r})", "stop there and call done()"
+        elif self.config.verify_stop:
+            body = self._place_block()
+            what = "set it down, open the fingers and rise, then check where it rests in the new image"
         else:
             body, what = self._place_block(), "set it down, open the fingers, rise and call done()"
         plan = self.say.subtract(
@@ -955,7 +1003,7 @@ class TeacherPolicy:
             height_var="goal_h",
             kept="carried" if carried else "hidden",
         )
-        self._expect("end")
+        self._expect("place_check" if self.rung == "full" and self.config.verify_stop else "end")
         return plan, cell
 
     def _place_block(self) -> str:
@@ -966,11 +1014,103 @@ class TeacherPolicy:
             z = _grid(self.goal_h + 0.5 * self.height + 0.03)
         self.derived.append(z)
         msg = f"Placed {self.designator}; released and clear."
+        if self.config.verify_stop:
+            return self.writer.place_block(fmt(z), fmt(self.carry_z), None)
         return self.writer.place_block(fmt(z), fmt(self.carry_z), msg)
+
+    # ------------------------------------------------------------------ teacher-v6 stops
+    def _turn_verify(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """After the final motion: re-read in this image; done() stating the error, or correct."""
+        idx = len(self.sightings) - 1
+        success = (
+            f"the {self.arm} grasp point hovers over {self.designator}"
+            if self.rung == "reach_above"
+            else f"the {self.arm} grasp point is at {self.designator}"
+        )
+        msg = (
+            f"{success[0].upper() + success[1:]}: measured error "
+            + "{np.hypot(*err) * 100:.1f} cm in the last image."
+        )
+        body = f"done(f{msg!r})"
+        plan, cell = self._check_subtract(
+            idx,
+            r,
+            z_expr=self.final_z,
+            body_close=(body, "stop: call done() with the measured error", "end"),
+            clear_z=fmt(self.height + 0.04) if self.rung == "reach" else None,
+        )
+        rule = self.say.verify_rule(self._tol(), success)
+        return plan + " " + rule, cell
+
+    def _turn_verify0(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """A start near the goal, no earlier look: judge from this image with the table scale."""
+        idx = len(self.sightings) - 1
+        first = idx == 0 and not getattr(self, "_defined", False)
+        self._defined = True
+        g = self._read_gripper(idx)
+        t = self._read_target()
+        height = self._read_height()
+        tol = self.params["tol_m"]
+        cell = self.writer.verify0(
+            r,
+            idx,
+            g,
+            t,
+            height,
+            tol,
+            first=first,
+            success=(
+                f"The {self.arm} grasp point is at {self.designator}: "
+                "{np.hypot(*err) * 100:.1f} cm off, {up * 100:.1f} cm above its top, in this image."
+            ),
+            scale=NOMINAL_SCALE,
+        )
+        plan = self.say.verify0(
+            self.designator,
+            self._coords(t.value),
+            self.arm,
+            self._coords(g.value),
+            self.height,
+        ) + " " + self.say.verify_rule(tol, f"the {self.arm} gripper is already there")
+        self._expect("end")
+        return plan, cell
+
+    def _gap_done(self, gap: float, success: str, head: str) -> tuple[str, str]:
+        """touch / grasp_lift: the finger gap in the robot state is the evidence."""
+        self.phase = "end"
+        plan = self.say.gap_done(gap * 1000, success)
+        cell = self.writer.gap_done(f"{head} {self.designator}", self.params["above_m"])
+        return plan, cell
+
+    def _turn_place_check(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """Full task, after the release: where does the object rest relative to the goal?"""
+        self.phase = "end"
+        self.target = self.oracle.target()  # the object has moved since the reset
+        obj = self._read_target()
+        (gx, gy, _), words = region_goal(self.oracle)
+        goal = None if self.config.target_mode == "carried" else self._read_goal()
+        plan = self.say.place_check(
+            self.designator,
+            self._coords(obj.value),
+            self._coords(goal.value if goal else self.goal_reading),
+        )
+        if goal is None:
+            plan = self.say.carried("the goal", self._coords(self.goal_reading)) + " " + plan
+        tol = 0.05 if self.env.task.name == "grab_from_clutter" else 0.035
+        cell = self.writer.place_check(
+            r,
+            obj,
+            goal,
+            Reading("height_obj", "height", (self.height,), (self.target.top_z_m,)),
+            tol,
+            ok=f"Placed {self.designator} {words}: " + "{np.hypot(*err) * 100:.1f} cm from the goal in the last image.",
+            bad=f"Not completed: {self.designator} rests " + "{np.hypot(*err) * 100:.1f} cm from the goal in the last image.",
+        )
+        return plan, cell
 
     def _regrasp(self, gap_m: float) -> tuple[str, str]:
         self.counts["grasps"] += 1
-        if self.counts["grasps"] > 2:
+        if self.counts["grasps"] > 2 and not self.config.verify_stop:
             return self._honest_stop("Two grasps closed on nothing.")
         self.events.append("regrasp")
         self.phase = "check"
@@ -979,6 +1119,12 @@ class TeacherPolicy:
     def _turn_unreachable(self, obs: Observation) -> tuple[str, str]:
         self.counts["unreachable"] += 1
         self.events.append("unreachable")
+        if self.counts["unreachable"] > 2 and self.config.verify_stop:
+            d = float(np.hypot(*self._error_at(len(self.sightings) - 1))) * 100
+            self.derived.append(round(d / 100, 4))
+            return self._honest_stop(
+                f"The last reading puts the goal {d:.1f} cm from the {self.arm} grasp point, and three steps toward it were out of reach."
+            )
         if self.counts["unreachable"] > 2:
             return self._honest_stop("The goal stayed out of reach after shorter steps.")
         n = self.writer.n
@@ -1001,6 +1147,12 @@ class TeacherPolicy:
         self.phase = "end"
         msg = f"Not completed: {reason}"
         return self.say.stop(reason), self.writer.stop(msg)
+
+
+def compose_reply(plan: str, cell: str) -> str:
+    """The model-facing reply of one turn: the plan text, then the cell in one python block. The
+    one place a reply is composed (a reasoning passage before the code would go here)."""
+    return f"{plan}\n\n```python\n{cell.rstrip()}\n```"
 
 
 def _orients(yaw: float) -> list[tuple[float, float, float, float]]:

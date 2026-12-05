@@ -456,6 +456,7 @@ class CellWriter:
         target_var: str | None = None,
         height_var: str | None = None,
         kept: str = "hidden",
+        clear_z: str | None = None,
     ) -> str:
         """State the latest sighting (absolute, or the target's offset from the gripper),
         compute the remaining error, then correct or finish."""
@@ -509,9 +510,12 @@ class CellWriter:
         body.append("else:")
         body.append(f"    print({CORRECT_MARK!r})")
         p = f"{n['log']}[{idx}]"
-        step = self.move(
-            f"({p}[0] + {fmt(gain)} * err[0], {p}[1] + {fmt(gain)} * err[1], {z_expr})"
-        )
+        goal_xy = f"{p}[0] + {fmt(gain)} * err[0], {p}[1] + {fmt(gain)} * err[1]"
+        if clear_z is not None:
+            # At the object's height a sideways step would push it: up, over, back down.
+            for target in (f"({p}[0], {p}[1], {clear_z})", f"({goal_xy}, {clear_z})"):
+                body += ["    " + s for s in self._guarded(self.move(target))]
+        step = self.move(f"({goal_xy}, {z_expr})")
         body += ["    " + s for s in self._guarded(step)]
         body += ["    " + s for s in self._log_view(None)]
         body += ["    " + s for s in self.extra_view(view)]
@@ -617,16 +621,117 @@ class CellWriter:
         lines.append(self._print_log())
         return r.fill("\n".join(lines)) + "\n"
 
-    def place_block(self, z_expr: str, up_expr: str, message: str) -> str:
-        """Body for a full task's close branch (``err`` in scope): set down, release, rise, done."""
+    def place_block(self, z_expr: str, up_expr: str, message: str | None) -> str:
+        """Body for a full task's close branch (``err`` in scope): set down, release, rise, and
+        done(message); ``message`` None (teacher-v6) leaves the verdict to the next image."""
         n = self.n
         lines = [f"p = {n['log']}[-1]"]
         lines += self._guarded(self.move(f"(p[0] + err[0], p[1] + err[1], {z_expr})"))
         lines.append("robot.gripper(**{ARM: 1.0})")
         lines += self._guarded(self.move(f"(p[0] + err[0], p[1] + err[1], {up_expr})"))
         lines += self._log_view(None)
-        lines.append(f"done({message!r})")
+        if message is not None:
+            lines.append(f"done({message!r})")
         return "\n".join(lines)
+
+    # ------------------------------------------------------------------ teacher-v6 stops
+    def verify0(
+        self,
+        r: Readings,
+        idx: int,
+        g: Reading,
+        target: Reading,
+        height: Reading,
+        tol_m: float,
+        *,
+        first: bool,
+        success: str,
+        scale: tuple[tuple[float, float], tuple[float, float]],
+    ) -> str:
+        """A start near the goal: read both positions here; at the object's top the image offset
+        is horizontal error at the table scale. Within tolerance (and in the height band) done()
+        stating the error; otherwise lift clear, move over, come back down and look again."""
+        n = self.n
+        lines = []
+        if self.s.comments:
+            lines.append("# Already there? Judge from this image before moving.")
+        if first:
+            lines += self._helpers(0.0)
+            lines.append(
+                f"S = np.array({[list(row) for row in scale]})  # image units per metre, table scale"
+            )
+        lines.append(f"{n['target']} = {r.slot(target)}  # target in this view")
+        lines.append(f"{n['height']} = {r.slot(height)}  # height of its top")
+        if first:
+            lines.append(f"{n['log']}.append({self._where()})  # the pose of the first image")
+        lines.append(f"{n['pix']}[{idx}] = {r.slot(g)}  # grasp point in this view")
+        lines.append(f"p = {n['log']}[{idx}]")
+        lines.append(f"err = np.linalg.solve(S, np.subtract({n['target']}, {n['pix']}[{idx}]))")
+        lines.append(f"up = p[2] - {n['height']}")
+        lines.append(
+            "print(f'error {np.hypot(*err) * 100:.1f} cm, {up * 100:.1f} cm above the top', np.round(err, 3).tolist())"
+        )
+        lines.append(f"if np.hypot(*err) < {fmt(tol_m)} and -0.01 <= up <= 0.02:")
+        lines.append(f"    print({CLOSE_MARK!r})")
+        lines.append(f"    done(f{success!r})")
+        lines.append("else:")
+        lines.append(f"    print({CORRECT_MARK!r})")
+        clear, low = f"{n['height']} + 0.04", f"{n['height']} + 0.01"
+        for target_p in (
+            f"(p[0], p[1], {clear})",
+            f"(p[0] + err[0], p[1] + err[1], {clear})",
+            f"(p[0] + err[0], p[1] + err[1], {low})",
+        ):
+            lines += ["    " + x for x in self._guarded(self.move(target_p))]
+        lines += ["    " + x for x in self._log_view(None)]
+        return r.fill("\n".join(lines)) + "\n"
+
+    def gap_done(self, head: str, up_m: float) -> str:
+        """touch / grasp_lift: the gap the fingers stopped at decides; a miss opens and rises."""
+        lines = [
+            "w = getattr(robot.state(), ARM).gripper_width_m",
+            "print('finger gap (mm):', round(w * 1000, 1))",
+            "if w > 0.004:",
+            f"    done(f'{head}: the fingers stopped {{w * 1000:.1f}} mm apart.')",
+            "else:",
+            "    robot.gripper(**{ARM: 1.0})",
+            f"    p = {self._where()}",
+        ]
+        lines += ["    " + x for x in self._guarded(self.move(f"(p[0], p[1], p[2] + {fmt(up_m)})"))]
+        lines += ["    " + x for x in self._log_view(None)]
+        return "\n".join(lines) + "\n"
+
+    def place_check(
+        self,
+        r: Readings,
+        obj: Reading,
+        goal: Reading | None,
+        obj_h: Reading,
+        tol_m: float,
+        *,
+        ok: str,
+        bad: str,
+    ) -> str:
+        """Full task after the release: the object's top against the goal, through the map."""
+        n = self.n
+        lines = []
+        if self.s.comments:
+            lines.append("# Where does it rest? The object against the goal, in centimetres.")
+        lines.append(f"obj_px = {r.slot(obj)}  # the object's top in this view")
+        if goal is None:
+            lines.append("# goal_px is carried from the earlier clear view: the goal does not move")
+        else:
+            lines.append(f"goal_px = {r.slot(goal)}  # the goal in this view")
+        lines.append(f"obj_tall = {r.slot(obj_h)}  # its top above the surface it stands on")
+        lines.append(
+            f"err = np.linalg.solve({n['jac']}[:, :2], np.subtract(obj_px, goal_px) - {n['jac']}[:, 2] * obj_tall)"
+        )
+        lines.append("print(f'object to goal: {np.hypot(*err) * 100:.1f} cm', np.round(err, 3).tolist())")
+        lines.append(f"if np.hypot(*err) < {fmt(tol_m)}:")
+        lines.append(f"    done(f{ok!r})")
+        lines.append("else:")
+        lines.append(f"    done(f{bad!r})")
+        return r.fill("\n".join(lines)) + "\n"
 
     def stop(self, message: str) -> str:
         return f"done({message!r})\n"

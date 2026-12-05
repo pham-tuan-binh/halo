@@ -412,6 +412,60 @@ class Phrases:
             ]
         )
 
+    def settle(self, what: str) -> str:
+        """teacher-v6: after a final motion, the stop is decided in the next image."""
+        return self.pick(
+            [
+                f"{what}, then check it in the new image before stopping.",
+                f"{what}; whether to stop is decided from the next image, not assumed.",
+                f"{what}. The next look decides: within tolerance, I stop; otherwise I correct again.",
+            ]
+        )
+
+    def verify_rule(self, tol_m: float, success: str) -> str:
+        return self.pick(
+            [
+                f"If the measured error is under {tol_m * 100:.1f} cm, {success} and call done(); otherwise I correct and look again.",
+                f"Under {tol_m * 100:.1f} cm means {success}: done() with the measured error. Over it: one more correction.",
+                f"The cell decides from these two readings: under {tol_m * 100:.1f} cm I call done() stating the error, else I step by it.",
+            ]
+        )
+
+    def verify0(
+        self, designator: str, target_at: str, arm: str, gripper_at: str, height_m: float
+    ) -> str:
+        """teacher-v6, a start with no earlier look: judge from this image alone."""
+        head = self.pick(
+            [
+                f"First, is the {arm} gripper already there? In this image {designator} is at {target_at} and the {arm} grasp point at {gripper_at}.",
+                f"Before moving, check the start: {designator} reads {target_at}, the {arm} grasp point {gripper_at}.",
+                f"Read this view first: {designator} at {target_at}, {arm} grasp point at {gripper_at}.",
+            ]
+        )
+        how = self.pick(
+            [
+                f"At this height (top at about {height_m * 100:.1f} cm) the offset converts to centimetres with the table scale: roughly 7 image units per cm.",
+                f"Near the object's top ({height_m * 100:.1f} cm) the image offset is almost all horizontal error: about 7 units per cm.",
+            ]
+        )
+        return f"{head} {how}"
+
+    def gap_done(self, gap_mm: float, success: str) -> str:
+        return self.pick(
+            [
+                f"The fingers stopped {gap_mm:.1f} mm apart: something is between them, so {success}. The cell re-checks the gap and calls done().",
+                f"Finger gap {gap_mm:.1f} mm, not closed: {success}. Done, stating the gap.",
+            ]
+        )
+
+    def place_check(self, designator: str, obj_at: str, goal_at: str) -> str:
+        return self.pick(
+            [
+                f"Released. In this image {designator} reads {obj_at}; the goal is at {goal_at}. The cell converts the difference to centimetres and reports whether it rests there.",
+                f"After the release: {designator} at {obj_at}, goal at {goal_at}. I compare them in centimetres and call done() with what I measure.",
+            ]
+        )
+
     def stop(self, reason: str) -> str:
         return self.pick(
             [f"{reason} I stop and report it honestly.", f"{reason} I end the episode and say so."]

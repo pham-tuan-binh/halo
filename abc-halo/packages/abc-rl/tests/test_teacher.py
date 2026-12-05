@@ -239,3 +239,85 @@ def test_diversity_reports_phases_and_overlap():
     ]
     d = diversity(eps)
     assert d["by_phase"]["probe1"]["cells"] == 3 and d["episode_5gram_jaccard_mean"] is not None
+
+
+def test_v6_stop_cells_compile_and_decide_from_readings():
+    from abc_rl.teacher.policy import NOMINAL_SCALE, compose_reply  # noqa: PLC0415
+
+    w = CellWriter(
+        Style.sample(np.random.default_rng(0)), get_interface("minimal_v2_unaided"), "left"
+    )
+    g = Reading("g", "gripper", (480, 510), (480, 510))
+    t = Reading("t", "object", (500, 520), (500, 520))
+    h = Reading("h", "height", (0.05,), (0.05,))
+    first = w.verify0(
+        Readings(),
+        0,
+        g,
+        t,
+        h,
+        0.02,
+        first=True,
+        success="ok {np.hypot(*err):.3f}",
+        scale=NOMINAL_SCALE,
+    )
+    later = w.verify0(Readings(), 2, g, t, h, 0.02, first=False, success="ok", scale=NOMINAL_SCALE)
+    for cell in (first, later, w.gap_done("Holding the mug", 0.07)):
+        ast.parse(cell)
+    assert "S = np.array" in first and "S = np.array" not in later  # the scale is defined once
+    assert ".append(" in first and ".append(" not in later.split("else:")[0]  # pose logged once
+    assert "[2] = (480, 510)" in later
+    assert "done(f'ok" in first and "else:" in first  # the stop is a branch on the readings
+    place = w.place_check(
+        Readings(),
+        t,
+        None,
+        h,
+        0.035,
+        ok="placed {np.hypot(*err):.2f}",
+        bad="Not completed: {np.hypot(*err):.2f}",
+    )
+    ast.parse(place)
+    assert "goal_px is carried" in place and place.count("done(") == 2
+    check = w.check(
+        Readings(),
+        4,
+        None,
+        None,
+        0.02,
+        "done('x')",
+        "0.06",
+        1.0,
+        False,
+        absolute=(g, t),
+        clear_z="0.09",
+    )
+    ast.parse(check)
+    assert check.count("0.09") == 2  # up and over before the step at the object's height
+    reply = compose_reply("Plan.", "x = 1\n")
+    assert reply == "Plan.\n\n```python\nx = 1\n```"
+
+
+def test_execution_offset_moves_each_commanded_position_and_logs_it():
+    import types  # noqa: PLC0415
+
+    from abc_harness.contract import ArmTarget, Pose, Waypoint  # noqa: PLC0415
+    from abc_rl.backend.core import AbcBackend  # noqa: PLC0415
+
+    b = types.SimpleNamespace(execution_offset_m=0.0, _offset_rng=None, execution_offsets=[])
+    wps = [
+        Waypoint(left=ArmTarget(Pose((0.3, 0.1, 0.1)), 1.0)),
+        Waypoint(left=ArmTarget(Pose((0.3, 0.1, 0.05)))),
+    ]
+    assert AbcBackend._offset_waypoints(b, wps) == wps  # off by default
+    AbcBackend.set_execution_offset(b, 0.01, seed=3)
+    out = AbcBackend._offset_waypoints(b, wps)
+    ((dx, dy),) = b.execution_offsets  # one draw per arm and call
+    assert abs(dx) <= 0.025 and abs(dy) <= 0.025 and (dx, dy) != (0.0, 0.0)
+    for a, o in zip(wps, out, strict=True):
+        assert o.left.pose.position == (
+            a.left.pose.position[0] + dx,
+            a.left.pose.position[1] + dy,
+            a.left.pose.position[2],
+        )
+        assert o.left.gripper == a.left.gripper and o.right is None
