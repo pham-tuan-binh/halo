@@ -8,6 +8,8 @@
 #                                                           # checkpoint on disk or in the checkpoint bucket
 #   bash abc-halo/experiments/gemma-warm/run.sh eval NAME SUITE...   # NAME base|stepN; SUITE main|rungs2|full
 #   bash abc-halo/experiments/gemma-warm/run.sh percept NAME         # percept's check-turn probe on NAME
+#   bash abc-halo/experiments/gemma-warm/run.sh judged NAME          # python abc-halo/run.py judged-eval (seed 1) on NAME;
+#       stepN goes in as --adapter (vLLM LoRA), or JUDGED_MERGED=1 as the merged checkpoint
 #
 # Model row, template, LoRA targets: experiments/smoke27/models.sh (KEY, default gemma4-26b). Recipe:
 # configs/sft-image-lora.yaml (r32/a64 incl. native expert LoRA, lr 1e-4 cosine, 8 rows per optimizer step) with
@@ -140,8 +142,13 @@ ckpt_of() {  # ckpt_of stepN: the checkpoint directory on disk, else from the bu
 }
 
 merge() {  # merge stepN: the adapter folded into the base (streaming), with the processor beside it
-    local merged="$OUT/merged/$1"
+    local merged="$OUT/merged/$1" t0
     [ -f "$merged/config.json" ] && return 0
+    t0=$(date +%s)
+    until [ -f "$(ckpt_of "$1")/trainer_state.json" ]; do   # a queued eval waits for training to get there
+        [ $(( $(date +%s) - t0 )) -lt 7200 ] || { log "merge $1: no checkpoint after 2 h"; return 1; }
+        sleep 60
+    done
     record "merge-$1" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
         --adapter_dir "$(ckpt_of "$1")" --output_dir "$merged" --base_revision "$REV"
     "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
@@ -212,6 +219,25 @@ percept() {  # percept NAME: percept's check-turn probe (states, requests, the s
     OUT="$p" MODELS_ASK="$KEY-$1=$SERVED" VARIANTS="${PERCEPT_VARIANTS:-h-full h-prev h-donor q-off}" bash "$P/run.sh" ask score
 }
 
+judged() {  # judged NAME: the manifest's eval command, base or an adapter
+    local args=(--model "$HUB" --revision "$REV") tag="$1"
+    if [ "$1" != base ]; then
+        if [ "${JUDGED_MERGED:-0}" = 1 ]; then
+            merge "$1"
+            args=(--model "$OUT/merged/$1" --chat-template "$TEMPLATE" --reasoning-parser "$PARSER" --server-args "$SERVE")
+            tag="$1-merged"
+        else
+            args+=(--adapter "$(ckpt_of "$1")")
+        fi
+    fi
+    stop_server
+    log "judged $tag"
+    record "judged-$tag" env HALO_SCRATCH="$S" HF_HOME="$S/hf" ABC_DOCKER="sudo -E docker" \
+        "$HOME/.local/bin/uv" run --no-project --python 3.12 python abc-halo/run.py judged-eval "${args[@]}" --seed 1 \
+        --server-mem "$MEM" --out "$OUT/judged/$tag" ${JUDGED_ARGS:-} > "$OUT/judged-$tag.log" 2>&1
+    log "judged $tag: $(grep '^result' "$OUT/judged-$tag.log" | tail -1)"
+}
+
 case "${1:?usage: run.sh prep|train|eval NAME SUITE...|percept NAME|stop}" in
 prep) prep ;;
 stress) prep; stress ;;
@@ -219,6 +245,7 @@ train) prep; train ;;
 eval) shift; evaluate "$@" ;;
 merge) merge "$2" ;;
 percept) percept "$2" ;;
+judged) judged "$2" ;;
 stop) stop_server ;;
 *) echo "unknown step $1"; exit 2 ;;
 esac
