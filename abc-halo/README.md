@@ -959,6 +959,60 @@ Teacher successes from those states, 3,195 of 3,664:
 percept's probe found no view that makes the offset question readable (higher
 resolution, crops, wrist camera), so round 1 uses `check_view: top`.
 
+**Rollout contract v3 and the `-c3` row sets.** Halo's VLM SFT trains every assistant
+turn of a row, and rows under `signal-v2-frozen.yaml` drop the images of older turns. So
+a trained reply can state image coordinates for an image the row does not contain:
+3,810 such turns in teacher-v3's subtraction rows, measured by `unseen_image_readings`.
+`baseline-sample/signal/configs/signal-v3.yaml` changes two things:
+- every user turn keeps all its images (`image_history_turns: all`, `max_prompt_images: 24`);
+- no turn count or turn cap reaches the model (`show_turn_budget: false`), though the
+  environment still enforces the cap.
+
+v2 stays selectable. Rules for rows under v3:
+- `rows --full-episode-rows --require-seen-images` writes one row per episode and refuses
+  any row with an unseen-image reading;
+- a recorded teacher stop that relies on the turn count ("This is the last turn …") is
+  dropped;
+- `generate --hidden-turns` makes the teacher keep working until the cap instead.
+
+Two ways to re-render older sets:
+- `recontract` rebuilds full-history rows from per-turn v2 rows with no simulator. Row t
+  holds user turn t with its images. On a 12-episode slice the rebuild equals a direct v3
+  render message for message.
+- `infra/sft/render_c3.sh` re-renders a run whose traces exist.
+
+`infra/sft/teacher_v3sub_c3.sh` regenerates percept's subtraction draw at its commit, and
+`infra/sft/match_rows.py` keeps the episodes identical to a reference row set.
+
+**`teacher-v5`** (`infra/sft/teacher_v5.sh`, rows under v3 only) adds:
+- **Ladder.** `carry_to`, plus full `put_relative` and `grab_from_clutter` as carry and
+  release. The carry rungs close and lift in one cell so the episode fits 7 turns.
+- **Check variants**, tagged so they can be ablated:
+  - `target_mode: carried` keeps a static target's reading from the earlier clear view and
+    re-reads only the gripper; the target is re-read if it moved more than 1 cm.
+  - `first_move: big_miss` stops the first move at 30-50 % of the way, so the first check
+    follows a large miss.
+- **Occlusion rule.** Within 5 cm the target hidden under the gripper keeps its earlier
+  reading.
+- **More student-state starts**, weighted to close range and nudged objects.
+- **Perception rows** without offset questions, weighted to check states.
+- **A `contamination` stage** against the eval and held-out suites.
+
+```bash
+sky launch -c abc-teacher abc-halo/infra/sky/cpu.sky.yaml --infra gcp --cpus 96+ --memory 180+ --use-spot -i 20 --down -y --env TARGET=setup
+sky exec abc-teacher --name v5-scratch --env STAGE=scratch --env CARRIED=0.5 --env BIG_MISS=0.25 'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v5.sh'
+sky launch -c abc-teacher-gpu abc-halo/infra/sky/gpu.sky.yaml --infra gcp --gpus H100:1 --cpus 24+ --use-spot -i 20 --down -y --env TARGET=setup
+sky exec abc-teacher-gpu --name v5-student --env STAGE=student --env MODEL=Qwen/Qwen3.5-9B --env ADAPTER=/home/gcpuser/student-adapter \
+    --env STUDENT_ID=warmstart-v3-true/checkpoint-726 'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v5.sh'
+sky exec abc-teacher --name v5-carried --env STAGE=starts --env STARTS=/home/gcpuser/starts-v5.jsonl --env CARRIED=1 \
+    'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v5.sh'
+```
+
+The student stage serves any `MODEL`, with optional `REVISION` and `ADAPTER`; with no
+adapter it rolls out the base model itself. Measured numbers are in
+`docs/COORDINATION.md` (teacher-v5 notes) and in each run's `report.md`,
+`checks.json`, `contamination.json` and `sft-c3/manifest.json`.
+
 **SFT** (`configs/sft-teacher-qwen3.5-9b.yaml`, stock Halo SFT-VLM path, LoRA
 r 32 on the language model's q/k/v/o/gate/up/down, matching
 `docs/halo_gpu/abc-9b-image.yaml`; nothing from the abc-halo GRPO patch):
