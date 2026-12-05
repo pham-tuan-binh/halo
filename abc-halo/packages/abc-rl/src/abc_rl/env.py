@@ -128,6 +128,10 @@ class EnvConfig:
     backend: str = "abc"  # "abc" | "fake" (used when backend_factory is None)
     #: abc_rl.perturb preset name or {"preset": name, **overrides}; seeded by (task, seed, preset)
     perturbation: str | dict[str, Any] = "none"
+    #: True: the episode ends the moment the task's success check passes (the eval default). False
+    #: ("deployment mode", no success detector on a real robot): it ends only on done() or a budget;
+    #: ``ever_success`` and the settled success still record what happened.
+    end_on_success: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -735,7 +739,7 @@ class AbcCodeEnv:
         lim = self.limits
         terminated = truncated = False
         reason: str | None = None
-        if success_now:
+        if success_now and self.config.end_on_success:
             terminated, reason = True, "success"
         elif cell.done_requested:
             terminated, reason = True, "agent_done"

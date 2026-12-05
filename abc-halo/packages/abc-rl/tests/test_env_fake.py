@@ -89,6 +89,25 @@ def test_successful_handover_terminates_with_success_and_completed_verdict():
         assert info["final"]["ever_success"] and info["final"]["settled_success"]
 
 
+def test_deployment_mode_runs_past_success_until_done():
+    """end_on_success=False: the success check does not end the episode; done() does."""
+    with AbcCodeEnv(_config(end_on_success=False)) as env:
+        env.reset("handover", 1)
+        cells = fake_handover_cells(env.scene_config)
+        succeeded = False
+        for code in cells:
+            obs, reward, term, trunc, info = env.step(code)
+            succeeded = succeeded or info["task_success"]
+            if succeeded and not info["cell"]["done_requested"]:
+                assert not term and not trunc and info["terminal_reason"] is None
+                _assert_no_evaluator_leak(obs)
+        assert succeeded
+        if not term:
+            obs, reward, term, trunc, info = env.step("done('finished')")
+        assert term and info["terminal_reason"] == "agent_done"
+        assert info["final"]["ever_success"]
+
+
 def test_dropped_handover_has_dropped_verdict():
     with AbcCodeEnv(_config()) as env:
         env.reset("handover", 2)

@@ -82,6 +82,7 @@ class _Episode:
     physics_dt_s: float
     cell_statuses: dict[str, int] = field(default_factory=lambda: dict.fromkeys(CELL_STATUSES, 0))
     no_code_turns: int = 0
+    done_message: str | None = None  # the done(...) message, when a cell called done()
     final: dict[str, Any] | None = None
     handover_verdict: str | None = None
     invalid_reason: str | None = None
@@ -110,6 +111,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         enable_depth: bool = False,
         depth_source: str = "estimated",
         show_turn_budget: bool = True,
+        end_on_success: bool = True,
         **kwargs: Any,
     ):
         """``observation``: ``text`` (feedback text only) or ``image`` (also the top view and the
@@ -118,7 +120,9 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         into whole 32 px patches. ``image_history_turns``: user turns that keep their images in
         image mode (``"all"``: every turn keeps them); older ones become text placeholders.
         ``show_turn_budget: false`` (contract v3) keeps every turn count and the turn cap out of
-        the model's text; the cap is still enforced. ``backend: fake`` runs
+        the model's text; the cap is still enforced. ``end_on_success: false`` ("deployment mode")
+        lets an episode run on past the task's success check: it ends only on done() or the
+        (silent, with ``show_turn_budget: false``) cap. ``backend: fake`` runs
         ``abc_rl``'s kinematic stand-in (handover and bottle tasks only) for CPU tests.
         ``enable_depth`` renders depth for the ``full`` profile (scripted controllers).
         ``depth_source`` (``sim``, ``sim_noisy`` or ``estimated``; a row's context overrides it)
@@ -150,6 +154,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
         #: None keeps every user turn's images.
         self.image_history_turns = None if keep_all else int(image_history_turns)
         self.show_turn_budget = bool(show_turn_budget)
+        self.end_on_success = bool(end_on_success)
         if observation == "image" and not keep_all:
             # Older frames are dropped from the view, so a turn's prompt is no prefix of the next one's.
             self.rewrites_history_in_view = True
@@ -270,6 +275,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             backend=self.backend,
             enable_depth=self.enable_depth,
             depth_source=str(ctx.get("depth_source") or self.depth_source),
+            end_on_success=self.end_on_success,
         )
         physics = ctx.get("max_physics_steps") or spec.default_limits.max_physics_steps
         limits = EpisodeLimits(
@@ -321,6 +327,9 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             return self._infrastructure_failure(trajectory, episode, exc)
         status = obs.cell_status or "error"
         episode.cell_statuses[status] = episode.cell_statuses.get(status, 0) + 1
+        cell = info.get("cell") or {}
+        if cell.get("done_requested"):
+            episode.done_message = str(cell.get("done_message") or "")
         ended = terminated or truncated
         if ended:
             self._record_final(trajectory, episode, info)
@@ -406,6 +415,10 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             "no_code_turns": episode.no_code_turns,
             "invalid_reason": episode.invalid_reason,
             "rung_metrics": (final.get("settled_native") or {}).get("rung_metrics"),
+            "ever_success": bool(final.get("ever_success", False)),
+            "success_at_end": bool(final.get("success_at_end", False)),
+            "done_called": episode.done_message is not None,
+            "done_message": episode.done_message,
         }
 
     def rollout_metrics(self, trajectory: Trajectory) -> dict[str, float]:

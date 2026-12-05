@@ -19,7 +19,8 @@
 # x 32, 42 full-task rows seed 1604; sha256 checked against bigbase/rows.sha256), 8 samples, unaided, contract v3
 # (signal-v3.yaml), served by Halo's vLLM image on one GPU (DP=N: data parallelism, failed for Gemma here).
 # Environment: OUT (<scratch>/abc-runs/gemma-warm), DATA (<scratch>/gwdata: the data bucket), CKPT (<scratch>/gwckpt:
-# the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8). Every step appends a line to
+# the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8); evals: GPU/PORT (0/8000), MAXLEN
+# (vLLM context, 32768), TAG, MAX_TURNS, DEPLOY (see rollouts()). Every step appends a line to
 # $OUT/record.jsonl (step, commit, start, seconds, rc); GPU memory is sampled every 2 s during training.
 set -euo pipefail
 ROOT="$(pwd)"
@@ -70,8 +71,11 @@ sync_ckpts() {  # copy each complete checkpoint to the bucket once (a spot VM's 
         for d in "$OUT"/train/checkpoint-*; do
             [ -f "$d/trainer_state.json" ] && [ ! -f "$CKPT/$(basename "$d")/trainer_state.json" ] || continue
             sleep 30   # let the writer finish the directory
-            sudo cp -r "$d" "$CKPT/$(basename "$d").part" && sudo mv "$CKPT/$(basename "$d").part" "$CKPT/$(basename "$d")" \
-                && log "sync: $(basename "$d") -> bucket"
+            # No directory rename on the bucket mount (rclone left a file behind): copy in place, the completeness
+            # marker (trainer_state.json) last.
+            sudo mkdir -p "$CKPT/$(basename "$d")" \
+                && sudo cp -r $(ls -d "$d"/* | grep -v '/trainer_state.json$') "$CKPT/$(basename "$d")/" \
+                && sudo cp "$d/trainer_state.json" "$CKPT/$(basename "$d")/" && log "sync: $(basename "$d") -> bucket"
         done
         sleep 60
     done
@@ -133,7 +137,12 @@ PY
     return "$rc"
 }
 
-stop_server() { sudo HALO_SCRATCH="$S" docker compose -f docker-compose.vllm.yml down vllm-server >/dev/null 2>&1 || true; }
+# One server per (GPU, PORT): PORT 8000 is the compose file's default project, others get their own, so two evals
+# can share a 2-GPU VM (GPU=1 PORT=8001).
+GPU="${GPU:-0}" PORT="${PORT:-8000}"
+COMPOSE=(docker compose -f docker-compose.vllm.yml)
+[ "$PORT" = 8000 ] || COMPOSE=(docker compose -p "abc-vllm-$PORT" -f docker-compose.vllm.yml)
+stop_server() { sudo HALO_SCRATCH="$S" VLLM_PORT="$PORT" "${COMPOSE[@]}" down vllm-server >/dev/null 2>&1 || true; }
 
 ckpt_of() {  # ckpt_of stepN: the checkpoint directory on disk, else from the bucket
     local d="$OUT/train/checkpoint-${1#step}"
@@ -166,25 +175,28 @@ merge() {  # merge stepN: the adapter folded into the base (streaming), with the
 AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[1])" "$merged"
 }
 
-serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image, data parallel over the GPUs
-    local name="$1" model="$HUB" rev="--revision $REV" tpl="$S/templates/$(basename "$TEMPLATE")" gpus
+serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image on GPU $GPU (DP=N: data parallel), port $PORT
+    local name="$1" model="$HUB" rev="--revision $REV" tpl="$S/templates/$(basename "$TEMPLATE")" gpus devices
     if [ "$name" != base ]; then merge "$name"; model="$OUT/merged/$name"; rev=""; fi
     SERVED="$model"
-    curl -sf localhost:8000/v1/models 2>/dev/null | grep -q "\"id\":\"$model\"" && return 0
+    curl -sf "localhost:$PORT/v1/models" 2>/dev/null | grep -q "\"id\":\"$model\"" && return 0
     mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
     stop_server
     gpus="${DP:-1}"   # DP=2 crash-looped on Gemma in the compose setup (NCCL 'invalid usage' at worker start)
-    local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 --data-parallel-size $gpus $rev $SERVE"
-    log "serve $name: $model gpus=$gpus mem=$MEM args: $extra"
-    HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES="$(seq -s, 0 $(( gpus - 1 )))" \
+    devices="$GPU"
+    [ "$gpus" -gt 1 ] && devices="$(seq -s, 0 $(( gpus - 1 )))"
+    local extra="--chat-template $tpl --max-model-len ${MAXLEN:-32768} --limit-mm-per-prompt.image 24 \
+--data-parallel-size $gpus $rev $SERVE"
+    log "serve $name: $model gpus=$devices port=$PORT mem=$MEM args: $extra"
+    HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES="$devices" VLLM_PORT="$PORT" \
     VLLM_GPU_MEM="$MEM" VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER="$PARSER" VLLM_EXTRA_ARGS="$extra" \
-        sudo -E docker compose -f docker-compose.vllm.yml up -d vllm-server 2>&1 | tail -1
+        sudo -E "${COMPOSE[@]}" up -d vllm-server 2>&1 | tail -1
     local t0
     t0=$(date +%s)
-    until curl -sf localhost:8000/health >/dev/null; do
+    until curl -sf "localhost:$PORT/health" >/dev/null; do
         sleep 10
         if [ $(( $(date +%s) - t0 )) -gt 2400 ]; then
-            sudo docker compose -f docker-compose.vllm.yml logs --tail 80 vllm-server > "$OUT/serve-$name.fail.log" 2>&1
+            sudo HALO_SCRATCH="$S" VLLM_PORT="$PORT" "${COMPOSE[@]}" logs --tail 80 vllm-server > "$OUT/serve-$name.fail.log" 2>&1
             log "serve $name: FAILED"; stop_server; return 1
         fi
     done
@@ -196,16 +208,24 @@ data() {  # the warm-start study's fixed eval rows (same command and seeds), che
     (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/baseline-sample/bigbase/rows.sha256")
 }
 
-rollouts() {  # rollouts NAME SUITE ROWS
-    local res="$OUT/eval/$1/$2"
-    grep -q run_done "$res.log" 2>/dev/null && { log "$1/$2: done already"; return 0; }
-    sudo mkdir -p "$OUT/eval/$1"
-    log "$1/$2: $(wc -l < "$3") rows x $SAMPLES, unaided, $CONTRACT"
-    record "eval-$1-$2" "${EXEC[@]}" bash -c "python abc-halo/baseline-sample/rollouts/rollouts.py \
+rollouts() {  # rollouts NAME SUITE ROWS; TAG names the result directory (NAME$TAG), MAX_TURNS sets the (silent under
+    # c3) turn cap in a copy of the contract, DEPLOY=1 is deployment mode (the success check does not end an episode)
+    local tag="$1${TAG:-}" res contract="$CONTRACT" kwargs="{}"
+    res="$OUT/eval/$tag/$2"
+    grep -q run_done "$res.log" 2>/dev/null && { log "$tag/$2: done already"; return 0; }
+    sudo mkdir -p "$OUT/eval/$tag"
+    if [ -n "${MAX_TURNS:-}" ]; then
+        contract="$OUT/eval/$tag/contract-cap$MAX_TURNS.yaml"
+        sed "s/^max_turns: .*/max_turns: $MAX_TURNS/" "$CONTRACT" | sudo tee "$contract" > /dev/null
+        grep -q "^max_turns: $MAX_TURNS$" "$contract" || { log "no max_turns in $CONTRACT"; return 1; }
+    fi
+    [ "${DEPLOY:-0}" = 1 ] && kwargs='{"end_on_success": false}'
+    log "$tag/$2: $(wc -l < "$3") rows x $SAMPLES, unaided, $contract, env_kwargs $kwargs, port $PORT"
+    record "eval-$tag-$2" "${EXEC[@]}" bash -c "python abc-halo/baseline-sample/rollouts/rollouts.py \
         --rows '$3' --samples $SAMPLES --model '$SERVED' --contract-model '$HUB' --observation image \
-        --training-config $CONTRACT --processes $PROCS --concurrency $CONC --keep-trajectories 100 \
-        --request-timeout 600 --out '$res' > '$res.log' 2>&1"
-    log "$1/$2: $(tail -1 "$res.log")"
+        --training-config $contract --env-kwargs '$kwargs' --base-url http://localhost:$PORT/v1 \
+        --processes $PROCS --concurrency $CONC --keep-trajectories 100 --request-timeout 600 --out '$res' > '$res.log' 2>&1"
+    log "$tag/$2: $(tail -1 "$res.log")"
 }
 
 evaluate() {  # evaluate NAME SUITE...
