@@ -790,7 +790,14 @@ class TeacherPolicy:
         self._expect(nxt)
         return plan, cell
 
-    def _check_marker(self, idx: int, r: Readings) -> tuple[str, str]:
+    def _check_marker(
+        self,
+        idx: int,
+        r: Readings,
+        z_expr: str | None = None,
+        body_close: tuple | None = None,
+        clear_z: str | None = None,
+    ) -> tuple[str, str]:
         """Aided: the cell measured the gripper with marker_position; the target is re-read by eye."""
         target = None
         misread_fix = None
@@ -806,7 +813,7 @@ class TeacherPolicy:
             average = True
         else:
             average = False
-        body, words, nxt = self._close_action()
+        body, words, nxt = body_close or self._close_action()
         plan = self.say.check_marker(
             self.designator,
             self._coords(target.value) if target else None,
@@ -822,10 +829,11 @@ class TeacherPolicy:
             target,
             self._tol(),
             body,
-            self._z_expr(),
+            z_expr or self._z_expr(),
             self.params["gain"],
             self.style.refit,
             average_target=average,
+            clear_z=clear_z,
         )
         self._expect(nxt)
         return plan, cell
@@ -1049,13 +1057,16 @@ class TeacherPolicy:
             + "{np.hypot(*err) * 100:.1f} cm in the last image."
         )
         body = f"done(f{msg!r})"
-        plan, cell = self._check_subtract(
-            idx,
-            r,
-            z_expr=self.final_z,
-            body_close=(body, "stop: call done() with the measured error", "end"),
-            clear_z=fmt(self.height + 0.04) if self.rung == "reach" else None,
-        )
+        close = (body, "stop: call done() with the measured error", "end")
+        clear = fmt(self.height + 0.04) if self.rung == "reach" else None
+        if self.interface.gripper_by == "marker":
+            plan, cell = self._check_marker(
+                idx, r, z_expr=self.final_z, body_close=close, clear_z=clear
+            )
+        else:
+            plan, cell = self._check_subtract(
+                idx, r, z_expr=self.final_z, body_close=close, clear_z=clear
+            )
         rule = self.say.verify_rule(self._tol(), success)
         return plan + " " + rule, cell
 
@@ -1145,7 +1156,15 @@ class TeacherPolicy:
         self.counts["unreachable"] += 1
         self.events.append("unreachable")
         if self.counts["unreachable"] > 2 and self.config.verify_stop:
-            d = float(np.hypot(*self._error_at(len(self.sightings) - 1))) * 100
+            try:
+                d = float(np.hypot(*self._error_at(len(self.sightings) - 1))) * 100
+            except (ValueError, IndexError, np.linalg.LinAlgError):
+                d = None  # no map from eye readings (aided episodes read the marker)
+            if d is None:
+                where = f"{self.designator} reads {self._coords(self.target_reading)}"
+                return self._honest_stop(
+                    f"{where[0].upper() + where[1:]} and three steps toward it were out of reach."
+                )
             self.derived.append(round(d / 100, 4))
             return self._honest_stop(
                 f"The last reading puts the goal {d:.1f} cm from the {self.arm} grasp point, and three steps toward it were out of reach."
