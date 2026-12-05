@@ -48,3 +48,75 @@ optimizer step (per-device batch 1 x 2 GPUs x accumulation 4), one epoch = 2,678
 optimizer, 5.5 GB) every 250 steps copied to a persistent GCS bucket.
 
 - Memory ceiling, measured first (`stress`: the 16 longest rows, 14.3k-15.0k tokens, 6 steps): peak 73.8 / 73.4 GB.
+- Run (job `train`, no preemption): 2,678 steps, trainer runtime 22,290 s (job 22,993 s with load and 11 eval
+  passes), ~6.3-7.6 s/step (perception rows are short), **peak 74.1 / 73.3 GB** per GPU. Train loss (mean per 250
+  steps) 0.282 → 0.167 → 0.159 → 0.148 → 0.151 → 0.143 → 0.141 → 0.137 → 0.129 → 0.130 → 0.125; eval loss on the
+  1,122 held-out rows 0.1709 (250) → 0.1597 → 0.1531 → 0.1485 → 0.1448 → 0.1420 → 0.1353 → 0.1324 → 0.1304 → 0.1281
+  (2,500) → 0.1283 (2,678): flat over the last ~500 steps.
+- Checkpoints: `gs://abc-gwarm-ckpt-0/checkpoint-{250..2678}` (adapter 1.9 GB + optimizer 3.6 GB each). The copy to the
+  bucket first renamed a `.part` directory on the rclone mount, which left `optimizer_meta.pt` behind in every
+  `.part` (moved into place afterwards; run.sh now copies in place, `trainer_state.json` last). Resume was never needed.
+- Bugs hit and fixed on the way (run.sh): an orphaned `nvidia-smi` sampler kept a job alive; an empty glob under
+  `pipefail` killed `train`; a queued eval merged a checkpoint the bucket was still writing (now waits for the adapter
+  files and copies them locally); vLLM data parallelism over 2 GPUs crash-looped for Gemma (`NCCL error: invalid
+  usage`), so evals serve on one GPU. Every stage ends with exit 141 (SIGPIPE at script exit) after its outputs and
+  `record.jsonl` (rc 0) are written: sky shows FAILED; cosmetic, not chased.
+
+## Results
+
+Fixed rows of the warm-start study (sha256 = bigbase's), 8 samples, unaided, contract c3, our template for every model,
+merged adapters served by `halo:vllm-0.32.0` on one H100. `results/{main,rungs2,full}.md` (analyze.sh) hold every slice.
+
+| suite / slice | base Gemma | step1250 | step2678 [95 %] | Δ vs base, paired [95 %] |
+|---|---|---|---|---|
+| reach pooled (100 rows x 8) | 0.046 | 0.492 | **0.619** [0.547, 0.684] | +0.573 [+0.504, +0.640] |
+| reach / reach_above | 0.035 / 0.058 | 0.453 / 0.532 | 0.585 / 0.652 | +0.550 / +0.595 |
+| touch (17 rows x 8) | 0.154 | 0.654 | **0.743** [0.574, 0.882] | +0.588 [+0.441, +0.735] |
+| grasp_lift (15 rows x 8) | 0.008 | 0.300 | **0.375** [0.183, 0.575] | +0.367 [+0.167, +0.583] |
+| full tasks (42 rows x 8) | 0.000 | 0.027 | **0.051** [0.015, 0.092] | +0.051 [+0.015, +0.095] |
+
+- Full tasks by family (step2678): grab_from_clutter 0.175, handover 0.025, put_relative 0.013, bottle_placement 0,
+  bottle_throw 0 (objective 0.14-0.19 on handover and put_relative). The mix's episode rows by rung: reach_above 1,292, reach
+  2,105, touch 2,976, grasp_lift 3,353, carry_to 716, **full 100** (grab_from_clutter 45, put_relative 55; none of
+  handover, bottle placement or bottle throw).
+- Base Gemma with the hub template (bigbase's c3 reach run): 0.050; paired against ours +0.004 [−0.013, +0.021]: the
+  template does not change the base model.
+- Mean final distance on reach 18.2 → 6.3 cm; valid-cell rate 0.99 → 1.00; the model ends 17 % of reach episodes with
+  done() (base 88 %), because the success check ends most of them first (see "Deployment mode").
+- **Judged eval** (`run.py judged-eval --seed 1`, 200 episodes, 0 invalid): base 0.04 (mean reward 0.093) → merged
+  step2678 **0.535** (0.693); fixed eval set 0.04 → 0.61, fresh eval 0.06 → 0.58, fresh held-out 0.02 → 0.34. 995 s
+  on one H100.
+- **The adapter cannot be served as an adapter.** vLLM 0.32 refuses Halo's native expert LoRA
+  (`…experts.experts.down_proj.lora_A is unsupported LoRA weight`), and `scripts/after_training/export_engine_adapter.py`
+  refuses Gemma by design (merged weights are the supported path). A submission's judged eval must serve the merged
+  checkpoint (~52 GB): `judged_eval.py --model <merged> --chat-template abc-halo/templates/gemma4-image-nothink.jinja
+  --reasoning-parser ''`. An attention-only LoRA would be servable as an adapter.
+
+### percept's check-turn probe (step2678)
+
+`run.sh percept step2678` with all nine variants, the 470 states of bigbase's matched set (64 scene draws), one reply
+per state and variant. percept's prompts use the 9B pilot contract, not c3. Grid units of the 0-1000 image.
+
+| | base Gemma (bigbase) | arm (b) 9B | Gemma step2678 |
+|---|---|---|---|
+| grasp-point error, single turn / in history | 81 / 96 | 58 / 74 | **9.1 / 9.4** |
+| target error, single turn / in history | 93 / 15 | 43 / 0 | 19 / 3 |
+| check cell offset (h-full): rank / right direction / error (parsed) | 0.13 / 0.41 / 139 (406) | 0.00 / 0.65 / 50 (470) | **0.54 / 0.74 / 13** (354) |
+| swap: answer moves with the previous turn's / another scene's image | 74 / 94 | 16 / 16 | 93 / 134 |
+| swap: answer nearer the donor scene's truth | 0.48 | 0.47 | 0.59 |
+
+The check reading is accurate and follows the current image. Caveats: 116 of 470 check replies did not parse as
+offsets; the probe's states come from train-split scenes, which v5's rows may share (the eval rows are eval-split, with
+0 shared pairs in teacher's contamination check).
+
+## Time and cost (catalogue, spot)
+
+| stage | where | time | cost |
+|---|---|---|---|
+| build.sh (mix, exact counts) + bucket upload | this host | 2 min + ~20 min upload | - |
+| stress (16 longest rows) | a3-highgpu-2g, $6.45/h | ~5 min incl. load | ~$0.5 |
+| train, one epoch, 2,678 steps | a3-highgpu-2g | 6 h 23 min | ~$41 |
+| merge (streaming, expert LoRA folded) | either VM | 7-8 min | - |
+| eval, 3 suites (1,392 episodes) | 1x H100 | ~75 min (base) to ~85 min (adapter) | ~$4.5 on a3-highgpu-1g |
+| percept probe (470 states x 9 variants) | 1x H100 | ~25 min | ~$1.5 |
+| judged eval (200 episodes) | 1x H100 | 17 min | ~$1 |
