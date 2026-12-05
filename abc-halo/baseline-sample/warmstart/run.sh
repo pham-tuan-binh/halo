@@ -22,7 +22,8 @@
 #   probe   first-turn readings: own image vs another scene's image (probe.py)
 #   full    the five core catalogue tasks (eval split, generator seed 1604, 10 rows each, mild), 8 samples,
 #           unaided, signal-v2-frozen.yaml (the contract the traj-v1 rows were built with)
-#   (ARM=true|trueperc|mixed|e: the teacher-v3 ablation and arm (e), the teacher-v4 mix; prep selects that arm's rows into $OUT/rows.jsonl;
+#   (ARM=true|trueperc|mixed|e|c3sub: the teacher-v3 ablation, arm (e) and (b')'s rows under contract v3;
+#    CONTRACT_SET=c3 evaluates under signal-v3.yaml, results in <suite>-c3; prep selects that arm's rows into $OUT/rows.jsonl;
 #    TRAJ_NAME=traj-v2 adds that recorded-trajectory set, copied from ~/traj-v2, with its own validation split)
 #   resets3 resets/rows/study.jsonl near_goal (3 bins), near_object (3 bins), stable_grasp, 8 samples, unaided
 #
@@ -61,6 +62,17 @@ MODEL=Qwen/Qwen3.5-9B
 REVISION=c202236235762e1c871ad0ccb60c8ee5ba337b9a
 PILOT_CONTRACT=abc-halo/configs/grpo-pilot-9b-reach.yaml
 RESET_CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v2-frozen.yaml
+IMAGES="${IMAGES:-4}"
+TAG=""
+if [ "${CONTRACT_SET:-v2}" = c3 ]; then
+    # Rollout contract v3: every image kept in history, no turn count in any model-facing text, the same silent
+    # 7-turn cap and 15k-token episodes. Results go to <suite>-c3 so v2 and c3 runs of one model sit side by side.
+    PILOT_CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v3.yaml
+    RESET_CONTRACT=$PILOT_CONTRACT
+    IMAGES=24
+    TAG=-c3
+fi
+TEACHER3SUB="$S/teacher-v3sub-c3"
 PROCS="${PROCS:-8}" CONC="${CONC:-6}"
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
@@ -96,6 +108,11 @@ prep() {
             mkdir -p "$TEACHER3" && cp -r "$HOME/teacher-v3/." "$TEACHER3/"
             for f in train perception; do python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER3/$f.jsonl" "$TEACHER3"; done
         fi
+        if [ "$ARM" = c3sub ] && [ ! -f "$TEACHER3SUB/train.jsonl" ]; then
+            log "prep: copy teacher-v3sub c3 rows to $TEACHER3SUB"
+            mkdir -p "$TEACHER3SUB" && cp -r "$HOME/teacher-v3sub-c3/." "$TEACHER3SUB/"
+            python3 abc-halo/infra/sft/relocate_rows.py "$TEACHER3SUB/train.jsonl" "$TEACHER3SUB"
+        fi
         if [ "$ARM" = e ] && [ ! -f "$TEACHER4/train.jsonl" ]; then
             log "prep: copy teacher-v4 rows to $TEACHER4"
             mkdir -p "$TEACHER4" && cp -r "$HOME/teacher-v4/." "$TEACHER4/"
@@ -107,6 +124,8 @@ prep() {
         true) sel+=(--where reading_source=true) ;;
         trueperc) sel+=(--where reading_source=true --rows "$TEACHER3/perception.jsonl" --sample 3616) ;;
         mixed) ;;
+        c3sub)  # percept's (b') draw (subtraction check turns), rendered under contract v3: one row per episode
+            sel=(--rows "$TEACHER3SUB/train.jsonl" --where reading_source=true) ;;
         e)  # teacher-v4 round 1 without its redacted rows (Halo's image SFT would train "(…)" as output);
             # teacher-v3 true episodes without check/low turns (they state a directly read offset);
             # perception without the offset question: every target and gripper question + 700 of the rest
@@ -194,8 +213,11 @@ EOF
         launcher="torchrun --nproc_per_node=$NGPU"
         extra="--gradient_accumulation_steps=$(( 8 / NGPU ))"   # the configs' 8 rows per step on one GPU
     fi
+    nvidia-smi --query-gpu=timestamp,memory.used --format=csv,noheader -l 20 > "$OUT/train-gpu-mem.csv" 2>/dev/null &
+    local smi=$!
     record train "${EXEC[@]}" bash -c "$launcher scripts/training/sft.py '$cfg' --output_dir='$dir' --report_to=none \
         $extra ${TRAIN_ARGS:-} > '$dir.log' 2>&1"
+    kill "$smi" 2>/dev/null || true
     touch "$dir/done"
     log "train: done"
 }
@@ -226,7 +248,7 @@ serve() {  # serve NAME; sets SERVED
     if [ -n "${SIDE_MEM:-}" ] || [ "$NGPU" -gt 1 ]; then
         record "serve-$name" serve_own "$SERVED" "$rev"
     else
-        record "serve-$name" env REVISION="$rev" GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES=4 \
+        record "serve-$name" env REVISION="$rev" GPU=0 TEMPLATE=qwen3.5-native.jinja IMAGES="$IMAGES" \
             bash abc-halo/infra/sky/serve_halo.sh "$SERVED"
     fi
 }
@@ -236,7 +258,7 @@ serve_own() {  # serve_halo.sh's server with flags it does not pass: data parall
     # sequence: at 40 % of an H100 there are 616, below vLLM's default max_num_seqs (1024), so that is capped too.
     local model="$1" rev="$2"
     local extra="--chat-template /jinja-templates/qwen3/qwen3.5-native.jinja --max-model-len 32768 \
---limit-mm-per-prompt.image 4"
+--limit-mm-per-prompt.image $IMAGES"
     local devices=0 mem="${SIDE_MEM:-0.85}"
     if [ -n "${SIDE_MEM:-}" ]; then
         extra="$extra --max-num-seqs ${SIDE_SEQS:-128}"
@@ -261,7 +283,7 @@ serve_own() {  # serve_halo.sh's server with flags it does not pass: data parall
 }
 
 rollouts() {  # rollouts NAME SUITE ROWS SAMPLES CONTRACT [extra rollouts.py flags]
-    local name="$1" suite="$2" rows="$3" samples="$4" contract="$5" res="$OUT/eval/$1/$2"
+    local name="$1" suite="$2$TAG" rows="$3" samples="$4" contract="$5" res="$OUT/eval/$1/$2$TAG"
     shift 5
     grep -q run_done "$res.log" 2>/dev/null && { log "$name/$suite: done already"; return 0; }
     mkdir -p "$OUT/eval/$name"
@@ -284,7 +306,7 @@ suite() {  # suite NAME SUITE (the model is served)
     resets3) rollouts "$1" resets3 "$d/resets3.jsonl" 8 "$RESET_CONTRACT" --sdk-profile minimal_v2_unaided ;;
     full) rollouts "$1" full "$d/full/eval.jsonl" 8 "$RESET_CONTRACT" ;;
     probe)
-        local res="$OUT/eval/$1/probe"
+        local res="$OUT/eval/$1/probe$TAG"
         [ -f "$res/probe.json" ] && { log "$1/probe: done already"; return 0; }
         record "probe-$1" "${EXEC[@]}" bash -c "python $HERE/probe.py --rows '$d/eval/eval.jsonl' \
             --model '$SERVED' --contract $PILOT_CONTRACT --contract-model $MODEL --out '$res' > '$res.log' 2>&1"
@@ -316,6 +338,14 @@ data) data ;;
 train) train ;;
 model) shift; model "$@" ;;
 merge) shift; for m in "$@"; do merge "$m"; done ;;
+adopt)  # adopt DIR STEP [SUITE...]: an adapter trained elsewhere (e.g. ~/adapters/bprime-726) as $OUT/train/checkpoint-STEP,
+    # then serve and evaluate it like the study's own adapters
+    mkdir -p "$OUT/train"
+    [ -d "$OUT/train/checkpoint-$3" ] || cp -r "$2" "$OUT/train/checkpoint-$3"
+    st="$3"
+    shift 3
+    model "step$st" "$@"
+    ;;
 curve)  # loss curves from the last checkpoint's trainer_state.json (the console log may be partial)
     last="$OUT/train/checkpoint-$(ls -d "$OUT/train"/checkpoint-* | sed 's/.*-//' | sort -n | tail -1)"
     python3 - "$last/trainer_state.json" <<'EOF2' | tee "$OUT/curve.json"
