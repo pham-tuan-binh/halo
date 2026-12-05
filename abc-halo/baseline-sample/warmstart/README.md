@@ -271,6 +271,22 @@ Neither the inference contract (+0.003, +0.009) nor training on v3 rows (+0.014
 offsets still do not follow the image. Without a turn count no adapter stops
 honestly: under v3, (b') makes 188 success claims in 189 stops, 171 of them wrong.
 
+Percept's check-turn image-swap probe under v3 (`run.sh swap`: 40 scenes x 12
+states, 8,460 requests; rank correlation / direction / median error in grid units
+of the stated offset against the true one; `results/swap-c3-score.md`):
+
+| check turn | (b') | c3sub step 504 |
+| --- | --- | --- |
+| as is | 0.21 / 0.68 / 45 | 0.22 / 0.66 / 47 |
+| last image swapped for another scene's | 0.10 / 0.61 / 56 | 0.15 / 0.64 / 51 |
+| last image replaced by the previous one | 0.07 / 0.59 / 58 | 0.10 / 0.62 / 56 |
+| earlier coordinates redacted | 0.27 / 0.69 / 45 | 0.36 / 0.75 / 40 |
+
+A model that read the check-turn image would lose the offset when the image is
+swapped; the c3-trained adapter barely does, and redacting the earlier
+coordinates in the text helps it. Training without unseen-image readings did not
+move the correction loop onto the image.
+
 ## Memorisation versus skill
 
 **Copies** (`memo.py`, `results/memo.json`). Cells are the code blocks; numbers
