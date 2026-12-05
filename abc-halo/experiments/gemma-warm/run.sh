@@ -33,6 +33,10 @@ model_spec "$KEY"
 S="$(bash abc-halo/infra/sky/scratch.sh)"
 OUT="${OUT:-$S/abc-runs/gemma-warm}"
 DATA="${DATA:-$S/gwdata}" CKPT="${CKPT:-$S/gwckpt}"
+# ROWS_FILE / IMAGE_ROOT: the mix and the root its /images/ paths are re-rooted to; LINKS "name=target ..." makes
+# IMAGE_ROOT/images/<name> point at <target> (a mix gathered from several buckets); TRAIN_MAXLEN: max_length, rows
+# whose exact count (tokens_exact + 8) exceeds it are left out at prep and reported.
+ROWS_FILE="${ROWS_FILE:-$DATA/train.jsonl}" IMAGE_ROOT="${IMAGE_ROOT:-$DATA}" TRAIN_MAXLEN="${TRAIN_MAXLEN:-16384}"
 NGPU="${NGPU:-2}" SAVE="${SAVE:-250}" PROCS="${PROCS:-8}" CONC="${CONC:-6}" SAMPLES="${SAMPLES:-8}"
 CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v3.yaml
 mkdir -p "$OUT"
@@ -49,11 +53,32 @@ record() {  # record STEP CMD...: run a command and append its record
     return "$rc"
 }
 
+links() {  # IMAGE_ROOT/images/<name> -> <target> for each LINKS entry
+    local link
+    for link in ${LINKS:-}; do
+        mkdir -p "$IMAGE_ROOT/images" && ln -sfn "${link#*=}" "$IMAGE_ROOT/images/${link%%=*}"
+    done
+}
+
 prep() {  # rows re-rooted to the data mount, split by episode (5 %, seed 0)
     [ -f "$OUT/split/split.json" ] && { log "prep: done already"; return 0; }
-    cp "$DATA/train.jsonl" "$OUT/rows.jsonl"
-    python3 abc-halo/infra/sft/relocate_rows.py "$OUT/rows.jsonl" "$DATA"
-    cp "$DATA/tokens.json" "$DATA/select.log" "$OUT/" 2>/dev/null || true
+    links
+    python3 - "$ROWS_FILE" "$OUT/rows.jsonl" "$TRAIN_MAXLEN" <<'PY' | tee -a "$OUT/run.log"
+import collections, json, sys
+src, dst, maxlen = sys.argv[1], sys.argv[2], int(sys.argv[3])
+kept, dropped = 0, collections.Counter()
+with open(dst, "w") as f:
+    for line in open(src):
+        r = json.loads(line)
+        if r["tokens_exact"] + 8 > maxlen:
+            dropped[(r.get("mix_tag") or "?", r.get("n_assistant"))] += 1
+            continue
+        f.write(line)
+        kept += 1
+print(f"prep: max_length {maxlen}: kept {kept}, dropped {sum(dropped.values())} " + json.dumps({f"{k[0]}:{k[1]}turns": v for k, v in sorted(dropped.items())}))
+PY
+    python3 abc-halo/infra/sft/relocate_rows.py "$OUT/rows.jsonl" "$IMAGE_ROOT"
+    cp "$(dirname "$ROWS_FILE")/tokens.json" "$DATA/select.log" "$OUT/" 2>/dev/null || true
     record prep "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$OUT/rows.jsonl" \
         --out "$OUT/split" --seed 0 --val-frac 0.05
 }
@@ -94,7 +119,7 @@ train() {
     last=$(newest "$dir")
     [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
     model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/split/dataset" \
-        num_train_epochs=1.0 max_length=16384 save_steps="$SAVE" eval_steps="$SAVE" save_only_model=false \
+        num_train_epochs=1.0 max_length="$TRAIN_MAXLEN" save_steps="$SAVE" eval_steps="$SAVE" save_only_model=false \
         "gradient_accumulation_steps=$(( 8 / NGPU ))" output_dir="$dir"
     log "train: $cfg -> $dir ngpu=$NGPU ${resume:-from scratch}"
     sync_ckpts > /dev/null 2>&1 &
@@ -111,28 +136,33 @@ train() {
     return "$rc"
 }
 
-stress() {  # the 16 longest rows (exact counts), 2 per optimizer step, the run's settings: peak memory at max_length
-    local dir="$OUT/stress" cfg="$OUT/stress.yaml" sampler rc=0
+stress() {  # the 16 longest rows (exact counts) that fit TRAIN_MAXLEN, 1 per rank per optimizer step, the run's
+    # settings: peak memory at max_length on NGPU GPUs
+    local dir="$OUT/stress-$NGPU-$TRAIN_MAXLEN" cfg="$OUT/stress-$NGPU-$TRAIN_MAXLEN.yaml" sampler rc=0
     [ -f "$dir/done" ] && { log "stress: done already"; return 0; }
-    python3 - "$OUT/rows.jsonl" "$OUT/stress.jsonl" <<'PY'
+    links
+    python3 - "$ROWS_FILE" "$OUT/stress.jsonl" "$TRAIN_MAXLEN" <<'PY'
 import json, sys
-rows = sorted((json.loads(l) for l in open(sys.argv[1])), key=lambda r: -r["tokens_exact"])[:16]
+rows = [r for r in map(json.loads, open(sys.argv[1])) if r["tokens_exact"] + 8 <= int(sys.argv[3])]
+rows = sorted(rows, key=lambda r: -r["tokens_exact"])[:16]
 for i, r in enumerate(rows):
     r["episode"] = f"stress-{i}"
 open(sys.argv[2], "w").write("".join(json.dumps(r) + "\n" for r in rows))
 print("stress rows tokens", [r["tokens_exact"] for r in rows])
 PY
+    python3 abc-halo/infra/sft/relocate_rows.py "$OUT/stress.jsonl" "$IMAGE_ROOT"
+    sudo rm -rf "$OUT/stress-split"
     record prep-stress "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$OUT/stress.jsonl" \
         --out "$OUT/stress-split" --seed 0 --val-frac 0.1
     model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/stress-split/dataset" \
-        max_length=16384 save_steps=1000 eval_steps=1000 gradient_accumulation_steps=1 output_dir="$dir"
+        max_length="$TRAIN_MAXLEN" save_steps=1000 eval_steps=1000 gradient_accumulation_steps=1 output_dir="$dir"
     sudo mkdir -p "$dir"
     nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 >> "$dir.gpu.csv" &
     sampler=$!
     record stress "${EXEC[@]}" bash -c "torchrun --nproc_per_node=$NGPU scripts/training/sft.py '$cfg' --report_to=none \
         --fsdp_reshard_after_forward=true --max_steps=6 --eval_strategy=no --save_strategy=no > '$dir.log' 2>&1" || rc=$?
     kill "$sampler" 2>/dev/null || true
-    log "stress: rc=$rc peak_gpu_mib_per_gpu=$(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv") $(grep -oE "[0-9]+/6 \[[^]]*\]" "$dir.log" | tail -1)"
+    log "stress ngpu=$NGPU max_length=$TRAIN_MAXLEN: rc=$rc peak_gpu_mib_per_gpu=$(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv") $(grep -oE "[0-9]+/6 \[[^]]*\]" "$dir.log" | tail -1)"
     [ "$rc" = 0 ] && sudo touch "$dir/done"
     return "$rc"
 }
@@ -271,7 +301,7 @@ judged() {  # judged NAME: the manifest's eval command, base or an adapter
 
 case "${1:?usage: run.sh prep|train|eval NAME SUITE...|percept NAME|stop}" in
 prep) prep ;;
-stress) prep; stress ;;
+stress) stress ;;
 train) prep; train ;;
 eval) shift; evaluate "$@" ;;
 merge) merge "$2" ;;

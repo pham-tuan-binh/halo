@@ -1,0 +1,59 @@
+# Second Gemma-4-26B-A4B warm start, on teacher-v6 (mix A). Stages are gemma-warm/run.sh's, pointed at this mix by
+# the envs below. From the checkout root, after `UPLOAD=1 bash abc-halo/experiments/gemma-v6/build.sh`:
+#
+#   sky launch -c abc-gv6 abc-halo/experiments/gemma-v6/gemma-v6.sky.yaml --use-spot -i 20 --down -y \
+#       --env NGPU=4 --env TRAIN_MAXLEN=32768 --env STEP=stress          # memory first (README: layouts tried)
+#   sky exec   abc-gv6 abc-halo/experiments/gemma-v6/gemma-v6.sky.yaml --env NGPU=4 --env TRAIN_MAXLEN=... --env STEP=train
+#
+# Data: the mix rows from the first run's data bucket (v6mix/), teacher-v6 images copied from teacher's bucket, the
+# perception images from the first run's bucket; IMAGE_ROOT/images/<source> links point at each. Checkpoints go to
+# their own persistent bucket (resume after preemption). Long work only as `sky exec` jobs.
+name: abc-gemma-v6
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-4g
+  accelerators: H100:4
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 1000
+  disk_tier: high
+
+workdir: .
+
+file_mounts:
+  ~/scratch/gwdata:
+    name: abc-gwarm-data-c3-0
+    store: gcs
+    mode: COPY
+    persistent: true
+  ~/scratch/v6img/scratch: gs://abc-teacher-v6-0/teacher-v6/scratch/sft-c3/images
+  ~/scratch/v6img/goal: gs://abc-teacher-v6-0/teacher-v6/goal/sft-c3/images
+  ~/scratch/v6img/bottle: gs://abc-teacher-v6-0/teacher-v6/bottle/sft-c3/images
+  ~/scratch/v6img/student: gs://abc-teacher-v6-0/teacher-v6/student/sft-c3/images
+  ~/scratch/v6img/traj: gs://abc-teacher-v6-0/teacher-v6/traj/sft-c3/images
+  ~/scratch/gwckpt:
+    name: abc-gv6-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+  NGPU: 4
+  TRAIN_MAXLEN: 32768
+  OUT: /home/gcpuser/scratch/abc-runs/gemma-v6
+  ROWS_FILE: /home/gcpuser/scratch/gwdata/v6mix/train.jsonl
+  IMAGE_ROOT: /home/gcpuser/scratch/v6mix
+  LINKS: >-
+    v6-scratch=/home/gcpuser/scratch/v6img/scratch v6-goal=/home/gcpuser/scratch/v6img/goal
+    v6-bottle=/home/gcpuser/scratch/v6img/bottle v6-student=/home/gcpuser/scratch/v6img/student
+    v6-traj=/home/gcpuser/scratch/v6img/traj gwarm=/home/gcpuser/scratch/gwdata/images
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-warm/run.sh $STEP
