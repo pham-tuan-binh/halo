@@ -17,7 +17,8 @@
 #   tokens   exact token lengths of every stage's rows under MODEL / REVISION / TEMPLATE (needs the processor files)
 # Every teacher episode runs with no success detector (end_on_success false), a silent cap of MAX_TURNS, and the
 # stop decided in a cell from the readings of the last image. Outputs: <stage>/{episodes.jsonl,report.md,checks.json,
-# contamination.json,sft-c3/{train.jsonl,images/,manifest.json}}, $ROOT/tokens.json, $ROOT/stages.log.
+# contamination.json,sft-c3/{train.jsonl,images/,manifest.json}}, $ROOT/tokens.json, $ROOT/stages.log; with BUCKET
+# (gs://...) every finished stage is also copied there. IMAGE_SIZE=640x480 counts tokens without the image files.
 set -euo pipefail
 ROOT=${ROOT:-$HOME/abc-runs/teacher-v6}
 STAGES=${STAGES:-scratch goal bottle student traj tokens}
@@ -61,6 +62,9 @@ finish() {  # finish OUT: report, checks, c3 rows, contamination
     log "$(basename "$out") $(tail -1 "$out/rows-c3.log" | cut -c1-300)"
     $SIM $T contamination --out "$out" > "$out/contamination.log" 2>&1
     log "$(basename "$out") $(tail -1 "$out/contamination.log")"
+    if [ -n "${BUCKET:-}" ]; then  # a spot VM can go at any time: keep each finished stage
+        gsutil -m -q rsync -r "$out" "$BUCKET/$(basename "$out")" 2>/dev/null && log "$(basename "$out") uploaded to $BUCKET"
+    fi
 }
 
 for stage in $STAGES; do
@@ -106,7 +110,7 @@ for stage in $STAGES; do
     tokens)
         files=$(ls "$ROOT"/*/sft-c3/train.jsonl)
         $HALO abc-halo/infra/sft/count_tokens.py --rows $files --out "$ROOT/tokens.json" --model "$MODEL" \
-            --revision "$REVISION" --template "$TEMPLATE" > "$ROOT/tokens.log" 2>&1
+            --revision "$REVISION" --template "$TEMPLATE" ${IMAGE_SIZE:+--image-size "$IMAGE_SIZE"} > "$ROOT/tokens.log" 2>&1
         log "$(tail -1 "$ROOT/tokens.log" | cut -c1-600)" ;;
     *) echo "unknown stage $stage" >&2; exit 2 ;;
     esac

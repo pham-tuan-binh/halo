@@ -45,14 +45,21 @@ def main() -> None:
     p.add_argument("--revision", required=True)
     p.add_argument("--template", required=True, type=Path)
     p.add_argument("--per-row", action="store_true")
+    p.add_argument(
+        "--image-size",
+        default="",
+        help="WxH every image has (the contract's render size): count without opening the files",
+    )
     a = p.parse_args()
     processor = AutoProcessor.from_pretrained(a.model, revision=a.revision)
     tok = processor.tokenizer
     template = a.template.read_text()
     per_size: dict[tuple[int, int], int] = {}
 
+    fixed = tuple(int(v) for v in a.image_size.split("x")) if a.image_size else None
+
     def image_tokens(path: str) -> int:
-        img = Image.open(path)
+        img = Image.new("RGB", fixed) if fixed else Image.open(path)
         if img.size not in per_size:
             msg = [{"role": "user", "content": [{"type": "image"}]}]
             text = processor.apply_chat_template(msg, chat_template=template, tokenize=False)
@@ -61,7 +68,11 @@ def main() -> None:
             per_size[img.size] = int(full["input_ids"].shape[1]) - base
         return per_size[img.size]
 
-    report: dict[str, object] = {"model": a.model, "revision": a.revision, "template": str(a.template)}
+    report: dict[str, object] = {
+        "model": a.model,
+        "revision": a.revision,
+        "template": str(a.template),
+    }
     every, rows_out = [], []
     by_file = {}
     for path in a.rows:
@@ -79,7 +90,8 @@ def main() -> None:
                     m = {
                         **m,
                         "content": [
-                            {"type": "image"} if q.get("type") == "image" else q for q in m["content"]
+                            {"type": "image"} if q.get("type") == "image" else q
+                            for q in m["content"]
                         ],
                     }
                 plain.append(m)
