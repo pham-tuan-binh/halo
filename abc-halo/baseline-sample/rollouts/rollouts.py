@@ -165,7 +165,11 @@ def _trim_content(content: Any) -> Any:
 
 def _trimmed(trajectory: dict[str, Any]) -> list[dict[str, Any]]:
     return [
-        {"role": m.get("role"), "content": _trim_content(m.get("content"))}
+        {
+            "role": m.get("role"),
+            "content": _trim_content(m.get("content")),
+            **({"reasoning": _trim_content(m["reasoning"])} if m.get("reasoning") else {}),
+        }
         for m in trajectory.get("messages", [])
     ]
 
@@ -249,6 +253,10 @@ async def _run_items(
                 )
                 sample = eval_runner._sample_record(env, traj, 1.0)
                 serial = eval_runner.serialize_trajectory(traj)
+                # The serialized message drops a turn's reasoning (to_dict keeps CoT out): keep it beside the content.
+                for message, record_ in zip(traj.messages, serial["messages"]):
+                    if message.thinking:
+                        record_["reasoning"] = message.thinking
             except Exception as exc:  # one bad episode must not sink the batch
                 error = f"{type(exc).__name__}: {exc}"[:500]
                 traceback.print_exc()
@@ -286,6 +294,10 @@ async def _run_items(
             "done_message": outcome.get("done_message"),
             "turns": sum(1 for m in serial.get("messages", []) if m.get("role") == "assistant"),
             "usage": usage,
+            # Each assistant turn's full reasoning text (None when no turn reasoned): reasoning/count_tokens.py
+            "reasoning": [m.get("reasoning") for m in serial.get("messages", []) if m.get("role") == "assistant"]
+            if any(m.get("reasoning") for m in serial.get("messages", []))
+            else None,
             "wall_s": round(wall, 2),
             "sim": info.get("pilot_sim"),
             "eval_stats": info.get("eval_stats"),
