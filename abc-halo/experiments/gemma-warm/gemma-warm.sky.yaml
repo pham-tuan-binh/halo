@@ -1,0 +1,47 @@
+# First real Gemma-4-26B-A4B warm-start run (agent smoke27). Training on 2x H100 (the smallest layout that fits:
+# experiments/smoke27/README.md), evals on the same VM or a 1x H100 one. From the checkout root, after build.sh:
+#
+#   sky launch -c abc-smoke27 abc-halo/experiments/gemma-warm/gemma-warm.sky.yaml --use-spot -i 20 --down -y
+#   sky exec   abc-smoke27 abc-halo/experiments/gemma-warm/gemma-warm.sky.yaml --env STEP=train
+#   sky launch -c abc-smoke27-eval abc-halo/experiments/gemma-warm/gemma-warm.sky.yaml --use-spot -i 20 --down -y \
+#     --instance-type a3-highgpu-1g --gpus H100:1 --env STEP="eval base main rungs2 full"
+#
+# The mix (21 GB of hard-linked images + rows) goes to a persistent GCS bucket once (build.sh) and is copied to the VM's disk at
+# launch; checkpoints (adapter + optimizer) are copied to a second persistent bucket as each completes, and `train`
+# resumes from the newest one after a spot preemption. Long work only as `sky exec` jobs: autostop ignores ssh.
+name: abc-gemma-warm
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-2g
+  accelerators: H100:2
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 500
+  disk_tier: high
+
+workdir: .
+
+file_mounts:
+  ~/scratch/gwdata:
+    name: abc-gwarm-data-c3-0     # filled by build.sh (UPLOAD=1); copied to the VM's disk at launch
+    store: gcs
+    mode: COPY
+    persistent: true
+  ~/scratch/gwckpt:
+    name: abc-gwarm-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+  NGPU: 2
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-warm/run.sh $STEP

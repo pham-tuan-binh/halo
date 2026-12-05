@@ -2,6 +2,8 @@
 """Show which tokens of a teacher SFT row carry loss, through Halo's own VLM row map and collator.
 
     abc-halo/.venv-halo/bin/python abc-halo/infra/sft/inspect_labels.py abc-halo/data/teacher-v1/sft/train.jsonl [row]
+    abc-halo/.venv-halo/bin/python abc-halo/infra/sft/inspect_labels.py <rows> [row] --model google/gemma-4-26B-A4B-it \
+        --revision <sha> --template hub --marker '<|turn>model\n' --eos '<turn|>'
 
 Builds the row exactly as ``scripts/training/sft.py`` does on the VLM path (``build_vlm_row_processor``,
 then ``VLMDataCollator`` with ``train_on_completions_only`` and the config's assistant marker), under the
@@ -10,6 +12,7 @@ trained tokens are exactly the assistant replies (plus each turn's closing token
 or user token is trained (Halo's padded span policy also trains the assistant marker itself). Needs only CPU and the model's processor files from the Hub.
 """
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -21,24 +24,33 @@ from halo.data.pipeline.vlm_rows import build_vlm_row_processor  # noqa: E402
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX  # noqa: E402
 from transformers import AutoProcessor  # noqa: E402
 
-MODEL = "Qwen/Qwen3.5-9B"
-TEMPLATE = Path(__file__).resolve().parents[3] / "jinja-templates/qwen3/qwen3.5-native.jinja"
-MARKER = "<|im_start|>assistant\n"
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def main() -> None:
-    rows_path = Path(sys.argv[1])
-    index = int(sys.argv[2]) if len(sys.argv) > 2 else 0
-    row = json.loads(rows_path.read_text().splitlines()[index])
-    processor = AutoProcessor.from_pretrained(MODEL)
-    template = TEMPLATE.read_text()
-    processor.chat_template = template
+    p = argparse.ArgumentParser()
+    p.add_argument("rows", type=Path)
+    p.add_argument("row", type=int, nargs="?", default=0)
+    p.add_argument("--model", default="Qwen/Qwen3.5-9B")
+    p.add_argument("--revision", default=None)
+    p.add_argument("--template", default="jinja-templates/qwen3/qwen3.5-native.jinja",
+                   help="path under the checkout, or 'hub' for the processor's own template")
+    p.add_argument("--marker", default="<|im_start|>assistant\n")
+    p.add_argument("--eos", default="<|im_end|>")
+    p.add_argument("--max-length", type=int, default=16384)
+    opt = p.parse_args()
+    MARKER = opt.marker
+    row = json.loads(opt.rows.read_text().splitlines()[opt.row])
+    processor = AutoProcessor.from_pretrained(opt.model, revision=opt.revision)
     tokenizer = processor.tokenizer
-    tokenizer.chat_template = template
-    tokenizer.eos_token = "<|im_end|>"
+    if opt.template != "hub":
+        template = (ROOT / opt.template).read_text()
+        processor.chat_template = template
+        tokenizer.chat_template = template
+    tokenizer.eos_token = opt.eos
     example = build_vlm_row_processor("messages")(row)
     collator = VLMDataCollator(
-        processor, tokenizer, 16384, train_on_completions_only=True, response_prompt_template=MARKER
+        processor, tokenizer, opt.max_length, train_on_completions_only=True, response_prompt_template=MARKER
     )
     batch = collator([example])
     ids, labels = batch["input_ids"][0].tolist(), batch["labels"][0].tolist()
@@ -63,7 +75,8 @@ def main() -> None:
     ok = len(spans) == len(replies) and trained_images == 0
     for (a, b), reply in zip(spans, replies, strict=False):
         text = tokenizer.decode(ids[a:b])
-        body = text.removeprefix(MARKER).split("</think>\n\n", 1)[-1].removesuffix("<|im_end|>")
+        body = text.removeprefix(MARKER).split("</think>\n\n", 1)[-1].split("<channel|>", 1)[-1]
+        body = body.removesuffix("\n").removesuffix(opt.eos)
         same = body.strip() == reply.strip()
         ok &= same
         print(

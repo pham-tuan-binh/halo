@@ -33,6 +33,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -71,6 +72,14 @@ CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_st
 DEFAULT_CONTRACT = "configs/grpo-pilot-9b-reach.yaml"
 #: The deployment profile (no painted fingers, no marker_position): every reported number.
 DEFAULT_PROFILE = "minimal_v2_unaided"
+#: Per base model: the chat template the model is trained and served with (under jinja-templates/, or a checkout
+#: path, which is copied to scratch for the server) and vLLM's reasoning parser ("" = none). --chat-template and
+#: --reasoning-parser override; a model not listed needs both.
+MODEL_SERVING = {
+    "Qwen/Qwen3.5-9B": ("qwen3/qwen3.5-native.jinja", "qwen3"),
+    "Qwen/Qwen3.8-27B": ("qwen3/qwen3.5-native.jinja", "qwen3"),
+    "google/gemma-4-26B-A4B-it": ("abc-halo/templates/gemma4-image-nothink.jinja", ""),
+}
 
 
 def _scratch() -> Path:
@@ -242,6 +251,34 @@ def _run(argv: list[str], *, env: dict[str, str], log: Path, record: RunRecord) 
         raise SystemExit(f"{argv[1]} exited {proc.returncode}; last lines of {log}:\n{tail}")
 
 
+def _contract_for(args: argparse.Namespace, out: Path) -> Path:
+    """The contract with the evaluated base model's id and revision: stop tokens and budgets come from its tokenizer."""
+    text = (ABC_HALO / args.contract).read_text()
+    text, n = re.subn(r"^model_name_or_path:.*$", f"model_name_or_path: {args.model}", text, flags=re.M)
+    if n != 1:
+        raise SystemExit(f"{args.contract} names no model_name_or_path")
+    text = re.sub(r"^model_revision:.*\n", "", text, flags=re.M)
+    if args.revision:
+        text = text.replace(
+            f"model_name_or_path: {args.model}\n",
+            f"model_name_or_path: {args.model}\nmodel_revision: {args.revision}\n",
+        )
+    path = out / "contract.yaml"
+    path.write_text(text)
+    return path
+
+
+def _served_template(name: str, scratch: Path) -> str:
+    """The server-side path of a template: jinja-templates/ is mounted at /jinja-templates, scratch at its own path."""
+    local = REPO_ROOT / name
+    if not local.is_file():
+        return f"/jinja-templates/{name}"
+    dest = scratch / "templates" / local.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(local, dest)
+    return str(dest)
+
+
 def run_inside(args: argparse.Namespace) -> int:
     scratch = _scratch()
     out = Path(args.out).resolve()
@@ -321,6 +358,7 @@ def run_inside(args: argparse.Namespace) -> int:
             datasets[name] = d / f"{split}.jsonl"
             digest = hashlib.sha256(datasets[name].read_bytes()).hexdigest()
             record.note(f"items {name}: generator_seed={gen_seed} rows={rows} sha256={digest}")
+        contract = _contract_for(args, out)
         for name, (gen_seed, _split, _rows) in parts.items():
             res = out / "results" / "model" / f"g{gen_seed}" / name
             digest = hashlib.sha256(datasets[name].read_bytes()).hexdigest()
@@ -332,7 +370,7 @@ def run_inside(args: argparse.Namespace) -> int:
                 return [
                     sys.executable,
                     str(ABC_HALO / "eval_abc.py"),
-                    f"--training_config={ABC_HALO / args.contract}",
+                    f"--training_config={contract}",
                     "--env_type=abc_code",
                     f"--dataset={rows}",
                     "--context_fields",
@@ -457,13 +495,13 @@ def run_host(args: argparse.Namespace, rest: list[str]) -> int:
         "VLLM_MODEL": args.model,
         "VLLM_CUDA_DEVICES": args.server_gpu,
         "VLLM_TOOL_CALLING_FLAGS": "",
-        "VLLM_REASONING_PARSER": "qwen3",
+        "VLLM_REASONING_PARSER": args.reasoning_parser,
         "VLLM_GPU_MEM": args.server_mem,
     }
     extra = [
-        f"--chat-template /jinja-templates/{args.chat_template}",
+        f"--chat-template {_served_template(args.chat_template, scratch)}",
         f"--max-model-len {args.max_model_len}",
-        "--limit-mm-per-prompt.image 6",
+        f"--limit-mm-per-prompt.image {args.max_images}",
         f"--served-model-name {args.model}",
     ]
     if args.revision:
@@ -559,8 +597,14 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--image", default=None, help=f"Default: the first present of {HALO_IMAGES}.")
     p.add_argument(
         "--chat-template",
-        default="qwen3/qwen3.5-native.jinja",
-        help="Under jinja-templates/; the native template renders image parts.",
+        default=None,
+        help="Under jinja-templates/, or a checkout path; default: MODEL_SERVING's for --model.",
+    )
+    p.add_argument(
+        "--reasoning-parser", default=None, help="vLLM reasoning parser; default: MODEL_SERVING's."
+    )
+    p.add_argument(
+        "--max-images", type=int, default=6, help="vLLM --limit-mm-per-prompt.image (contract v3: 24)."
     )
     p.add_argument("--server-gpu", default="0")
     p.add_argument("--server-mem", default="0.80")
@@ -569,6 +613,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--keep-server", action="store_true")
     p.add_argument("--server-args", default="", help="Extra vLLM flags, e.g. '--max-num-seqs 128'.")
     args = p.parse_args(argv)
+    template, parser = MODEL_SERVING.get(args.model, (None, None))
+    args.chat_template = args.chat_template or template
+    args.reasoning_parser = parser if args.reasoning_parser is None else args.reasoning_parser
+    if args.chat_template is None or args.reasoning_parser is None:
+        p.error(f"{args.model} is not in MODEL_SERVING: pass --chat-template and --reasoning-parser")
     args.served = "tuned" if args.adapter else args.model
     if args.out is None:
         tag = _slug(args.adapter or args.model)

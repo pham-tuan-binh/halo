@@ -1,0 +1,99 @@
+# smoke27: does our image SFT → serve → eval chain run on a bigger base model?
+
+Agent `smoke27`, 2026-12-05. Question: before the final run, does the exact pipeline the 9B used (LoRA image SFT
+through Halo, adapter merge, Halo's vLLM image, the unaided rollout contract, the judged eval) work on
+`google/gemma-4-26B-A4B-it` (track `ft-gemma`, the owner's primary since the lead's priority change) and
+`Qwen/Qwen3.8-27B` (`ft-hf`, fallback), what does it need, and what does it cost? Plumbing checks, not results:
+the smoke adapters train 40 steps on 480 rows.
+
+Pinned revisions: Gemma `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`, Qwen3.8-27B
+`37561816e66b5b9153b1b64c10968c18c1e6f4a0` (the same as `baseline-sample/bigbase/run.sh`).
+
+## Commands
+
+From the checkout root. Model-specific settings live in one table, `models.sh` (`model_spec KEY`); the SFT recipe is
+`abc-halo/configs/sft-image-lora.yaml` (the warm-start recipe, model-agnostic), rendered per model by
+`model_config KEY BASE OUT [key=value ...]`.
+
+```bash
+# CPU, this host (abc-halo/.venv-halo)
+python3 abc-halo/experiments/smoke27/make_rows.py --rows abc-halo/data/teacher-v4-c3/train.jsonl --out abc-halo/data/smoke27
+python3 abc-halo/experiments/smoke27/make_rows.py --rows abc-halo/data/teacher-v4-c3/train.jsonl --out <tmp> \
+    --stress 16 --stress-est 14800,15400 --stress-name stress16          # 16.8-17.9k-token rows (exact)
+source abc-halo/experiments/smoke27/models.sh && model_config gemma4-26b abc-halo/configs/sft-image-lora.yaml /tmp/g.yaml
+abc-halo/.venv-halo/bin/python abc-halo/infra/sft/check_sft_config.py /tmp/g.yaml                     # config_ok
+abc-halo/.venv-halo/bin/python abc-halo/infra/sft/inspect_labels.py abc-halo/data/smoke27/train.jsonl 0 \
+    --model google/gemma-4-26B-A4B-it --revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 \
+    --template abc-halo/templates/gemma4-image-nothink.jinja --marker $'<|turn>model\n' --eos '<turn|>'   # labels_ok
+
+# GPU (2x H100 for Gemma; NGPU=2 adds torchrun, ZeRO-3 via TRAIN_ARGS)
+sky launch -c abc-smoke27 abc-halo/experiments/smoke27/smoke27.sky.yaml --use-spot -i 20 --down -y \
+    --instance-type a3-highgpu-2g --gpus H100:2 --env NGPU=2
+X="--gpus H100:2 --instance-type a3-highgpu-2g --env NGPU=2 --env TRAIN_ARGS=--fsdp_reshard_after_forward=true"
+sky exec abc-smoke27 abc-halo/experiments/smoke27/smoke27.sky.yaml $X --env STEP="sft gemma4-26b 40"
+sky exec abc-smoke27 abc-halo/experiments/smoke27/smoke27.sky.yaml $X --env STEP="eval gemma4-26b tuned"   # merge, serve, 10x4
+sky exec abc-smoke27 abc-halo/experiments/smoke27/smoke27.sky.yaml $X --env STEP="eval gemma4-26b base"
+sky exec abc-smoke27 abc-halo/experiments/smoke27/smoke27.sky.yaml $X --env STEP="judged gemma4-26b base"
+bash abc-halo/experiments/smoke27/pull.sh            # records, logs, episodes -> abc-halo/runs/smoke27 (no weights)
+```
+
+## Gemma-4-26B-A4B
+
+### CPU checks
+
+- **Image SFT config: admitted** (`check_sft_config.py` config_ok). Halo's own VLM row map and collator
+  (`inspect_labels.py`, which now takes `--model/--revision/--template/--marker/--eos`; defaults unchanged) render a
+  4-image teacher row and train exactly the 2 assistant replies, 0 image tokens trained: `labels_ok`.
+- **Template: our own copy needed.** With thinking off, the hub template's generation prompt is
+  `<|turn>model\n<|channel>thought\n<channel|>`, while history and trained turns render `<|turn>model\n<reply>`
+  with no thought block: trained and served renders differ. `abc-halo/templates/gemma4-image-nothink.jinja` = the hub
+  template + the empty thought block on every model turn when thinking is off. On 140 assistant turns of the smoke
+  rows, generation prompt + reply is an exact prefix of the trained render (0 mismatches), and the first-turn prompt
+  is identical to the hub's. Halo's `gemma4-reasoning-effort.jinja` drops the image placeholders, so it cannot serve
+  image rows. vLLM reads the template from a copy on scratch (the compose file mounts `$HALO_SCRATCH`).
+- **Image cost:** 640x480 frame = 266 placeholder tokens in the collator (`max_soft_tokens` 280, `pixel_values
+  [1, 2520, 768]`); the processor adds 267 tokens per frame over the rendered placeholder (measured in
+  `gemma-warm/link_rows.py`). Qwen: 300 (+2). Contract c3's cap (`max_prompt_images: 24`) is ~6.4k image tokens on
+  Gemma, ~7.2k on Qwen.
+- **Row lengths (exact, 480 smoke rows of teacher-v4-c3):** Gemma median 8,595, p95 12,356, max 12,955; Qwen3.8-27B
+  8,617 / 12,258 / 12,961. The rows' `tokens_est` (chars/4 + 300 per image) is ~30 % low (median 6.5k, max 9.6k on
+  the same rows).
+- **LoRA on the MoE:** `gate_proj/up_proj/down_proj` in `lora_target_modules` are peeled by Halo into native grouped
+  expert LoRA (`EPGemma4MoELayer`, also at ep1 on one node); `q/k/v/o_proj` stay PEFT; the vision tower's
+  `Gemma4ClippableLinear` are skipped. Trainable 974.6M of 26.78B (3.64 %), 950M of it expert LoRA; adapter 1.9 GB.
+- **Environmental GRPO on images: refused** by our image-observation patch at trainer construction
+  (`resolve_image_row_family`: "model_type 'gemma4' has no image-row builder"), reproduced on CPU against the hub
+  config. Gemma's processor returns `pixel_values [n,2520,768]`, `image_position_ids [n,2520,2]` and
+  `num_soft_tokens_per_image`, no `image_grid_thw`, and its forward takes `mm_token_type_ids`. The patch's
+  `TurnImages`, placeholder count, `_stack_rows`, TRL's grid-based pixel split and the per-chunk image slicing in
+  `_full_logits_logps` all key on the grid, and image rounds force the full-logits scoring path where Gemma's 262k
+  vocabulary needs `use_chunked_grpo_logprobs`. A `halo/trainers/**` change (sensitive paths), estimated 100-150
+  lines + tests; not done. The plain config parse (`check_config.py`, pilot contract, model swapped) passes.
+
+### GPU
+
+| layout | result |
+|---|---|
+| 1x H100, LoRA r32 incl. expert LoRA | **OOM** at the loss: `ForCausalLMLoss` upcasts one 12k-token row's 262k-vocab logits to fp32 (11.9 GiB) with 66.4 GB already allocated. Halo forces Liger's fused linear CE off for the `gemma4` multimodal wrapper (agent-docs/optimization/liger-kernels.md, "Fused loss under a multimodal wrapper"), so the full logits plane is unavoidable on the image path. |
+| 2x H100, ep1, ZeRO-2 (the ep1 default) | **OOM** (77 GB per rank): each rank holds the unsharded model after the forward. |
+| **2x H100, ep1, ZeRO-3** (`fsdp_reshard_after_forward: true`), grad. accumulation 4 | **works** |
+| same, rows of ~22k tokens (two episodes chained) | OOM at step 2 (fp32 logits 21.4 GiB) |
+
+Smoke SFT, 2x H100 ZeRO-3, 40 steps x 8 rows (two runs on two VMs after a spot preemption):
+
+| | run 1 | run 2 |
+|---|---|---|
+| loss steps 1-3 → step 40 | 1.741, 1.599, 1.689 → 0.123 | 1.741, 1.599, 1.695 → 0.123 |
+| eval loss (24 held-out rows) | 0.1271 | 0.1247 |
+| s/step (8 rows, ~69k tokens) | 9.05 | 9.05-9.30 (tqdm) |
+| train runtime / job wall | 372 s / 442 s | 378 s / 614 s |
+| peak GPU memory (nvidia-smi, per GPU) | 68.1 / 68.4 GB | 69.5 / 74.8 GB |
+
+Merge (`merge_peft_adapters.py --streaming`, expert LoRA folded): 433 s. Halo's vLLM image (`halo:vllm-0.32.0`,
+one H100, `--gpu-memory-utilization 0.90`, 32k context, 24 images per prompt, no reasoning parser) serves the merged
+model in 201-211 s. Unaided eval slice, contract v3 (`signal-v3.yaml`), first 10 of the team's fixed reach rows
+(seed 1602) x 4 samples on the merged smoke adapter: 40 episodes in 288 s, 0 invalid, 0 generation errors, replies
+in the teacher's format and cells executing (trajectory read). Success 0/40 after 40 steps on 480 rows: a plumbing
+check, not a result.
+
+Spot VMs in europe-west2 were preempted twice in ~1.5 h (once mid-eval, once while serving the base model).

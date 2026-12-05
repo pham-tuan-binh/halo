@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# First real Gemma-4-26B-A4B warm-start run: LoRA image SFT on the c3 mix (build.sh), then the fixed-row unaided evals.
+# On a VM from gemma-warm.sky.yaml (2x H100, a3-highgpu-2g), from the checkout root:
+#
+#   bash abc-halo/experiments/gemma-warm/run.sh prep        # mix rows from the data bucket -> train/test split by episode
+#   bash abc-halo/experiments/gemma-warm/run.sh stress      # 6 steps on the mix's 16 longest rows: the memory ceiling
+#   bash abc-halo/experiments/gemma-warm/run.sh train       # one pass, ZeRO-3 on 2 GPUs; resumes from the newest
+#                                                           # checkpoint on disk or in the checkpoint bucket
+#   bash abc-halo/experiments/gemma-warm/run.sh eval NAME SUITE...   # NAME base|stepN; SUITE main|rungs2|full
+#   bash abc-halo/experiments/gemma-warm/run.sh percept NAME         # percept's check-turn probe on NAME
+#
+# Model row, template, LoRA targets: experiments/smoke27/models.sh (KEY, default gemma4-26b). Recipe:
+# configs/sft-image-lora.yaml (r32/a64 incl. native expert LoRA, lr 1e-4 cosine, 8 rows per optimizer step) with
+# num_train_epochs 1, max_length 16384 (exact max of the mix: 15,043 tokens, build.sh tokens.json), a full checkpoint
+# (adapter + optimizer) every SAVE (250) steps, eval loss every SAVE steps on the 5 % held-out episodes.
+# Evals: the warm-start study's fixed rows (warmstart/run.sh data: reach seed 1602 x 100, touch/grasp_lift seed 1603
+# x 32, 42 full-task rows seed 1604; sha256 checked against bigbase/rows.sha256), 8 samples, unaided, contract v3
+# (signal-v3.yaml), served by Halo's vLLM image with data parallelism over the VM's GPUs.
+# Environment: OUT (<scratch>/abc-runs/gemma-warm), DATA (<scratch>/gwdata: the data bucket), CKPT (<scratch>/gwckpt:
+# the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8). Every step appends a line to
+# $OUT/record.jsonl (step, commit, start, seconds, rc); GPU memory is sampled every 2 s during training.
+set -euo pipefail
+ROOT="$(pwd)"
+[ -f "$ROOT/abc-halo/run.py" ] || { echo "run from the checkout root"; exit 2; }
+HERE=abc-halo/experiments/gemma-warm
+# shellcheck source=../smoke27/models.sh
+source abc-halo/experiments/smoke27/models.sh
+KEY="${KEY:-gemma4-26b}"
+model_spec "$KEY"
+S="$(bash abc-halo/infra/sky/scratch.sh)"
+OUT="${OUT:-$S/abc-runs/gemma-warm}"
+DATA="${DATA:-$S/gwdata}" CKPT="${CKPT:-$S/gwckpt}"
+NGPU="${NGPU:-2}" SAVE="${SAVE:-250}" PROCS="${PROCS:-8}" CONC="${CONC:-6}" SAMPLES="${SAMPLES:-8}"
+CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v3.yaml
+mkdir -p "$OUT"
+EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
+log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
+
+record() {  # record STEP CMD...: run a command and append its record
+    local step="$1" t0 rc=0
+    shift
+    t0=$(date +%s)
+    "$@" || rc=$?
+    printf '{"step":"%s","commit":"%s","start":%s,"seconds":%s,"rc":%s}\n' "$step" \
+        "$(git rev-parse --short HEAD 2>/dev/null || echo none)" "$t0" "$(( $(date +%s) - t0 ))" "$rc" >> "$OUT/record.jsonl"
+    return "$rc"
+}
+
+prep() {  # rows re-rooted to the data mount, split by episode (5 %, seed 0)
+    [ -f "$OUT/split/split.json" ] && { log "prep: done already"; return 0; }
+    cp "$DATA/train.jsonl" "$OUT/rows.jsonl"
+    python3 abc-halo/infra/sft/relocate_rows.py "$OUT/rows.jsonl" "$DATA"
+    cp "$DATA/tokens.json" "$DATA/select.log" "$OUT/" 2>/dev/null || true
+    record prep "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$OUT/rows.jsonl" \
+        --out "$OUT/split" --seed 0 --val-frac 0.05
+}
+
+newest() {  # newest complete checkpoint (trainer_state.json is written last) under $1
+    ls -d "$1"/checkpoint-* 2>/dev/null | while read -r d; do [ -f "$d/trainer_state.json" ] && echo "$d"; done \
+        | sort -t- -k2 -n | tail -1
+}
+
+sync_ckpts() {  # copy each complete checkpoint to the bucket once (a spot VM's disk dies with it)
+    local d
+    while true; do
+        for d in "$OUT"/train/checkpoint-*; do
+            [ -f "$d/trainer_state.json" ] && [ ! -f "$CKPT/$(basename "$d")/trainer_state.json" ] || continue
+            sleep 30   # let the writer finish the directory
+            sudo cp -r "$d" "$CKPT/$(basename "$d").part" && sudo mv "$CKPT/$(basename "$d").part" "$CKPT/$(basename "$d")" \
+                && log "sync: $(basename "$d") -> bucket"
+        done
+        sleep 60
+    done
+}
+
+gpu_sampler() { nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 >> "$1"; }
+
+train() {
+    local dir="$OUT/train" cfg="$OUT/train.yaml" resume="" last
+    [ -f "$dir/done" ] && { log "train: done already"; return 0; }
+    sudo mkdir -p "$dir"
+    last=$(newest "$dir")
+    if [ -z "$last" ] && [ -n "$(newest "$CKPT")" ]; then
+        last=$(newest "$CKPT")
+        log "train: restoring $(basename "$last") from the bucket"
+        sudo cp -r "$last" "$dir/"
+    fi
+    last=$(newest "$dir")
+    [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
+    model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/split/dataset" \
+        num_train_epochs=1.0 max_length=16384 save_steps="$SAVE" eval_steps="$SAVE" save_only_model=false \
+        "gradient_accumulation_steps=$(( 8 / NGPU ))" output_dir="$dir"
+    log "train: $cfg -> $dir ngpu=$NGPU ${resume:-from scratch}"
+    sync_ckpts > /dev/null 2>&1 &
+    local syncer=$! sampler rc=0
+    gpu_sampler "$dir.gpu.csv" &
+    sampler=$!
+    record train "${EXEC[@]}" bash -c "torchrun --nproc_per_node=$NGPU scripts/training/sft.py '$cfg' --report_to=none \
+        --fsdp_reshard_after_forward=true $resume ${TRAIN_ARGS:-} >> '$dir.log' 2>&1" || rc=$?
+    kill "$sampler" 2>/dev/null || true
+    sleep 90   # the syncer's last copy
+    kill "$syncer" 2>/dev/null || true
+    log "train: rc=$rc peak_gpu_mib_per_gpu=$(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv")"
+    [ "$rc" = 0 ] && sudo touch "$dir/done"
+    return "$rc"
+}
+
+stress() {  # the 16 longest rows (exact counts), 2 per optimizer step, the run's settings: peak memory at max_length
+    local dir="$OUT/stress" cfg="$OUT/stress.yaml" sampler rc=0
+    [ -f "$dir/done" ] && { log "stress: done already"; return 0; }
+    python3 - "$OUT/rows.jsonl" "$OUT/stress.jsonl" <<'PY'
+import json, sys
+rows = sorted((json.loads(l) for l in open(sys.argv[1])), key=lambda r: -r["tokens_exact"])[:16]
+for i, r in enumerate(rows):
+    r["episode"] = f"stress-{i}"
+open(sys.argv[2], "w").write("".join(json.dumps(r) + "\n" for r in rows))
+print("stress rows tokens", [r["tokens_exact"] for r in rows])
+PY
+    record prep-stress "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$OUT/stress.jsonl" \
+        --out "$OUT/stress-split" --seed 0 --val-frac 0.1
+    model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/stress-split/dataset" \
+        max_length=16384 save_steps=1000 eval_steps=1000 gradient_accumulation_steps=1 output_dir="$dir"
+    sudo mkdir -p "$dir"
+    gpu_sampler "$dir.gpu.csv" &
+    sampler=$!
+    record stress "${EXEC[@]}" bash -c "torchrun --nproc_per_node=$NGPU scripts/training/sft.py '$cfg' --report_to=none \
+        --fsdp_reshard_after_forward=true --max_steps=6 --eval_strategy=no --save_strategy=no > '$dir.log' 2>&1" || rc=$?
+    kill "$sampler" 2>/dev/null || true
+    log "stress: rc=$rc peak_gpu_mib_per_gpu=$(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv") $(grep -oE "[0-9]+/6 \[[^]]*\]" "$dir.log" | tail -1)"
+    [ "$rc" = 0 ] && sudo touch "$dir/done"
+    return "$rc"
+}
+
+stop_server() { sudo HALO_SCRATCH="$S" docker compose -f docker-compose.vllm.yml down vllm-server >/dev/null 2>&1 || true; }
+
+ckpt_of() {  # ckpt_of stepN: the checkpoint directory on disk, else from the bucket
+    local d="$OUT/train/checkpoint-${1#step}"
+    [ -f "$d/adapter_config.json" ] || d="$CKPT/checkpoint-${1#step}"
+    echo "$d"
+}
+
+merge() {  # merge stepN: the adapter folded into the base (streaming), with the processor beside it
+    local merged="$OUT/merged/$1"
+    [ -f "$merged/config.json" ] && return 0
+    record "merge-$1" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
+        --adapter_dir "$(ckpt_of "$1")" --output_dir "$merged" --base_revision "$REV"
+    "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
+AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[1])" "$merged"
+}
+
+serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image, data parallel over the GPUs
+    local name="$1" model="$HUB" rev="--revision $REV" tpl="$S/templates/$(basename "$TEMPLATE")" gpus
+    if [ "$name" != base ]; then merge "$name"; model="$OUT/merged/$name"; rev=""; fi
+    SERVED="$model"
+    curl -sf localhost:8000/v1/models 2>/dev/null | grep -q "\"id\":\"$model\"" && return 0
+    mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
+    stop_server
+    gpus=$(nvidia-smi -L | wc -l)
+    local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 --data-parallel-size $gpus $rev"
+    log "serve $name: $model gpus=$gpus mem=$MEM args: $extra"
+    HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES="$(seq -s, 0 $(( gpus - 1 )))" \
+    VLLM_GPU_MEM="$MEM" VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER="$PARSER" VLLM_EXTRA_ARGS="$extra" \
+        sudo -E docker compose -f docker-compose.vllm.yml up -d vllm-server 2>&1 | tail -1
+    local t0
+    t0=$(date +%s)
+    until curl -sf localhost:8000/health >/dev/null; do
+        sleep 10
+        if [ $(( $(date +%s) - t0 )) -gt 2400 ]; then
+            sudo docker compose -f docker-compose.vllm.yml logs --tail 80 vllm-server > "$OUT/serve-$name.fail.log" 2>&1
+            log "serve $name: FAILED"; stop_server; return 1
+        fi
+    done
+    log "serve $name: ready after $(( $(date +%s) - t0 ))s"
+}
+
+data() {  # the warm-start study's fixed eval rows (same command and seeds), checked against bigbase's sha256
+    [ -s "$OUT/data/full/eval.jsonl" ] || OUT="$OUT" bash abc-halo/baseline-sample/warmstart/run.sh data >/dev/null
+    (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/baseline-sample/bigbase/rows.sha256")
+}
+
+rollouts() {  # rollouts NAME SUITE ROWS
+    local res="$OUT/eval/$1/$2"
+    grep -q run_done "$res.log" 2>/dev/null && { log "$1/$2: done already"; return 0; }
+    sudo mkdir -p "$OUT/eval/$1"
+    log "$1/$2: $(wc -l < "$3") rows x $SAMPLES, unaided, $CONTRACT"
+    record "eval-$1-$2" "${EXEC[@]}" bash -c "python abc-halo/baseline-sample/rollouts/rollouts.py \
+        --rows '$3' --samples $SAMPLES --model '$SERVED' --contract-model '$HUB' --observation image \
+        --training-config $CONTRACT --processes $PROCS --concurrency $CONC --keep-trajectories 100 \
+        --request-timeout 600 --out '$res' > '$res.log' 2>&1"
+    log "$1/$2: $(tail -1 "$res.log")"
+}
+
+evaluate() {  # evaluate NAME SUITE...
+    local name="$1" s d="$OUT/data"
+    shift
+    data
+    serve "$name"
+    for s in "$@"; do
+        case "$s" in
+        main) rollouts "$name" main "$d/eval/eval.jsonl" ;;
+        rungs2) rollouts "$name" rungs2 "$d/rungs2/eval.jsonl" ;;
+        full) rollouts "$name" full "$d/full/eval.jsonl" ;;
+        *) echo "unknown suite $s"; exit 2 ;;
+        esac
+    done
+}
+
+percept() {  # percept NAME: percept's check-turn probe (states, requests, the swap variants), asked of NAME
+    local p="$OUT/percept" P=abc-halo/baseline-sample/percept
+    serve "$1"
+    OUT="$p" bash "$P/run.sh" states requests
+    OUT="$p" MODELS_ASK="$KEY-$1=$SERVED" VARIANTS="${PERCEPT_VARIANTS:-h-full h-prev h-donor q-off}" bash "$P/run.sh" ask score
+}
+
+case "${1:?usage: run.sh prep|train|eval NAME SUITE...|percept NAME|stop}" in
+prep) prep ;;
+stress) prep; stress ;;
+train) prep; train ;;
+eval) shift; evaluate "$@" ;;
+merge) merge "$2" ;;
+percept) percept "$2" ;;
+stop) stop_server ;;
+*) echo "unknown step $1"; exit 2 ;;
+esac
