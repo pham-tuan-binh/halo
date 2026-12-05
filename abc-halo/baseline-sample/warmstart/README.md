@@ -44,6 +44,14 @@ are to them once numbers are normalised.
 
 ## For GRPO
 
+For full tasks, start from arm (b) + traj-v2 (below: teacher-v3 true episodes
+plus traj-v2's full episodes, one epoch; adapter
+`abc-halo/runs/warmstart/warmstart-v3-true-traj2/train/checkpoint-2160/`). It is
+the only adapter here that passes full tasks unaided (put_relative 0.200,
+handover 0.125 with 10 completed handovers in 80), puts grasp_lift in the band
+(0.242) and lifts the reach rungs to 0.497 / 0.312, all under the v2 contract.
+For the reach rungs alone, the earlier recommendation was arm (b):
+
 Start from arm (b) (`teacher-v3` true-reading episodes, checkpoint 726, merged
 into the base; adapter on the project host under
 `abc-halo/runs/warmstart/warmstart-v3-true/train/checkpoint-726/`). Unaided it
@@ -174,7 +182,7 @@ Paired against step726 on the reach rows: +0.043 [+0.005, +0.079] pooled. The
 grasp prefixes add reaching and closing on the object, and touch rises; nothing
 about perception in the correction loop changes.
 
-### Ablation: noised versus true readings (running)
+### Ablation: noised versus true readings
 
 The owner's hypothesis: the model imitates the distribution of the teacher's
 readings because the readings were noised; supervising them with the true value
@@ -217,6 +225,51 @@ units at step 1452) but fewer passes than (b) at either step count (-0.057
 The data recipe this supports for the reach rungs: true readings only, episode
 rows, no noised rows, no perception rows. The offset reading in the correction
 loop needs another mechanism than labels.
+
+### Full-task demonstrations (traj-v2)
+
+Arm (b)'s rows plus `traj-v2` (13,865 rows from ABC's recorded expert episodes,
+written as cells with true readings in teacher-v3's convention; its own
+validation split holds out whole recordings), 17,295 train rows, one epoch
+(2,162 steps, 5 h 51 min on one H100 at 8-9 s/step), evaluated at step 2160
+under the v2 contract (`results/traj2-*.json`):
+
+| rows (unaided, 8 samples) | arm (b) | (b) + traj-v2 | paired difference |
+| --- | --- | --- | --- |
+| reach_above / reach | 0.360 / 0.273 | 0.497 / 0.312 | pooled +0.089 [+0.040, +0.135] |
+| touch / grasp_lift | 0.485 / 0.142 | 0.515 / 0.242 [0.150, 0.342] | grasp_lift +0.100 [+0.025, +0.183] |
+| put_relative (10 rows) | 0/80 | 16/80 = 0.200 [0.113, 0.300] | |
+| handover (10 rows) | 0/80 (33 grasps) | 10/80 = 0.125 [0.050, 0.212] (10 `completed`) | |
+| grab_from_clutter / bottle tasks | 0 | 3/80 / 0 | |
+| reset near_goal 0-2 / 2-8 / 8-15 cm | 0.56 (step726) | 0.33 / 0.15 / 0.04 | |
+| check-turn offsets: rank corr. / right direction | 0.04 / 0.39 | 0.03 / 0.37 | |
+
+These are the first full-task passes of the study (every earlier adapter and the
+base model: 0/336 on the same rows). The check-turn offsets are still not read.
+
+### Contract v3: full image history, no turn count
+
+Training rows under contract v2 drop older images while the replies that read
+them are still trained (27-44 % of coordinate-stating replies). Contract v3
+(`signal/configs/signal-v3.yaml`) keeps every image and shows no turn count or
+cap. Percept's (b') (subtraction check turns, v2 rows) against the same draw
+rendered under v3 (`teacher-v3sub/sft-c3`, one row per episode, 0 unseen-image
+readings), trained to the same number of trained turns (504 steps; 10.2-11.4 s
+per step against 7.6-8.6 on v2 rows, peak 41.8 GB against 40.8; the longest row
+12.9k tokens, so `max_length` stays 16384), on the fixed reach rows
+(`results/c3-controlled.json`):
+
+| adapter | trained on | eval contract | pooled pass | check offsets: rank corr. / direction |
+| --- | --- | --- | --- | --- |
+| (b) | v2 rows | v2 / v3 | 0.316 / 0.319 | 0.04 / 0.39, 0.11 / 0.39 |
+| (b') | v2 rows | v2 / v3 | 0.381 / 0.390 | 0.11 / 0.46, 0.10 / 0.43 |
+| c3sub step 252 | v3 rows | v3 | 0.228 [0.185, 0.269] | |
+| c3sub step 504 | v3 rows | v3 | 0.404 [0.343, 0.468] | 0.10 / 0.38 |
+
+Neither the inference contract (+0.003, +0.009) nor training on v3 rows (+0.014
+[-0.046, +0.069] against (b') under v3) changes the pass rate, and the check-turn
+offsets still do not follow the image. Without a turn count no adapter stops
+honestly: under v3, (b') makes 188 success claims in 189 stops, 171 of them wrong.
 
 ## Memorisation versus skill
 
