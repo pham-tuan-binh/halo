@@ -691,7 +691,7 @@ class CellWriter:
         lines = [
             "w = getattr(robot.state(), ARM).gripper_width_m",
             "print('finger gap (mm):', round(w * 1000, 1))",
-            "if w > 0.004:",
+            "if w > 0.005:",  # on the 5 mm grid every teacher constant uses
             f"    done(f'{head}: the fingers stopped {{w * 1000:.1f}} mm apart.')",
             "else:",
             "    robot.gripper(**{ARM: 1.0})",

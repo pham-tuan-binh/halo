@@ -47,6 +47,9 @@ _OCCLUDED_M = 0.05
 UNREACHABLE_MARK = "cannot reach:"
 _EMPTY_GAP_M = 0.004  # fingers closer than this hold nothing
 _MAX_CORRECTIONS = 4
+#: teacher-v6 gap cells test the finger gap against a grid constant (0.004 sat within 1 mm of a
+#: perturbed camera coordinate and tripped the leak scan).
+_V6_GAP_M = 0.005
 #: teacher-v6 hold checks at the object's top, before any probe: image units per metre of the
 #: top camera at the workspace centre (measured at (0.30, 0, 0.05), unperturbed: u = -666 y,
 #: v = -790 x; 620-860 across the workspace), rounded, the same constant in every episode.
@@ -911,7 +914,7 @@ class TeacherPolicy:
 
     def _turn_grasp(self, obs: Observation, r: Readings) -> tuple[str, str]:
         gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
-        if gap > _EMPTY_GAP_M and self.rung == "touch" and self.config.verify_stop:
+        if gap > _V6_GAP_M and self.rung == "touch" and self.config.verify_stop:
             return self._gap_done(gap, f"the fingers are on {self.designator}", "Touching")
         if gap > _EMPTY_GAP_M and self.rung == "touch":
             return self._honest_stop("The fingers closed on something but no touch was detected.")
@@ -928,7 +931,7 @@ class TeacherPolicy:
         gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
         if gap > _EMPTY_GAP_M and self.rung in ("carry_to", "full"):
             return self._turn_carry(obs, r)
-        if gap > _EMPTY_GAP_M and self.config.verify_stop:
+        if gap > _V6_GAP_M and self.config.verify_stop:
             return self._gap_done(gap, f"{self.designator} is held and lifted", "Holding")
         if gap > _EMPTY_GAP_M:
             return self._honest_stop("It is held but the lift did not complete the rung.")

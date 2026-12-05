@@ -676,6 +676,9 @@ def _check_one(run_dir: str, causal: bool, seed: int, perturbation: str) -> dict
                 sandbox="subprocess",
                 record_video=False,
                 perturbation=perturbation,
+                # teacher-v6: replay under the episode's own settings (no detector, the offset aid).
+                end_on_success=bool(cfg.get("end_on_success", True)),
+                execution_offset_m=float(cfg.get("execution_offset_m") or 0.0),
             )
         )
         try:
