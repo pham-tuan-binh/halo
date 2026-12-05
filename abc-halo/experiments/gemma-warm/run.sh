@@ -156,7 +156,7 @@ serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image, data pa
     mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
     stop_server
     gpus=$(nvidia-smi -L | wc -l)
-    local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 --data-parallel-size $gpus $rev"
+    local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 --data-parallel-size $gpus $rev $SERVE"
     log "serve $name: $model gpus=$gpus mem=$MEM args: $extra"
     HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES="$(seq -s, 0 $(( gpus - 1 )))" \
     VLLM_GPU_MEM="$MEM" VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER="$PARSER" VLLM_EXTRA_ARGS="$extra" \

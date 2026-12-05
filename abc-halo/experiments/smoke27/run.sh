@@ -14,7 +14,7 @@
 # KEY is a row of models.sh (qwen35-9b, qwen38-27b, gemma4-26b): hub id, pinned revision, chat template (trained and
 # served), assistant marker, LoRA targets, vLLM reasoning parser. The SFT config is configs/sft-image-lora.yaml with
 # that row's keys (models.sh model_config), written to $OUT/<KEY>/train.yaml.
-# Environment: OUT (<scratch>/abc-runs/smoke27), NGPU (training GPUs, 1: torchrun FSDP2 above 1, same 8 rows per
+# Environment: OUT (<scratch>/abc-runs/smoke27), CONFIG_APPEND (a YAML line added to the SFT config), NGPU (training GPUs, 1: torchrun FSDP2 above 1, same 8 rows per
 # optimizer step), TRAIN_ARGS (extra sft.py overrides), SAMPLES (4), EVAL_ROWS (10).
 # Every step appends one line to $OUT/record.jsonl (step, commit, start, seconds, rc); GPU memory is sampled every
 # 2 s during training into $OUT/<KEY>/<step>.gpu.csv (nvidia-smi, the whole GPU).
@@ -69,6 +69,7 @@ train() {  # train KEY NAME DATASET STEPS EXTRA...: one Halo SFT run, GPU memory
     [ -f "$dir/done" ] && { log "$key/$name: done already"; return 0; }
     mkdir -p "$OUT/$key"
     model_config "$key" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$data" "$@"
+    [ -z "${CONFIG_APPEND:-}" ] || echo "$CONFIG_APPEND" >> "$cfg"   # one YAML line, e.g. a liger_kernel_config map
     stop_server
     log "$key/$name: $cfg -> $dir ($steps steps) ${TRAIN_ARGS:-}"
     local launcher=python
@@ -131,7 +132,7 @@ serve() {  # serve KEY base|tuned: Halo's vLLM image; the model's template from 
     if curl -sf localhost:8000/v1/models 2>/dev/null | grep -q "\"id\":\"$model\""; then SERVED="$model"; return 0; fi
     mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
     stop_server
-    local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 $rev ${SERVE_ARGS:-}"
+    local extra="--chat-template $tpl --max-model-len 32768 --limit-mm-per-prompt.image 24 $rev $SERVE ${SERVE_ARGS:-}"
     log "serve $1/$2: $model mem=$MEM parser=${PARSER:-none} args: $extra"
     HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES=0 VLLM_GPU_MEM="$MEM" \
     VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER="$PARSER" VLLM_EXTRA_ARGS="$extra" \
@@ -182,7 +183,7 @@ judged() {  # judged KEY [base|tuned]: the manifest's eval command for this mode
     mkdir -p "$S/templates" && cp "$TEMPLATE" "$S/templates/"
     log "judged $1/${2:-base}"
     record "judged-$1-${2:-base}" env HALO_SCRATCH="$S" HF_HOME="$S/hf" ABC_DOCKER="sudo -E docker" \
-        python3 abc-halo/run.py judged-eval --model "$HUB" --revision "$REV" "${adapter[@]}" --seed 1 \
+        "$HOME/.local/bin/uv" run --no-project --python 3.12 python abc-halo/run.py judged-eval --model "$HUB" --revision "$REV" "${adapter[@]}" --seed 1 \
         --server-mem "$MEM" \
         ${JUDGED_ARGS:-} > "$OUT/judged-$1-${2:-base}.log" 2>&1
     log "judged $1/${2:-base}: $(grep '^result' "$OUT/judged-$1-${2:-base}.log" | tail -1)"

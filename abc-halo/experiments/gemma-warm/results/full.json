@@ -1,0 +1,254 @@
+[
+ {
+  "run": "base",
+  "slice": "bottle_placement",
+  "episodes": 48,
+  "rows": 6,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.0,
+  "nonzero": 0.0,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9652996845425867,
+  "group_var": 0.0,
+  "turns": 6.6875,
+  "agent_done": 0.2916666666666667,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    0.0,
+    0.0
+   ],
+   "nonzero": [
+    0.0,
+    0.0
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.95,
+    0.9841269841269841
+   ]
+  }
+ },
+ {
+  "run": "base",
+  "slice": "bottle_throw",
+  "episodes": 48,
+  "rows": 6,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.0,
+  "nonzero": 0.0,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.963076923076923,
+  "group_var": 0.0,
+  "turns": 6.979166666666667,
+  "agent_done": 0.20833333333333334,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    0.0,
+    0.0
+   ],
+   "nonzero": [
+    0.0,
+    0.0
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.9339622641509434,
+    0.9878787878787879
+   ]
+  }
+ },
+ {
+  "run": "base",
+  "slice": "grab_from_clutter",
+  "episodes": 80,
+  "rows": 10,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.0,
+  "nonzero": 0.0,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.8961303462321792,
+  "group_var": 0.0,
+  "turns": 6.4875,
+  "agent_done": 0.6125,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    0.0,
+    0.0
+   ],
+   "nonzero": [
+    0.0,
+    0.0
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.8517786561264822,
+    0.9401741293532339
+   ]
+  }
+ },
+ {
+  "run": "base",
+  "slice": "handover",
+  "episodes": 80,
+  "rows": 10,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.010497899837489623,
+  "nonzero": 0.175,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9731285988483686,
+  "group_var": 0.4,
+  "turns": 6.7,
+  "agent_done": 0.4625,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    0.0012363540565840652,
+    0.025578109034778453
+   ],
+   "nonzero": [
+    0.0375,
+    0.3875
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.958984375,
+    0.9867178964694382
+   ]
+  }
+ },
+ {
+  "run": "base",
+  "slice": "put_relative",
+  "episodes": 80,
+  "rows": 10,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.005044319351770623,
+  "nonzero": 0.075,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9829787234042553,
+  "group_var": 0.4,
+  "turns": 6.4125,
+  "agent_done": 0.6875,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    3.9394981518043744e-05,
+    0.014568342800538604
+   ],
+   "nonzero": [
+    0.0125,
+    0.1375
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.9709528471976605,
+    0.9935344827586207
+   ]
+  }
+ },
+ {
+  "run": "base",
+  "slice": "all",
+  "episodes": 336,
+  "rows": 42,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.003700528378395297,
+  "nonzero": 0.05952380952380952,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9548022598870056,
+  "group_var": 0.19047619047619047,
+  "turns": 6.619047619047619,
+  "agent_done": 0.49107142857142855,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    0.00041803416166939956,
+    0.008442906462734519
+   ],
+   "nonzero": [
+    0.017857142857142856,
+    0.11607142857142858
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.9378310774655424,
+    0.9694273163502314
+   ]
+  }
+ }
+]

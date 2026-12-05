@@ -73,12 +73,14 @@ DEFAULT_CONTRACT = "configs/grpo-pilot-9b-reach.yaml"
 #: The deployment profile (no painted fingers, no marker_position): every reported number.
 DEFAULT_PROFILE = "minimal_v2_unaided"
 #: Per base model: the chat template the model is trained and served with (under jinja-templates/, or a checkout
-#: path, which is copied to scratch for the server) and vLLM's reasoning parser ("" = none). --chat-template and
-#: --reasoning-parser override; a model not listed needs both.
+#: path, which is copied to scratch for the server), vLLM's reasoning parser ("" = none) and the vLLM flags it needs
+#: on one H100. --chat-template and --reasoning-parser override; a model not listed needs both. Qwen3.8-27B's
+#: linear-attention layers take one Mamba cache block per sequence (357 fit at 0.92 of an H100), below vLLM's default
+#: max_num_seqs.
 MODEL_SERVING = {
-    "Qwen/Qwen3.5-9B": ("qwen3/qwen3.5-native.jinja", "qwen3"),
-    "Qwen/Qwen3.8-27B": ("qwen3/qwen3.5-native.jinja", "qwen3"),
-    "google/gemma-4-26B-A4B-it": ("abc-halo/templates/gemma4-image-nothink.jinja", ""),
+    "Qwen/Qwen3.5-9B": ("qwen3/qwen3.5-native.jinja", "qwen3", ""),
+    "Qwen/Qwen3.8-27B": ("qwen3/qwen3.5-native.jinja", "qwen3", "--max-num-seqs 256"),
+    "google/gemma-4-26B-A4B-it": ("abc-halo/templates/gemma4-image-nothink.jinja", "", ""),
 }
 
 
@@ -613,7 +615,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--keep-server", action="store_true")
     p.add_argument("--server-args", default="", help="Extra vLLM flags, e.g. '--max-num-seqs 128'.")
     args = p.parse_args(argv)
-    template, parser = MODEL_SERVING.get(args.model, (None, None))
+    template, parser, server_args = MODEL_SERVING.get(args.model, (None, None, ""))
+    args.server_args = " ".join(a for a in (server_args, args.server_args) if a)
     args.chat_template = args.chat_template or template
     args.reasoning_parser = parser if args.reasoning_parser is None else args.reasoning_parser
     if args.chat_template is None or args.reasoning_parser is None:
