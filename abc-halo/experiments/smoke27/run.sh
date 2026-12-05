@@ -62,10 +62,6 @@ prep() {  # the smoke rows from the file mount, re-rooted, split by episode (tra
         --seed 0 --val-frac 0.1
 }
 
-gpu_sampler() {  # gpu_sampler FILE: nvidia-smi every 2 s until killed
-    nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 > "$1" 2>/dev/null
-}
-
 train() {  # train KEY NAME DATASET STEPS EXTRA...: one Halo SFT run, GPU memory sampled beside it
     local key="$1" name="$2" data="$3" steps="$4"
     shift 4
@@ -81,7 +77,7 @@ train() {  # train KEY NAME DATASET STEPS EXTRA...: one Halo SFT run, GPU memory
         grep -q '^gradient_accumulation_steps: 8$' "$cfg" && \
             sed -i "s/^gradient_accumulation_steps: 8$/gradient_accumulation_steps: $(( 8 / NGPU ))/" "$cfg"
     fi
-    gpu_sampler "$dir.gpu.csv" &
+    nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 >> "$dir.gpu.csv" &
     local sampler=$!
     local rc=0
     record "$name-$key" "${EXEC[@]}" bash -c "$launcher scripts/training/sft.py '$cfg' --output_dir='$dir' --report_to=none \

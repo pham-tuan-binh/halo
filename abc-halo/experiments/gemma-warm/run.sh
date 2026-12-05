@@ -56,8 +56,10 @@ prep() {  # rows re-rooted to the data mount, split by episode (5 %, seed 0)
 }
 
 newest() {  # newest complete checkpoint (trainer_state.json is written last) under $1
-    ls -d "$1"/checkpoint-* 2>/dev/null | while read -r d; do [ -f "$d/trainer_state.json" ] && echo "$d"; done \
-        | sort -t- -k2 -n | tail -1
+    local d
+    for d in "$1"/checkpoint-*; do
+        if [ -f "$d/trainer_state.json" ]; then echo "$d"; fi
+    done | sort -t- -k2 -n | tail -1
 }
 
 sync_ckpts() {  # copy each complete checkpoint to the bucket once (a spot VM's disk dies with it)
@@ -72,8 +74,6 @@ sync_ckpts() {  # copy each complete checkpoint to the bucket once (a spot VM's 
         sleep 60
     done
 }
-
-gpu_sampler() { nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 >> "$1"; }
 
 train() {
     local dir="$OUT/train" cfg="$OUT/train.yaml" resume="" last
@@ -93,7 +93,7 @@ train() {
     log "train: $cfg -> $dir ngpu=$NGPU ${resume:-from scratch}"
     sync_ckpts > /dev/null 2>&1 &
     local syncer=$! sampler rc=0
-    gpu_sampler "$dir.gpu.csv" &
+    nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 >> "$dir.gpu.csv" &
     sampler=$!
     record train "${EXEC[@]}" bash -c "torchrun --nproc_per_node=$NGPU scripts/training/sft.py '$cfg' --report_to=none \
         --fsdp_reshard_after_forward=true $resume ${TRAIN_ARGS:-} >> '$dir.log' 2>&1" || rc=$?
@@ -121,7 +121,7 @@ PY
     model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/stress-split/dataset" \
         max_length=16384 save_steps=1000 eval_steps=1000 gradient_accumulation_steps=1 output_dir="$dir"
     sudo mkdir -p "$dir"
-    gpu_sampler "$dir.gpu.csv" &
+    nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 >> "$dir.gpu.csv" &
     sampler=$!
     record stress "${EXEC[@]}" bash -c "torchrun --nproc_per_node=$NGPU scripts/training/sft.py '$cfg' --report_to=none \
         --fsdp_reshard_after_forward=true --max_steps=6 --eval_strategy=no --save_strategy=no > '$dir.log' 2>&1" || rc=$?
