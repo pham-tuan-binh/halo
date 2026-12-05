@@ -1,0 +1,122 @@
+{
+ "rows": [
+  {
+   "task": "grab_from_clutter.reach",
+   "seed": 115,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3510,
+   "sampled_tokens": 256,
+   "mean_abs_logprob_gap": {
+    "real": 0.03175005316734314,
+    "causal": 0.04721304029226303,
+    "blank": 0.12221216410398483,
+    "none": 0.10161209851503372
+   }
+  },
+  {
+   "task": "grab_from_clutter.reach_above",
+   "seed": 1727,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3466,
+   "sampled_tokens": 256,
+   "mean_abs_logprob_gap": {
+    "real": 0.056290607899427414,
+    "causal": 0.07314292341470718,
+    "blank": 0.33854085206985474,
+    "none": 0.2959250807762146
+   }
+  },
+  {
+   "task": "grab_from_clutter.reach",
+   "seed": 9987,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3480,
+   "sampled_tokens": 256,
+   "mean_abs_logprob_gap": {
+    "real": 0.0764968991279602,
+    "causal": 0.15254110097885132,
+    "blank": 0.8170222640037537,
+    "none": 0.7114112973213196
+   }
+  },
+  {
+   "task": "grab_from_clutter.reach_above",
+   "seed": 4086,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3499,
+   "sampled_tokens": 256,
+   "mean_abs_logprob_gap": {
+    "real": 0.050885625183582306,
+    "causal": 0.07111190259456635,
+    "blank": 0.21730227768421173,
+    "none": 0.20074686408042908
+   }
+  },
+  {
+   "task": "spell.reach",
+   "seed": 8642,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3514,
+   "sampled_tokens": 256,
+   "mean_abs_logprob_gap": {
+    "real": 0.07325617969036102,
+    "causal": 0.08966149389743805,
+    "blank": 0.160141721367836,
+    "none": 0.12093012034893036
+   }
+  },
+  {
+   "task": "spell.reach_above",
+   "seed": 3300,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3469,
+   "sampled_tokens": 256,
+   "mean_abs_logprob_gap": {
+    "real": 0.04732879251241684,
+    "causal": 0.04982403665781021,
+    "blank": 0.10672546923160553,
+    "none": 0.0844767689704895
+   }
+  },
+  {
+   "task": "spell.reach_above",
+   "seed": 1887,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3469,
+   "sampled_tokens": 250,
+   "mean_abs_logprob_gap": {
+    "real": 0.05009579285979271,
+    "causal": 0.07875391095876694,
+    "blank": 0.11699865013360977,
+    "none": 0.10687986761331558
+   }
+  },
+  {
+   "task": "bottle_throw.reach_above",
+   "seed": 6737,
+   "images": 1,
+   "placeholders": 266,
+   "prompt_tokens": 3503,
+   "sampled_tokens": 256,
+   "mean_abs_logprob_gap": {
+    "real": 0.0752277746796608,
+    "causal": 0.08957550674676895,
+    "blank": 0.3307683765888214,
+    "none": 0.2710294723510742
+   }
+  }
+ ],
+ "token_weighted_gap": {
+  "real": 0.05768871051601401,
+  "causal": 0.08148599359098307,
+  "blank": 0.27668179360735545,
+  "none": 0.23700768007266534
+ }
+}
