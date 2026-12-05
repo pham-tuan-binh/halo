@@ -30,8 +30,9 @@ REVISION=${REVISION:-4d7ae4984b7db7de8f8457170b3f1a419ee76d52}
 TEMPLATE=${TEMPLATE:-abc-halo/templates/gemma4-image-nothink.jinja}
 W=${W:-$(( $(nproc --all) - 2 ))}
 [ "$W" -ge 1 ] || W=1
-# Start generators build in-process simulators (several GB each): 94 at once ran the VM out of memory.
-W_START=${W_START:-32}
+# Start generators build in-process simulators (several GB each): 94 at once ran the VM out of memory, and
+# bottle scenes need ~6 GB per simulator, so the bottle and traj stages run fewer workers too.
+W_START=${W_START:-16}
 SIM=${ABC_PY:-abc-halo/.venv/bin/python}
 HALO=${HALO_PY:-abc-halo/.venv-halo/bin/python}
 T=abc-halo/scripts/make_teacher_dataset.py
@@ -75,7 +76,7 @@ for stage in $STAGES; do
         out="$ROOT/goal"
         mkdir -p "$out"
         [ -s "$out/starts.jsonl" ] || $SIM $T goal-starts --out "$out/starts.jsonl" --n "${N_GOAL:-3000}" \
-            --generator-seed "$((SEED + 1))" --workers "${W_START:-32}" > "$out/goal-starts.log" 2>&1
+            --generator-seed "$((SEED + 1))" --workers "$W_START" > "$out/goal-starts.log" 2>&1
         log "goal $(tail -1 "$out/goal-starts.log")"
         $SIM $T generate --out "$out" --starts "$out/starts.jsonl" --workers "$W" --generator-seed "$((SEED + 1))" \
             "${V6[@]}" > "$out.generate.log" 2>&1
@@ -84,10 +85,10 @@ for stage in $STAGES; do
         out="$ROOT/bottle"
         mkdir -p "$out"
         [ -s "$out/starts.jsonl" ] || $SIM $T midtask-starts --out "$out/starts.jsonl" --n "${N_BOTTLE:-3000}" \
-            --generator-seed "$((SEED + 3))" --workers "${W_START:-32}" > "$out/midtask-starts.log" 2>&1
+            --generator-seed "$((SEED + 3))" --workers "$W_START" > "$out/midtask-starts.log" 2>&1
         log "bottle $(tail -1 "$out/midtask-starts.log")"
-        $SIM $T generate --out "$out" --starts "$out/starts.jsonl" --workers "$W" --generator-seed "$((SEED + 3))" \
-            "${V6[@]}" > "$out.generate.log" 2>&1
+        $SIM $T generate --out "$out" --starts "$out/starts.jsonl" --workers "${W_BOTTLE:-40}" \
+            --generator-seed "$((SEED + 3))" "${V6[@]}" > "$out.generate.log" 2>&1
         finish "$out" ;;
     student)
         out="$ROOT/student"
@@ -99,7 +100,8 @@ for stage in $STAGES; do
         out="$ROOT/traj"
         TRAJ_SRC=${TRAJ_SRC:?set TRAJ_SRC to the extracted traj-v2 kept episodes}
         TRAJ_LIST=${TRAJ_LIST:?set TRAJ_LIST to traj-v2 kept_dirs.txt}
-        $SIM $T replay --out "$out" --src "$TRAJ_SRC" --list "$TRAJ_LIST" --workers "$W" > "$out.replay.log" 2>&1
+        $SIM $T replay --out "$out" --src "$TRAJ_SRC" --list "$TRAJ_LIST" --workers "${W_TRAJ:-64}" \
+            > "$out.replay.log" 2>&1
         finish "$out" ;;
     tokens)
         files=$(ls "$ROOT"/*/sft-c3/train.jsonl)
