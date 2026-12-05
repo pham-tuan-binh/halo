@@ -593,11 +593,17 @@ class TeacherPolicy:
             )
         if self.config.verify_stop and self.rung in ("reach_above", "reach"):
             if self.rung == "reach_above":
-                z_expr, what = self.writer.n["hover"], "take out the remaining error at the hover height"
+                z_expr, what = (
+                    self.writer.n["hover"],
+                    "take out the remaining error at the hover height",
+                )
             else:
                 z = max(0.015, h + float(self.rng.choice([-0.01, -0.005, 0.0])))
                 self.derived.append(z)
-                z_expr, what = fmt(z), f"descend to {z * 100:.1f} cm, taking out the remaining error"
+                z_expr, what = (
+                    fmt(z),
+                    f"descend to {z * 100:.1f} cm, taking out the remaining error",
+                )
             self.final_z = z_expr
             body = self.writer.descend_block(z_expr, then_close=False)
             return body, self.say.settle(what), "verify"
@@ -963,23 +969,34 @@ class TeacherPolicy:
         carried = not hidden and self.config.target_mode == "carried"  # the goal never moves
         goal = None if hidden or carried else self._read_goal()
         if self.rung == "carry_to" and self.config.verify_stop:
-            msg = f"Holding {self.designator} {words}: " + "{np.hypot(*err) * 100:.1f} cm from the goal centre in the last image."
+            msg = (
+                f"Holding {self.designator} {words}: "
+                + "{np.hypot(*err) * 100:.1f} cm from the goal centre in the last image."
+            )
             body, what = f"done(f{msg!r})", "stop there and call done() with the measured error"
         elif self.rung == "carry_to":
             msg = f"Holding {self.designator} {words}; last measured error under tolerance."
             body, what = f"done({msg!r})", "stop there and call done()"
         elif self.config.verify_stop:
             body = self._place_block()
-            what = "set it down, open the fingers and rise, then check where it rests in the new image"
+            what = (
+                "set it down, open the fingers and rise, then check where it rests in the new image"
+            )
         else:
             body, what = self._place_block(), "set it down, open the fingers, rise and call done()"
+        # A receptacle (bin, box) is wide: its centre need not be hit as closely as a spot.
+        tol = (
+            max(self._tol(), 0.04)
+            if self.env.task.name.startswith(("bottle", "grab"))
+            else self._tol()
+        )
         plan = self.say.subtract(
             words.removeprefix("over ").removeprefix("the "),
             self._coords(goal.value if goal else self.goal_reading),
             self.arm,
             self._coords(g.value),
             sum(1 for s in self.sightings[: idx + 1] if s.reading is not None),
-            self._tol(),
+            tol,
             what,
             fresh=goal is not None,
         )
@@ -992,7 +1009,7 @@ class TeacherPolicy:
             idx,
             None,
             None,
-            self._tol(),
+            tol,
             body,
             fmt(self.carry_z),
             self.params["gain"],
@@ -1065,13 +1082,17 @@ class TeacherPolicy:
             ),
             scale=NOMINAL_SCALE,
         )
-        plan = self.say.verify0(
-            self.designator,
-            self._coords(t.value),
-            self.arm,
-            self._coords(g.value),
-            self.height,
-        ) + " " + self.say.verify_rule(tol, f"the {self.arm} gripper is already there")
+        plan = (
+            self.say.verify0(
+                self.designator,
+                self._coords(t.value),
+                self.arm,
+                self._coords(g.value),
+                self.height,
+            )
+            + " "
+            + self.say.verify_rule(tol, f"the {self.arm} gripper is already there")
+        )
         self._expect("end")
         return plan, cell
 
@@ -1096,15 +1117,19 @@ class TeacherPolicy:
         )
         if goal is None:
             plan = self.say.carried("the goal", self._coords(self.goal_reading)) + " " + plan
-        tol = 0.05 if self.env.task.name == "grab_from_clutter" else 0.035
+        tol = {"grab_from_clutter": 0.05, "bottle_placement": 0.07, "bottle_throw": 0.07}.get(
+            self.env.task.name, 0.035
+        )
         cell = self.writer.place_check(
             r,
             obj,
             goal,
             Reading("height_obj", "height", (self.height,), (self.target.top_z_m,)),
             tol,
-            ok=f"Placed {self.designator} {words}: " + "{np.hypot(*err) * 100:.1f} cm from the goal in the last image.",
-            bad=f"Not completed: {self.designator} rests " + "{np.hypot(*err) * 100:.1f} cm from the goal in the last image.",
+            ok=f"Placed {self.designator} {words}: "
+            + "{np.hypot(*err) * 100:.1f} cm from the goal in the last image.",
+            bad=f"Not completed: {self.designator} rests "
+            + "{np.hypot(*err) * 100:.1f} cm from the goal in the last image.",
         )
         return plan, cell
 

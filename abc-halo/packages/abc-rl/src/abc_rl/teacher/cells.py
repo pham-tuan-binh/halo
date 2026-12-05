@@ -726,7 +726,9 @@ class CellWriter:
         lines.append(
             f"err = np.linalg.solve({n['jac']}[:, :2], np.subtract(obj_px, goal_px) - {n['jac']}[:, 2] * obj_tall)"
         )
-        lines.append("print(f'object to goal: {np.hypot(*err) * 100:.1f} cm', np.round(err, 3).tolist())")
+        lines.append(
+            "print(f'object to goal: {np.hypot(*err) * 100:.1f} cm', np.round(err, 3).tolist())"
+        )
         lines.append(f"if np.hypot(*err) < {fmt(tol_m)}:")
         lines.append(f"    done(f{ok!r})")
         lines.append("else:")

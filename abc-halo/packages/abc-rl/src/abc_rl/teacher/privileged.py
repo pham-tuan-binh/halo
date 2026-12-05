@@ -110,8 +110,11 @@ class Oracle:
 
 #: Full catalogue tasks the teacher solves as carry-to plus a release: the target and the
 #: goal region come from the scene's ``carry_to`` rung plan (never installed, so the native
-#: evaluator scores the episode); clutter's target is the object the task names.
-FULL_TASKS = ("put_relative", "grab_from_clutter")
+#: evaluator scores the episode); clutter's target is the object the task names, a bottle
+#: task's the last bottle outside the bin of a mid-task start.
+FULL_TASKS = ("put_relative", "grab_from_clutter", "bottle_placement", "bottle_throw")
+#: The full tasks a from-scratch episode can do (the bottle tasks need a mid-task start).
+SCRATCH_FULL_TASKS = FULL_TASKS[:2]
 
 
 def attach_full_task_plan(env: Any) -> None:
@@ -124,6 +127,9 @@ def attach_full_task_plan(env: Any) -> None:
     spec = env.task
     if spec.name not in FULL_TASKS:
         raise ValueError(f"Expected a full task in {list(FULL_TASKS)}, got {spec.name!r}")
+    if spec.name in ("bottle_placement", "bottle_throw"):
+        env.backend.rung = _bottle_plan(env)
+        return
     inst = InstalledRung(get_task(f"{spec.name}.carry_to"), env.backend, int(env.seed))
     if spec.name == "grab_from_clutter":
         name = "target_object_joint"
@@ -132,6 +138,28 @@ def attach_full_task_plan(env: Any) -> None:
             inst.plan, targets={"any": name}, designators={"any": f"the {label}"}
         )
     env.backend.rung = inst
+
+
+def _bottle_plan(env: Any) -> Any:
+    """A mid-task bottle start (``midtask_starts``): the last bottle outside the bin, the bin as
+    the goal. Built from the scene directly: the carry_to planner refuses a scene whose other
+    bottles already lie in the bin (no unambiguous target)."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from ..rung_scene import SceneReader  # noqa: PLC0415
+
+    start = (getattr(env, "options", {}) or {}).get("reset") or {}
+    name = (start.get("params") or {}).get("bottle")
+    if not name:
+        raise ValueError("A full bottle task needs a mid-task start naming its last bottle")
+    reader = SceneReader(env.backend, env.task.object_joint_pattern)
+    reader.region_fn = lambda r: r.body_region("bin_container", 0.03)
+    plan = SimpleNamespace(
+        targets={"any": name},
+        designators={"any": "the last bottle"},
+        region_text="in the bin",
+    )
+    return SimpleNamespace(plan=plan, reader=reader, spec=SimpleNamespace(base_task=env.task.name))
 
 
 def region_goal(oracle: Oracle) -> tuple[tuple[float, float, float], str]:

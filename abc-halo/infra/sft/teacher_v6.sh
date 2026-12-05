@@ -5,12 +5,13 @@
 #
 #   sky launch -c abc-teacher abc-halo/infra/sky/cpu.sky.yaml --infra gcp --cpus 96+ --memory 180+ --use-spot \
 #       -i 20 --down -y --env TARGET=setup
-#   sky exec abc-teacher --name v6 --env STAGES="scratch goal student traj tokens" \
+#   sky exec abc-teacher --name v6 --env STAGES="scratch goal bottle student traj tokens" \
 #       'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v6.sh'
 #
 # Stages (each resumable, each under $ROOT/<stage>/):
 #   scratch  from-scratch episodes, every rung and the full put_relative / grab_from_clutter tasks
 #   goal     reach starts at the goal (hold: verify and done, no move) and 3.5-7 cm off it (near: correct, then done)
+#   bottle   full bottle_placement / bottle_throw from mid-task starts (every bottle but one already in the bin)
 #   student  the teacher from student states (STARTS, a select starts.jsonl, e.g. teacher-v5's)
 #   traj     traj-v2's full-task episodes (TRAJ_SRC + TRAJ_LIST) replayed with the detector off, then a verify turn
 #   tokens   exact token lengths of every stage's rows under MODEL / REVISION / TEMPLATE (needs the processor files)
@@ -19,7 +20,7 @@
 # contamination.json,sft-c3/{train.jsonl,images/,manifest.json}}, $ROOT/tokens.json, $ROOT/stages.log.
 set -euo pipefail
 ROOT=${ROOT:-$HOME/abc-runs/teacher-v6}
-STAGES=${STAGES:-scratch goal student traj tokens}
+STAGES=${STAGES:-scratch goal bottle student traj tokens}
 SEED=${SEED:-606}
 MAX_TURNS=${MAX_TURNS:-20}
 OFFSETS=${OFFSETS:-0=0.2,0.005=0.3,0.01=0.35,0.015=0.15}   # execution-offset sigma (m) per episode
@@ -75,6 +76,15 @@ for stage in $STAGES; do
             --generator-seed "$((SEED + 1))" --workers "$W" > "$out/goal-starts.log" 2>&1
         log "goal $(tail -1 "$out/goal-starts.log")"
         $SIM $T generate --out "$out" --starts "$out/starts.jsonl" --workers "$W" --generator-seed "$((SEED + 1))" \
+            "${V6[@]}" > "$out.generate.log" 2>&1
+        finish "$out" ;;
+    bottle)
+        out="$ROOT/bottle"
+        mkdir -p "$out"
+        [ -s "$out/starts.jsonl" ] || $SIM $T midtask-starts --out "$out/starts.jsonl" --n "${N_BOTTLE:-3000}" \
+            --generator-seed "$((SEED + 3))" --workers "$W" > "$out/midtask-starts.log" 2>&1
+        log "bottle $(tail -1 "$out/midtask-starts.log")"
+        $SIM $T generate --out "$out" --starts "$out/starts.jsonl" --workers "$W" --generator-seed "$((SEED + 3))" \
             "${V6[@]}" > "$out.generate.log" 2>&1
         finish "$out" ;;
     student)

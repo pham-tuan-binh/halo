@@ -56,9 +56,9 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
     presets = _parse_mix(args.perturbations)
     pool = [t for t in rung_tasks("core", rungs=tuple(r for r in rungs if r != "full"))]
     if "full" in rungs:
-        from abc_rl.teacher.privileged import FULL_TASKS
+        from abc_rl.teacher.privileged import SCRATCH_FULL_TASKS
 
-        pool += [get_task(name) for name in FULL_TASKS]
+        pool += [get_task(name) for name in SCRATCH_FULL_TASKS]
     if any(t.name.startswith(HELDOUT_TASK_PREFIXES) for t in pool):
         raise RuntimeError("held-out task in the teacher pool")
     families = sorted({t.family for t in pool if (t.rung or "full") in rungs})
@@ -346,7 +346,7 @@ def _from_starts(args: argparse.Namespace) -> list[dict[str, Any]]:
                 "noise_scale": 0.0,
                 "task": task.name,
                 "family": task.family,
-                "rung": task.rung,
+                "rung": task.rung or "full",
                 "seed": int(st["seed"]),
                 "perturbation": st.get("perturbation", "none"),
                 "explicit_check_readings": True,
@@ -456,6 +456,16 @@ def _run_one(
     )
     policy = TeacherPolicy(env, seed=spec["seed"], config=teacher)
     run_dir = Path(out) / "episodes" / spec["id"]
+    captured: dict[str, list] = {}
+    close = env.close
+
+    def close_and_keep_offsets() -> None:
+        # run_episode closes the env; the backend's offset log goes with it.
+        backend = getattr(env, "_backend", None)
+        captured["offsets"] = list(getattr(backend, "execution_offsets", None) or [])
+        close()
+
+    env.close = close_and_keep_offsets
     summary = run_episode(
         env,
         policy,
@@ -466,7 +476,7 @@ def _run_one(
         options={"reset": start} if start else None,
     )
     record = {**spec, "summary": summary.to_dict(), "wall_s": round(time.time() - t0, 1)}
-    offsets = getattr(getattr(env, "_backend", None), "execution_offsets", None)
+    offsets = captured.get("offsets")
     if offsets:
         # Training-only aid: the commanded-to-reached offset of every arm move (m).
         record["execution_offsets"] = [[round(x, 4), round(y, 4)] for x, y in offsets]
@@ -1048,6 +1058,44 @@ def replay(args: argparse.Namespace) -> None:
                 print(f"replay {i}/{len(jobs)} last={rec['id']} outcome={outcome(rec)}", flush=True)
 
 
+def _mid_one(job: tuple[str, int, str, int]) -> dict[str, Any]:
+    from abc_rl.teacher.midtask_starts import bottle_start
+
+    try:
+        return bottle_start(*job)
+    except Exception as e:  # a scene the generator cannot handle: counted, not fatal
+        return {"skipped": f"{type(e).__name__}: {e}"}
+
+
+def midtask_starts(args: argparse.Namespace) -> None:
+    """teacher-v6 full bottle tasks: starts with every bottle but one in the bin (train seeds)."""
+    from abc_rl.teacher.midtask_starts import BOTTLE_TASKS
+
+    rng = random.Random(args.generator_seed)
+    presets = _parse_mix(args.perturbations)
+    jobs, used = [], set()
+    while len(jobs) < args.n:
+        task = BOTTLE_TASKS[len(jobs) % len(BOTTLE_TASKS)]
+        seed = rng.randrange(*TRAIN_SEEDS)
+        if seed in get_task(task).excluded_seeds or (task, seed) in used:
+            continue
+        used.add((task, seed))
+        preset = rng.choices(list(presets), weights=list(presets.values()))[0]
+        jobs.append((task, seed, preset, len(jobs)))
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    skipped: Counter = Counter()
+    kept: Counter = Counter()
+    with mp.get_context("spawn").Pool(args.workers) as pool_, open(out, "w") as f:
+        for rec in pool_.imap_unordered(_mid_one, jobs):
+            if "skipped" in rec:
+                skipped[rec["skipped"].split(":")[0]] += 1
+                continue
+            kept[rec["task"]] += 1
+            f.write(json.dumps(rec) + "\n")
+    print("midtask-starts", json.dumps({"drawn": len(jobs), "kept": dict(kept), "skipped": dict(skipped)}))
+
+
 def _goal_one(job: tuple[str, int, str, str, int]) -> dict[str, Any]:
     from abc_rl.teacher.goal_starts import goal_start
 
@@ -1482,6 +1530,12 @@ def main() -> None:
     rc.add_argument("--rows", required=True, help="per-turn rows (train.jsonl)")
     rc.add_argument("--out", required=True)
     rc.add_argument("--grpo-config", required=True, help="the target contract")
+    ms = sub.add_parser("midtask-starts")
+    ms.add_argument("--out", required=True, help="starts.jsonl to write")
+    ms.add_argument("--n", type=int, default=100)
+    ms.add_argument("--perturbations", default="mild=0.5,strong=0.5")
+    ms.add_argument("--generator-seed", type=int, default=0)
+    ms.add_argument("--workers", type=int, default=1)
     rp = sub.add_parser("replay")
     rp.add_argument("--out", required=True)
     rp.add_argument("--src", required=True, help="directory the recorded episode dirs are under")
@@ -1529,6 +1583,7 @@ def main() -> None:
         "perception": perception,
         "contamination": contamination,
         "goal-starts": goal_starts,
+        "midtask-starts": midtask_starts,
         "replay": replay,
         "recontract": recontract,
     }[args.cmd](args)
