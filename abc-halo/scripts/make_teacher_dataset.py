@@ -927,9 +927,13 @@ def contamination(args: argparse.Namespace) -> None:
 
     out = Path(args.out)
     pairs = {(r["task"], int(r["seed"])) for r in _records(out)}
-    student = out / "student" / "episodes.jsonl"
-    if student.exists():
-        pairs |= {(r["task"], int(r["seed"])) for r in map(json.loads, student.open())}
+    # The student's own rollouts and the train rows it was rolled out on (records of failed
+    # rollouts carry no task).
+    for path in (out / "student" / "episodes.jsonl", out / "rows.jsonl"):
+        if path.exists():
+            pairs |= {
+                (r["task"], int(r["seed"])) for r in map(json.loads, path.open()) if r.get("task")
+            }
     perts = {r.get("perturbation") for r in _records(out)}
     report: dict[str, Any] = {"pairs": len(pairs), "max_seed": max(s for _, s in pairs)}
     bad = 0
