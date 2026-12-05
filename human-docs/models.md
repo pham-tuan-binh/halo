@@ -68,7 +68,7 @@ takes it through SFT and distillation only, and Nemotron-H refuses it on DPO and
 KTO. Reward modeling takes images only on checkpoints with a multimodal
 sequence-classification head, such as Gemma 4 and Qwen3.5/3.6. Classification, the
 GRPO trainers and embedding are text-only, except that environmental GRPO can train on
-images an environment shows, for Qwen3-VL and dense Qwen3.5
+images an environment shows, for Qwen3-VL, dense Qwen3.5 and Gemma 4
 ([Image observations](../agent-docs/training-methods/async-grpo/objective.md#image-observations));
 that path is tested on CPU only so far.
 
