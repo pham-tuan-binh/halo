@@ -321,6 +321,11 @@ model() {  # model NAME SUITE...
     shift
     serve "$name"
     for s in "$@"; do suite "$name" "$s"; done
+    # A merged 9B is ~18 GB and re-merges in about a minute: drop it so a long queue does not fill the disk.
+    if [ "$name" != base ] && [ "${KEEP_MERGED:-0}" != 1 ]; then
+        stop_server
+        sudo rm -rf "$OUT/merged/$name"
+    fi
 }
 
 mix_evals() {  # the last adapter on everything, every adapter on the reach rows, base on full tasks
