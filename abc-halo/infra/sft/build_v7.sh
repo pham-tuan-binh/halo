@@ -30,7 +30,8 @@ for s in $STAGES; do  # select-rows finds a row's tokens by the name of the dire
     files+=("$OUT/rows/v7-$s/train.jsonl")
 done
 $HALO abc-halo/infra/sft/count_tokens.py --rows "${files[@]}" --out "$OUT/tokens-v7.json" --per-row \
-    --model "$MODEL" --revision "$REVISION" --template "$TEMPLATE" > "$OUT/tokens.log" 2>&1
+    --model "$MODEL" --revision "$REVISION" --template "$TEMPLATE" --image-size "${IMAGE_SIZE:-640x480}" \
+    > "$OUT/tokens.log" 2>&1  # every frame (top and wrist) is 640x480; rows name sft/, renamed sft-c3/
 tail -1 "$OUT/tokens.log" | cut -c1-400
 for s in $STAGES; do
     $SIM $T select-rows --records "$ROOT/$s/episodes.jsonl" --stage "v7-$s" --tokens "$OUT/tokens-v7.json" \
