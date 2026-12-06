@@ -207,6 +207,7 @@ side_evals() {  # side_evals RUN: as each EVAL_STEPS checkpoint reaches the buck
 train() {  # train RUN ROWS
     local run="$1" rows="$2" dir="$OUT/train/$1" cfg="$OUT/train/$1.yaml" resume="" last rc=0
     [ -f "$OUT/train/$run.done" ] && { log "train $run: done already"; return 0; }
+    mkdir -p "$OUT/train"   # ours: the run's config is written here; the container writes $dir as root
     sudo mkdir -p "$dir" "$RLCKPT/$run"
     last=$(newest "$dir")
     if [ -z "$last" ] && [ -n "$(newest "$RLCKPT/$run")" ]; then
