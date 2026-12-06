@@ -2,7 +2,7 @@
 # Mix v7: mix v6c with its grasp_lift / carry_to / full teacher-v6 rows (scratch, student, bottle) replaced by
 # teacher-v7's wrist-view rows, selected exactly as for v6c (`make_teacher_dataset.py select-rows`: successes, give-ups
 # after a real attempt and at most GIVE_UP_SHARE per rung, no 6+ correction checks before closing, no row over
-# MAX_TOKENS exact Gemma tokens). Everything else in v6c (reach, touch, goal, traj, perception rows) is kept as is.
+# MAX_TOKENS exact Gemma tokens, no trained reading of an image past contract v3's 24-image cap). Everything else in v6c (reach, touch, goal, traj, perception rows) is kept as is.
 # Run after teacher_v7.sh on the same host:
 #
 #   BUCKET=gs://abc-teacher-v6-0/teacher-v7 MIX=gs://abc-gwarm-data-c3-0/v7mix bash abc-halo/infra/sft/build_v7.sh
@@ -68,6 +68,9 @@ with open(out / "train.jsonl", "w") as f:
             r = json.loads(line)
             if r["episode"] not in keep:
                 continue
+            if r.get("unseen_image_readings"):  # a trained reading of an image past the 24-image cap
+                stats[f"dropped_unseen_{tag}"] += 1
+                continue
             n = tokens[(tag, r["id"])]
             if n > maxtok:
                 raise SystemExit(f"row {r['id']} has {n} tokens > {maxtok}")
@@ -97,7 +100,8 @@ for s in ("scratch", "student", "bottle"):
         succ[(s, e["family"])][0] += ok; succ[(s, e["family"])][1] += 1
 rep = {"max_tokens": maxtok, "all": st(allx), "by_source": {k: st(v) for k, v in sorted(lengths.items())},
        "rows_with_wrist_frame": stats["rows_with_wrist"], "share_rows_with_wrist_frame": round(stats["rows_with_wrist"] / len(allx), 4),
-       "v6c_rows_replaced": stats["v6c_rows_replaced"], "episode_rows_by_family": dict(fam),
+       "v6c_rows_replaced": stats["v6c_rows_replaced"],
+       "v7_rows_dropped_unseen_images": {k: v for k, v in stats.items() if k.startswith("dropped_unseen_")}, "episode_rows_by_family": dict(fam),
        "teacher_v7_settled_success": {f"{s}/{fm}": {"success": a, "played": b, "rate": round(a / b, 3)} for (s, fm), (a, b) in sorted(succ.items())}}
 (out / "tokens.json").write_text(json.dumps(rep, indent=1))
 print("build " + json.dumps(rep))

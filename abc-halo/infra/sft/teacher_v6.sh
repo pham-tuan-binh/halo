@@ -61,7 +61,7 @@ finish() {  # finish OUT: report, checks, c3 rows, contamination
     log "$(basename "$out") $(grep '^check' "$out/check.log")"
     rm -rf "$out/sft"
     $HALO $T rows --out "$out" --grpo-config "$CONTRACT" --history-redaction 0 --workers "$W" \
-        --full-episode-rows --require-seen-images --failure-share "${FAILURE_SHARE:-0.08}" > "$out/rows-c3.log" 2>&1
+        --full-episode-rows ${REQUIRE_SEEN---require-seen-images} --failure-share "${FAILURE_SHARE:-0.08}" > "$out/rows-c3.log" 2>&1
     rm -rf "$out/sft-c3" && mv "$out/sft" "$out/sft-c3"
     log "$(basename "$out") $(tail -1 "$out/rows-c3.log" | cut -c1-300)"
     $SIM $T contamination --out "$out" > "$out/contamination.log" 2>&1
@@ -120,7 +120,7 @@ for stage in $STAGES; do
             fi
             rm -rf "$out/sft"
             $HALO $T rows --out "$out" --grpo-config "$CONTRACT" --history-redaction 0 --workers "$W" \
-                --full-episode-rows --require-seen-images --failure-share "${FAILURE_SHARE:-0.08}" > "$out/rows-c3.log" 2>&1
+                --full-episode-rows ${REQUIRE_SEEN---require-seen-images} --failure-share "${FAILURE_SHARE:-0.08}" > "$out/rows-c3.log" 2>&1
             rm -rf "$out/sft-c3" && mv "$out/sft" "$out/sft-c3"
             log "$st $(tail -1 "$out/rows-c3.log" | cut -c1-300)"
             if [ -n "${BUCKET:-}" ]; then

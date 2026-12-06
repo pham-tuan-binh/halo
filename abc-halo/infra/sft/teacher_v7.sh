@@ -23,6 +23,9 @@ export ROOT SEED=${SEED:-707}
 export RUNGS=${RUNGS:-grasp_lift=0.17,carry_to=0.2,full=0.28} N_SCRATCH=${N_SCRATCH:-7800} UNAIDED=1.0
 export V6_EXTRA="--wrist-moments --verify-reread-target --dataset teacher-v7 ${V7_EXTRA:-}"
 export STARTS="$ROOT/inputs/starts-grasp.jsonl"
+# Wrist frames push some long episodes past contract v3's 24 prompt images: render them anyway; build_v7.sh drops
+# every row with a trained reading of an image the row lacks (unseen_image_readings > 0).
+export REQUIRE_SEEN=""
 mkdir -p "$ROOT/inputs" "$ROOT/bottle"
 for stage in $STAGES; do
     case "$stage" in
