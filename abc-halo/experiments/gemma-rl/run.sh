@@ -136,19 +136,22 @@ rollouts() {  # rollouts MODEL ROWS RES CONTRACT KWARGS PORT
     fi
 }
 
-variance() {  # the start policy on the probe rows under the training sampling, 4 servers (one shard each)
-    local shard pids=() res="$OUT/variance"
+variance() {  # the start policy on the probe rows under the training sampling, VAR_GPUS servers (one shard each);
+    # the table is saved per start in the bucket and restored from it
+    local shard pids=() res="$OUT/variance-$START" n="${VAR_GPUS:-4}" saved="$RLCKPT/state/variance-$START.json"
+    if [ -s "$saved" ]; then cp "$saved" "$OUT/variance-$START.json"; log "variance: $START restored"; return 0; fi
     python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell 6 --out "$OUT/probe.jsonl" | tee -a "$OUT/run.log"
-    split -n l/4 -d --additional-suffix=.jsonl "$OUT/probe.jsonl" "$OUT/probe-shard"
-    for shard in 0 1 2 3; do serve "$shard" $((8000 + shard)) & pids+=($!); done
+    split -n "l/$n" -a 1 -d --additional-suffix=.jsonl "$OUT/probe.jsonl" "$OUT/probe-shard"
+    for ((shard = 0; shard < n; shard++)); do serve "$shard" $((8000 + shard)) & pids+=($!); done
     for p in "${pids[@]}"; do wait "$p"; done
     pids=()
-    for shard in 0 1 2 3; do
-        rollouts "$MERGED" "$OUT/probe-shard0$shard.jsonl" "$res/shard$shard" "$CONFIG" "{}" $((8000 + shard)) & pids+=($!)
+    for ((shard = 0; shard < n; shard++)); do
+        rollouts "$MERGED" "$OUT/probe-shard$shard.jsonl" "$res/shard$shard" "$CONFIG" "{}" $((8000 + shard)) & pids+=($!)
     done
     for p in "${pids[@]}"; do wait "$p" || true; done
-    for shard in 0 1 2 3; do stop_server $((8000 + shard)); done
-    python3 "$HERE/variance.py" report "$res" --json "$OUT/variance.json" | tee -a "$OUT/run.log"
+    for ((shard = 0; shard < n; shard++)); do stop_server $((8000 + shard)); done
+    python3 "$HERE/variance.py" report "$res" --json "$OUT/variance-$START.json" | tee -a "$OUT/run.log"
+    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/variance-$START.json" "$saved"
 }
 
 mix() {  # mix NAME CELLS: NAME's train rows from the pool by cell weights (variance.py), contamination-checked
@@ -173,6 +176,9 @@ evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoin
         model="$run-$step"
     fi
     tag="$(echo "$name" | tr ':' '-')${TAG:-}"
+    # The start is named by what it is, so two starts' evals never share a directory. (The control's start eval,
+    # run before this, sits under start-deploy7s16: w1-2678.)
+    [ "$name" = start ] && tag="$START${TAG:-}"
     if [ -n "${MAX_TURNS:-}" ]; then
         contract="$OUT/eval/$tag/contract-cap$MAX_TURNS.yaml"
         sudo mkdir -p "$OUT/eval/$tag"
@@ -273,9 +279,15 @@ start) start ;;
 pipeline)  # pipeline RUN: everything RUN needs, idempotent (a managed job reruns it after a preemption); MIX_CELLS
     # and MIX_ROWS name the mix, the other knobs as for train
     start & a=$!; rows & b=$!; wait "$a"; wait "$b"
-    mix "$2" "${MIX_CELLS:?MIX_CELLS}"
+    cells="${MIX_CELLS:?MIX_CELLS}"
+    if [ "$cells" = auto ]; then  # weights = this start's share of groups with reward variance, measured first
+        variance
+        cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START.json")
+        log "mix $2: cells from the variance of $START: $cells"
+    fi
+    mix "$2" "$cells"
     train "$2" "$OUT/mix/$2/train.jsonl" ;;
-prep) start & a=$!; rows & b=$!; wait "$a"; wait "$b"; [ -s "$OUT/variance.json" ] || variance ;;
+prep) start & a=$!; rows & b=$!; wait "$a"; wait "$b"; variance ;;
 rows) rows ;;
 variance) variance ;;
 mix) mix "$2" "$3" ;;

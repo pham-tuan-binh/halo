@@ -5,6 +5,7 @@ reward variance, and the curriculum drawn by it. Standard library only (runs on 
     python variance.py probe <pool.jsonl> --per-cell 6 --out <probe.jsonl>      # K rows per curriculum task
     python variance.py report <rollouts dir> --json <variance.json>             # per task: groups with variance, pass, reward
     python variance.py mix <pool.jsonl> --cells "task=w,..." --n 800 --exclude <probe.jsonl> --out <train.jsonl>
+    python variance.py cells <variance.json>                                   # the mix weights a table gives
 
 Curriculum tasks: the reach, touch and grasp_lift rungs of every family, and the full put_relative, grab_from_clutter
 and handover tasks. A group has reward variance when its rewards (the settled improvement GRPO trains on) are not all
@@ -132,6 +133,18 @@ def mix(args: argparse.Namespace) -> None:
     )
 
 
+def cells(args: argparse.Namespace) -> None:
+    """The mix weights: each task's share of groups with reward variance (tasks with none are left out)."""
+    table = json.loads(args.table.read_text())
+    print(
+        ",".join(
+            f"{task}={row['var_groups']}"
+            for task, row in sorted(table.items())
+            if row["var_groups"] > 0
+        )
+    )
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -149,8 +162,10 @@ def main() -> None:
     c.add_argument("--exclude", type=Path)
     c.add_argument("--seed", type=int, default=0)
     c.add_argument("--out", type=Path, required=True)
+    d = sub.add_parser("cells")
+    d.add_argument("table", type=Path)
     args = p.parse_args()
-    {"probe": probe, "report": report, "mix": mix}[args.cmd](args)
+    {"probe": probe, "report": report, "mix": mix, "cells": cells}[args.cmd](args)
 
 
 if __name__ == "__main__":

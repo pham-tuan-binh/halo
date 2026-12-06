@@ -1,0 +1,62 @@
+# Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo), the long run on 8x H100: 6 trainer ranks (ZeRO-3,
+# 16 episodes each = 96 a step), the rollout server on GPU 6, evals of saved checkpoints on GPU 7. As a managed spot job
+# (relaunched after a preemption; run.sh pipeline resumes from the checkpoint bucket). From the checkout root:
+#
+#   sky jobs launch -n abc-ggrpo-long abc-halo/experiments/gemma-rl/gemma-rl-8x.sky.yaml --use-spot -d \
+#     --env STEP="pipeline long" --env START=v6d-<step> --env START_CKPT=/home/gcpuser/scratch/v6dckpt/checkpoint-<step>
+#
+# Checkpoints (adapter + optimizer) go to the persistent bucket as they complete; `train` resumes from the newest one
+# after a preemption. The start adapter is read from its SFT run's bucket (START_CKPT). Long work only as `sky exec`.
+name: abc-ggrpo-long
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-8g
+  accelerators: H100:8
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 1000
+  disk_tier: high
+
+workdir: .
+
+file_mounts:
+  ~/scratch/rlckpt:
+    name: abc-ggrpo-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/scratch/gwckpt:
+    name: abc-gwarm-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/scratch/v6dckpt:              # smoke27's v6d SFT checkpoints (read only)
+    name: abc-gv6d-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+  TRAINERS: 6
+  SERVER_GPU: 6
+  EVAL_GPU: 7
+  GROUPS: 12                      # 12 groups of 8 = 96 episodes a step (the reference), 16 per rank
+  VAR_GPUS: 8
+  STEPS: 120                      # cosine horizon = run length (lead's option B length)
+  MIX_CELLS: auto                 # weights from this start's measured variance
+  MIX_ROWS: 1440                  # 120 steps x 12 groups
+  EVAL_START: 1
+  EVAL_STEPS: "40 80 120"
+  EVAL_SUITES: "main rungs2 full"
+  TRAIN_ARGS: "--save_steps=5 --rollout_actor_budget=96"
+
+setup: |
+  set -euo pipefail
+  sudo chown "$(id -u)" ~/scratch   # the bucket mounts below it create it as root
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-rl/run.sh $STEP
