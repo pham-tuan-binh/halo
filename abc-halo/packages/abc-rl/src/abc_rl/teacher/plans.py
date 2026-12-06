@@ -443,8 +443,8 @@ class Phrases:
         )
         return self.pick(
             [
-                f"The wrist image {where}, so closing now would miss. I rise back above it and correct from the top view.",
-                f"Not lined up: the wrist camera {where}. Back up to the check height and re-measure in the top image.",
+                f"The wrist image {where}, so closing now would miss and my target reading must be off. I rise to the hover height and read the target afresh in the top view.",
+                f"Not lined up: the wrist camera {where}. Back up to the hover height and re-read the target in the top image instead of trusting the earlier reading.",
             ]
         )
 

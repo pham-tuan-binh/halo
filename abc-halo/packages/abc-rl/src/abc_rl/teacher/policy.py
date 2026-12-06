@@ -196,6 +196,7 @@ class TeacherPolicy:
         self.height: float | None = None
         self.counts = {"corrections": 0, "unreachable": 0, "grasps": 0, "low": 0}
         self.wrist_shown: str | None = None  # the moment the last cell's wrist image shows
+        self.reread_next = False  # the next check reads the target afresh (after a wrist miss)
         self.wrist_truth: list[dict[str, Any]] = []
         rng = self.rng
         self.params: dict[str, Any] = {
@@ -810,7 +811,8 @@ class TeacherPolicy:
         hidden = (
             self.config.keep_occluded_target and self.oracle.target_error_m(self.arm) < _OCCLUDED_M
         )
-        fresh = self.config.verify_reread_target and self.phase == "verify"
+        fresh = (self.config.verify_reread_target and self.phase == "verify") or self.reread_next
+        self.reread_next = False
         hidden = hidden and not fresh
         carried = (
             not hidden
@@ -1155,10 +1157,17 @@ class TeacherPolicy:
                 self.writer.close_here(lift),
             )
         self.events.append("wrist_not_lined_up")
-        self.phase, self.stage = "check", "servo"
+        self.counts["wrist_misses"] = self.counts.get("wrist_misses", 0) + 1
+        if self.counts["wrist_misses"] > 2:
+            return self._honest_stop(
+                f"Three times the wrist view did not show {self.designator} between the fingers."
+            )
+        # The top-view check thought it lined up: its target reading is stale. Rise to the hover
+        # height, where the arm no longer hides the target, and read the target afresh.
+        self.phase, self.stage, self.reread_next = "check", "hover", True
         return (
             self.say.wrist_not_between(self.designator, seen=state == "seen"),
-            self.writer.rise_and_look(self._z_expr()),
+            self.writer.rise_and_look(self.writer.n["hover"]),
         )
 
     def _turn_wrist_place(self, obs: Observation, r: Readings) -> tuple[str, str]:
