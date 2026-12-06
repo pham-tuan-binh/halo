@@ -130,7 +130,7 @@ variance() {  # the start policy on the probe rows under the training sampling, 
         rollouts "$MERGED" "$OUT/probe-shard0$shard.jsonl" "$res/shard$shard" "$CONFIG" "{}" $((8000 + shard)) & pids+=($!)
     done
     for p in "${pids[@]}"; do wait "$p" || true; done
-    for shard in 1 2 3; do stop_server $((8000 + shard)); done
+    for shard in 0 1 2 3; do stop_server $((8000 + shard)); done
     python3 "$HERE/variance.py" report "$res" --json "$OUT/variance.json" | tee -a "$OUT/run.log"
 }
 
@@ -174,7 +174,7 @@ evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoin
 
 newest() {  # newest complete checkpoint (trainer_state.json is written last) under $1
     local d
-    for d in "$1"/checkpoint-*; do [ -f "$d/trainer_state.json" ] && echo "$d"; done | sort -t- -k2 -n | tail -1
+    for d in "$1"/checkpoint-*; do if [ -f "$d/trainer_state.json" ]; then echo "$d"; fi; done | sort -t- -k2 -n | tail -1
 }
 
 sync_ckpts() {  # sync_ckpts DIR BUCKETDIR: copy each complete checkpoint to the bucket once, its marker last
