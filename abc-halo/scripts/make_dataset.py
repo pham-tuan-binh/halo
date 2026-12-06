@@ -204,13 +204,20 @@ def _screen_task(task: str, seeds: list[int], need: int) -> list[dict[str, Any]]
     spec = get_task(task)
     kept: list[dict[str, Any]] = []
     for seed in seeds:
-        backend = AbcBackend(
-            task=spec.abc_task,
-            seed=seed,
-            image_size=(64, 64),
-            enable_depth=False,
-            randomization=resolve_randomization(spec, None) or None,
-        )
+        try:
+            backend = AbcBackend(
+                task=spec.abc_task,
+                seed=seed,
+                image_size=(64, 64),
+                enable_depth=False,
+                randomization=resolve_randomization(spec, None) or None,
+            )
+        except RuntimeError as exc:
+            # A seed whose randomizer cannot place the scene (put_relative's non-overlap sampler) is a broken
+            # scene, which screening drops like any other.
+            if "could not place" not in str(exc):
+                raise
+            continue
         try:
             if spec.rung is not None:
                 try:
