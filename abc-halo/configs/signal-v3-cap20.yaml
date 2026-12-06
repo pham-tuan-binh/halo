@@ -1,6 +1,6 @@
-# signal-v3.yaml with a silent cap of 20 turns (max_turns: 20), for measuring the judged eval at the lead's cap-20 setting:
-#   run.py judged-eval ... --contract configs/signal-v3-cap20.yaml --max-images 24 --max-model-len 65536
-# Everything else is signal-v3.yaml verbatim (abc-halo/baseline-sample/signal/configs/signal-v3.yaml). judged_eval's default contract is unchanged.
+# signal-v3.yaml with a silent cap of 20 turns (max_turns: 20): the judged eval's default contract (lead decision, Dec 7):
+#   run.py judged-eval ...   (serves with --max-images 24 --max-model-len 65536 by default; --pilot-contract for the old one)
+# Everything else is signal-v3.yaml verbatim (abc-halo/baseline-sample/signal/configs/signal-v3.yaml).
 # Rollout contract v3 (owner decision, Dec 5): signal-v2-frozen.yaml with
 #   - every user turn keeping all its images for the whole episode (image_history_turns: all), and
 #   - no turn count or turn cap in any model-facing text (show_turn_budget: false); the cap is enforced silently.

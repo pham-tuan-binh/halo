@@ -69,7 +69,13 @@ EVAL_SET_SEED = 1602
 EVAL_SET_ROWS = 100
 RUNG_MIX = "reach_above=0.5,reach=0.5"
 CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
-DEFAULT_CONTRACT = "configs/grpo-pilot-9b-reach.yaml"
+#: The judged rollout contract: contract v3 with a silent 20-turn cap (lead decision, Dec 7). The GRPO pilot's
+#: contract, which every judged number before Dec 7 used, stays selectable with --pilot-contract.
+DEFAULT_CONTRACT = "configs/signal-v3-cap20.yaml"
+PILOT_CONTRACT = "configs/grpo-pilot-9b-reach.yaml"
+#: vLLM limits each contract needs on one H100 (images per prompt, context): --max-images / --max-model-len defaults.
+#: Cap 20 keeps every image (max_prompt_images 24); its longest measured prompt is 43,651 tokens (Gemma, cap 20).
+CONTRACT_SERVING = {DEFAULT_CONTRACT: (24, 65536), PILOT_CONTRACT: (6, 32768)}
 #: The deployment profile (no painted fingers, no marker_position): every reported number.
 DEFAULT_PROFILE = "minimal_v2_unaided"
 #: Per base model: the chat template the model is trained and served with (under jinja-templates/, or a checkout
@@ -575,7 +581,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--rows", type=int, default=50, help="Fresh items per split (eval, held-out).")
     p.add_argument("--rung-mix", default=RUNG_MIX, help="make_dataset.py --rung-mix of every part.")
     p.add_argument(
-        "--contract", default=DEFAULT_CONTRACT, help="Training config fixing the rollout contract."
+        "--contract", default=None, help=f"Training config fixing the rollout contract (default {DEFAULT_CONTRACT})."
+    )
+    p.add_argument(
+        "--pilot-contract",
+        action="store_true",
+        help=f"Use the GRPO pilot's contract ({PILOT_CONTRACT}), the judged default before Dec 7.",
     )
     p.add_argument("--sdk-profile", default=DEFAULT_PROFILE)
     p.add_argument("--observation", default="image", choices=["image", "text"])
@@ -606,15 +617,21 @@ def parse(argv: list[str]) -> argparse.Namespace:
         "--reasoning-parser", default=None, help="vLLM reasoning parser; default: MODEL_SERVING's."
     )
     p.add_argument(
-        "--max-images", type=int, default=6, help="vLLM --limit-mm-per-prompt.image (contract v3: 24)."
+        "--max-images", type=int, default=None, help="vLLM --limit-mm-per-prompt.image; default: CONTRACT_SERVING's."
     )
     p.add_argument("--server-gpu", default="0")
     p.add_argument("--server-mem", default="0.80")
-    p.add_argument("--max-model-len", type=int, default=32768)
+    p.add_argument("--max-model-len", type=int, default=None, help="Default: CONTRACT_SERVING's.")
     p.add_argument("--server-timeout", type=float, default=1200)
     p.add_argument("--keep-server", action="store_true")
     p.add_argument("--server-args", default="", help="Extra vLLM flags, e.g. '--max-num-seqs 128'.")
     args = p.parse_args(argv)
+    if args.pilot_contract and args.contract not in (None, PILOT_CONTRACT):
+        p.error("--pilot-contract and --contract name different contracts")
+    args.contract = PILOT_CONTRACT if args.pilot_contract else args.contract or DEFAULT_CONTRACT
+    images, model_len = CONTRACT_SERVING.get(args.contract, CONTRACT_SERVING[DEFAULT_CONTRACT])
+    args.max_images = images if args.max_images is None else args.max_images
+    args.max_model_len = model_len if args.max_model_len is None else args.max_model_len
     template, parser, server_args = MODEL_SERVING.get(args.model, (None, None, ""))
     args.server_args = " ".join(a for a in (server_args, args.server_args) if a)
     args.chat_template = args.chat_template or template

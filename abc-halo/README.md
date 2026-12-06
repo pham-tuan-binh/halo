@@ -162,8 +162,12 @@ against `--base-url` instead. Items: the fixed eval set (generator seed 0,
 eval split, 100 reach_above/reach rows, the team's before/after rows) and
 fresh eval and held-out rows drawn the same way from generator seed
 `--seed`, `--rows` of each (default 50), screened, `mild`, in the unaided
-deployment profile, under the GRPO run's rollout contract
-(`configs/grpo-pilot-9b-reach.yaml`).
+deployment profile, under rollout contract v3 with a silent 20-turn cap
+(`configs/signal-v3-cap20.yaml`, the default since Dec 7: every image kept,
+served with `--max-images 24 --max-model-len 65536`). `--pilot-contract`
+selects the GRPO pilot's contract (`configs/grpo-pilot-9b-reach.yaml`,
+`--max-images 6 --max-model-len 32768`), which every judged number before
+Dec 7 used; explicit `--max-images` / `--max-model-len` still win.
 It writes `<scratch>/abc-judged/<model>-s<seed>/judged.json` and `run.json`
 and prints one line, `result metric=success_rate value=... mean_reward=...
 episodes=... invalid=...`. It exits 2 when more than 5 % of episodes were lost
@@ -207,6 +211,14 @@ first attempt (glvnd's loader from `gl_debs.json`, with the `graphics`
 capability the host half passes) would render on the GPU instead; no host we
 used had one. Serving a trained adapter (`--adapter`, a vLLM LoRA module) has
 not been run yet: no adapter is published.
+
+Those two seeds ran on the pilot contract. Gemma-4-26B-A4B, merged weights,
+seed 1, one H100 (`experiments/gemma-v6c/`): step 2678 (w1) scores **0.550**
+(mean reward 0.700) on the cap-20 default, in **17.7 min** (1,061 s) for the
+200 episodes, plus about 13 min to merge and 3.5 min to start the server. The
+earlier judged numbers 0.545 (w1), 0.545 (v6) and 0.490 (v6c) were on the
+pilot contract; w1 on both contracts, paired over the 200 items: +0.005
+[−0.075, +0.075].
 
 What does not work without a download: importing MuJoCo, and any rendering,
 so neither image observations nor `robot.look`. Committing the dependencies
