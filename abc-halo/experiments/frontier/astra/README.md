@@ -78,3 +78,11 @@ mv('right',Pose((.264,-.24,.15),g))
 show(robot.look('right_wrist'))
 ```
 
+
+## Supervised training shard
+
+From the abc-halo directory, run `.venv/bin/python experiments/frontier/astra/build_sft.py`. This writes [train.jsonl](../../../runs/frontier-astra/sft/train.jsonl) and its images. Pass `--image-root` with the shard directory on the training host when exporting for another machine.
+
+The existing v6c builder selects episodes by stage, outcome, correction count and token length, then mixes in perception questions. I inspected the actual assistant turns and image references in the five locally available v6 source stages, filtering to IDs selected by v6c and the unaided SDK. Of those 10,304 episode rows, 6,374 first replies mention a probe. None contains a wrist-camera image. This count excludes the separate v6b sources and the perception-question rows. In a sampled trajectory teacher handover, the first reply measures the camera and the final reply compares object and goal coordinates. In the successful Astra handover, the receiver closed, the test lift exposed a slip, and the policy changed its approach before transferring the object.
+
+The shard keeps one complete conversation per settled pass with an agent-issued stop. It contains 10 episodes, 59 assistant cells, and 100 images including 41 wrist frames. Full histories preserve missed grasps and their observed consequences inside successful recoveries. Only bridge messages and actual replies enter the conversation. Using the pinned Gemma processor and training template, the longest row is 20,377 tokens against the 24,576-token limit. These rows cover two training seeds and include no successful bottle_placement demonstration. Use separate evaluation scenes to measure whether the learned behavior transfers.
