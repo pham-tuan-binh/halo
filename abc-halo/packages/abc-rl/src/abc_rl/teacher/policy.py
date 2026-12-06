@@ -61,6 +61,12 @@ UNREACHABLE_MARK = "cannot reach:"
 #: the image for "seen": the segmentation thresholds behind a wrist reading.
 _WRIST_BETWEEN_PX = 200
 _WRIST_SEEN_PX = 50
+#: Before closing, "between" also needs the object's centroid within this many pixels of the point
+#: midway between the fingertips: closer, 83 % of v7 grasps held; all grasps, 57 % (210 closes).
+_WRIST_CENTRED_PX = 80
+#: The known lateral step of the wrist-map probe, and the largest wrist-directed shift.
+_WRIST_PROBE_M = 0.01
+_WRIST_SHIFT_MAX_M = 0.05
 _NEAREST = re.compile(r"out of reach \((\w+)\); " + NEAREST_MARK + r" \([^)]*\), ([\d.]+) cm away")
 _REASON = re.compile(r"reason='(\w+)'")
 _EMPTY_GAP_M = 0.004  # fingers closer than this hold nothing
@@ -118,6 +124,9 @@ class TeacherConfig:
     #: the object between the open fingers?), after closing or lifting, and before and after a
     #: release. Each such turn states what that wrist image shows (segmentation truth).
     wrist_moments: bool = False
+    #: How an off-centre pre-close wrist view is corrected: ``probe`` (two known moves, a fitted
+    #: wrist map, a shift) or ``top`` (rise to the hover height and read the target afresh).
+    wrist_correction: str = "probe"
     #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
     tags: dict[str, Any] = field(default_factory=dict)
 
@@ -197,6 +206,7 @@ class TeacherPolicy:
         self.counts = {"corrections": 0, "unreachable": 0, "grasps": 0, "low": 0}
         self.wrist_shown: str | None = None  # the moment the last cell's wrist image shows
         self.reread_next = False  # the next check reads the target afresh (after a wrist miss)
+        self.wrist_frames: list[dict[str, Any]] = []  # what each acting-arm wrist frame showed
         self.wrist_truth: list[dict[str, Any]] = []
         rng = self.rng
         self.params: dict[str, Any] = {
@@ -328,6 +338,8 @@ class TeacherPolicy:
                     {"time_s": float(frame.time_s), "tool": tool, "uv": self.oracle.project(tool)}
                 )
                 self.truths[float(frame.time_s)] = image_truth(self.oracle, frame.time_s)
+            elif camera == f"{self.arm}_wrist" and self.config.wrist_moments:
+                self.wrist_frames.append(wrist_view(backend, self.target.name, self.arm))
             return frame
 
         backend.render = render
@@ -1133,13 +1145,10 @@ class TeacherPolicy:
         """What the acting arm's wrist image (rendered after the last cell) shows of the target:
         ``between`` the fingers, ``seen`` elsewhere in it, or ``absent``."""
         v = wrist_view(self.oracle.backend, self.target.name, self.arm)
-        state = (
-            "between"
-            if v["between_px"] >= _WRIST_BETWEEN_PX
-            else "seen"
-            if v["px"] >= _WRIST_SEEN_PX
-            else "absent"
+        centred = v["between_px"] >= _WRIST_BETWEEN_PX and (
+            moment != "pre_close" or (v.get("centre_off_px") or 1e9) <= _WRIST_CENTRED_PX
         )
+        state = "between" if centred else "seen" if v["px"] >= _WRIST_SEEN_PX else "absent"
         self.wrist_truth.append({"moment": moment, "state": state, **v})
         return state
 
@@ -1162,6 +1171,20 @@ class TeacherPolicy:
             return self._honest_stop(
                 f"Three times the wrist view did not show {self.designator} between the fingers."
             )
+        if (
+            self.config.wrist_correction == "probe"
+            and state == "seen"
+            and self.wrist_frames
+            and self.wrist_frames[-1]["target_px"]
+        ):
+            # In view but off the fingers: correct from the wrist image itself.
+            self.events.append("wrist_probe")
+            self.wrist_f0 = self.wrist_frames[-1]
+            self.phase = "wrist_fix"
+            return (
+                self.say.wrist_probe(self.designator, _WRIST_PROBE_M * 100),
+                self.writer.wrist_probe(_WRIST_PROBE_M),
+            )
         # The top-view check thought it lined up: its target reading is stale. Rise to the hover
         # height, where the arm no longer hides the target, and read the target afresh.
         self.phase, self.stage, self.reread_next = "check", "hover", True
@@ -1169,6 +1192,45 @@ class TeacherPolicy:
             self.say.wrist_not_between(self.designator, seen=state == "seen"),
             self.writer.rise_and_look(self.writer.n["hover"]),
         )
+
+    def _turn_wrist_fix(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """After the wrist probe: read the object in the three wrist frames and the middle between
+        the fingertips, fit the wrist map, shift, and look again (back to ``wrist_grasp``)."""
+        frames = [self.wrist_f0, *self.wrist_frames[-2:]]
+        if len(frames) < 3 or any(f["target_px"] is None or f["mid_px"] is None for f in frames):
+            # The object left the wrist view during the probe: fall back to the top view.
+            self.events.append("wrist_probe_lost")
+            self.phase, self.stage, self.reread_next = "check", "hover", True
+            return (
+                self.say.wrist_not_between(self.designator, seen=False),
+                self.writer.rise_and_look(self.writer.n["hover"]),
+            )
+        h, w = self.interface.image_size
+        k = (1000.0 / w, 1000.0 / h)
+        reads = []
+        for i, f in enumerate(frames):
+            uv = self.noise.read(f"wrist_object_{i}", "object", tuple(f["target_px"]))
+            reads.append(
+                Reading(
+                    f"wrist_object_{i}",
+                    "object",
+                    self.interface.to_coords(uv),
+                    (round(f["target_px"][0] * k[0]), round(f["target_px"][1] * k[1])),
+                )
+            )
+        mid_uv = self.noise.read("wrist_mid", "gripper", tuple(frames[-1]["mid_px"]))
+        mid = Reading(
+            "wrist_mid",
+            "gripper",
+            self.interface.to_coords(mid_uv),
+            (round(frames[-1]["mid_px"][0] * k[0]), round(frames[-1]["mid_px"][1] * k[1])),
+        )
+        self.events.append("wrist_shift")
+        self.phase = "wrist_grasp"
+        plan = self.say.wrist_shift(
+            self.designator, [self._coords(x.value) for x in reads], self._coords(mid.value)
+        )
+        return plan, self.writer.wrist_shift(r, reads, mid, _WRIST_SHIFT_MAX_M)
 
     def _turn_wrist_place(self, obs: Observation, r: Readings) -> tuple[str, str]:
         """Lowered over the goal with the wrist image shown: release, rise, then read the rest."""
@@ -1302,6 +1364,13 @@ class TeacherPolicy:
         if self.counts["grasps"] > 2 and not self.config.verify_stop:
             return self._honest_stop("Two grasps closed on nothing.")
         self.events.append("regrasp")
+        if self.config.wrist_moments:
+            # Never retry at the stored position: open here and judge from a fresh wrist frame.
+            self.counts["empty_closes"] = self.counts.get("empty_closes", 0) + 1
+            if self.counts["empty_closes"] > 3:
+                return self._honest_stop("Four closes came up empty.")
+            self.phase = "wrist_grasp"
+            return self.say.missed_wrist(gap_m * 1000), self.writer.open_and_look()
         self.phase = "check"
         return self.say.missed(gap_m * 1000), self.writer.regrasp(self.params["above_m"])
 

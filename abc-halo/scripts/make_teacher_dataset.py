@@ -382,6 +382,7 @@ def _check_modes(specs: list[dict[str, Any]], args: argparse.Namespace) -> list[
     if getattr(args, "wrist_moments", False):
         for spec in specs:  # teacher-v7: wrist views before/after closing and releasing
             spec["wrist_moments"] = True
+            spec["wrist_correction"] = getattr(args, "wrist_correction", "probe")
             spec["tags"] = {**spec.get("tags", {}), "wrist": "moments"}
     if getattr(args, "verify_stop", False):
         # teacher-v6: stops from evidence, no success detector, a training-only execution offset.
@@ -455,6 +456,7 @@ def _run_one(
         first_read_error_units=float(spec.get("first_read_error_units") or 0.0),
         check_view=spec.get("check_view", "top"),
         wrist_moments=bool(spec.get("wrist_moments")),
+        wrist_correction=spec.get("wrist_correction", "probe"),
         tags=dict(spec.get("tags") or {}),
     )
     start = spec.pop("start", None)  # a restored state (teacher-v4): the episode begins there
@@ -1611,6 +1613,7 @@ def main() -> None:
     )
     g.add_argument("--round", type=int, default=1, help="DAgger round recorded in the rows")
     g.add_argument("--check-view", default="top", choices=["top", "wrist", "crop"])
+    g.add_argument("--wrist-correction", default="probe", choices=["probe", "top"])
     g.add_argument(
         "--wrist-moments",
         action="store_true",

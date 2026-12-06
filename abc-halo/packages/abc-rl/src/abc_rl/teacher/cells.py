@@ -613,6 +613,56 @@ class CellWriter:
         lines.append(self._print_log())
         return "\n".join(lines) + "\n"
 
+    def wrist_probe(self, step_m: float) -> str:
+        """Two known lateral moves at this height, a wrist frame after each, for the wrist map.
+        ``wpose`` keeps the tool position of each wrist frame (the one already shown first)."""
+        lines = []
+        if self.s.comments:
+            lines.append("# Two known moves, a wrist frame after each: the wrist image map.")
+        lines.append(f"wpose = [{self._where()}]  # where the last wrist frame was taken")
+        for k, (dx, dy) in enumerate(((step_m, 0.0), (0.0, step_m)), start=1):
+            lines.append("p = wpose[-1]")
+            lines += self._guarded(self.move(f"(p[0] + {fmt(dx)}, p[1] + {fmt(dy)}, p[2])"))
+            lines.append(f"show(robot.look(ARM + '_wrist'), 'wrist {k}')")
+            lines.append(f"wpose.append({self._where()})")
+        lines.append("print('wrist frame poses:', [tuple(round(v, 4) for v in q) for q in wpose])")
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return "\n".join(lines) + "\n"
+
+    def wrist_shift(self, r: Readings, frames: list[Reading], mid: Reading, max_m: float) -> str:
+        """Fit the wrist map from the probe and shift so the object sits between the fingers."""
+        lines = []
+        if self.s.comments:
+            lines.append(
+                "# The object in the three wrist frames, and the middle between the fingertips."
+            )
+        lines.append(
+            "wpx = [" + ", ".join(r.slot(f) for f in frames) + "]  # object, wrist frames 0-2"
+        )
+        lines.append(f"mid = {r.slot(mid)}  # midway between the fingertips, last wrist frame")
+        lines += [
+            "D = np.array([np.subtract(wpose[1][:2], wpose[0][:2]), np.subtract(wpose[2][:2], wpose[1][:2])]).T",
+            "U = np.array([np.subtract(wpx[1], wpx[0]), np.subtract(wpx[2], wpx[1])]).T",
+            "Jw = U @ np.linalg.inv(D)  # wrist image units per metre of tool motion",
+            "s = np.linalg.solve(Jw, np.subtract(mid, wpx[2]))",
+            f"s = s * min(1.0, {fmt(max_m)} / max(np.hypot(*s), 1e-9))  # never more than {max_m * 100:.0f} cm",
+            "print('wrist map:', np.round(Jw, 1).tolist(), 'shift (m):', np.round(s, 3).tolist())",
+            f"p = {self._where()}",
+        ]
+        lines += self._guarded(self.move("(p[0] + s[0], p[1] + s[1], p[2])"))
+        lines.append(WRIST_SHOW)
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return r.fill("\n".join(lines)) + "\n"
+
+    def open_and_look(self) -> str:
+        """An empty close: open where the gripper is and show a fresh wrist frame."""
+        lines = ["robot.gripper(**{ARM: 1.0})", WRIST_SHOW]
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return "\n".join(lines) + "\n"
+
     def rise_and_look(self, z_expr: str) -> str:
         """Not lined up in the wrist view: back up to the check height for a top-view correction."""
         lines = [f"p = {self._where()}"]

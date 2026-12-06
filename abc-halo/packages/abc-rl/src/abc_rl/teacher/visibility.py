@@ -81,11 +81,32 @@ def wrist_view(backend: Any, target: str, arm: str) -> dict[str, Any]:
     model = backend.cameras.model
     seg = segment(backend, f"{arm}_wrist")
     tg = np.argwhere(np.isin(seg, list(geoms_of(model, target))))
-    fingers = []
+    fingers, tips = [], []
     for side in ("left", "right"):
         px = np.argwhere(np.isin(seg, list(geoms_of(model, f"{arm}_link_{side}_finger"))))
         fingers.append(px.mean(axis=0) if len(px) else None)
-    out = {"px": len(tg), "between_px": 0, "fingers_seen": all(f is not None for f in fingers)}
+        # The fingertip: the finger's pixels nearest the top of the frame (they point up into it).
+        tips.append(px[px[:, 0] <= np.quantile(px[:, 0], 0.02)].mean(axis=0) if len(px) else None)
+    out = {
+        "px": len(tg),
+        "between_px": 0,
+        "fingers_seen": all(f is not None for f in fingers),
+        # (column, row) pixels: the target's visible centroid, and the point midway between the
+        # two fingertips (where an object the open fingers will grasp appears).
+        "target_px": [round(float(tg[:, 1].mean()), 1), round(float(tg[:, 0].mean()), 1)]
+        if len(tg)
+        else None,
+        "mid_px": None,
+    }
+    if out["fingers_seen"]:
+        m = (tips[0] + tips[1]) / 2  # midway between the fingertips: where a grasped object sits
+        # Both fingertips, left one in the image first.
+        out["tips_px"] = sorted([[round(float(t[1]), 1), round(float(t[0]), 1)] for t in tips])
+        out["mid_px"] = [round(float(m[1]), 1), round(float(m[0]), 1)]
+        if out["target_px"] is not None:
+            out["centre_off_px"] = round(
+                float(np.hypot(*np.subtract(out["target_px"], out["mid_px"]))), 1
+            )
     if len(tg) and out["fingers_seen"]:
         a, b = fingers
         axis = b - a

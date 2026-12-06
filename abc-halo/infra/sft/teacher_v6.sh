@@ -67,7 +67,9 @@ finish() {  # finish OUT: report, checks, c3 rows, contamination
     $SIM $T contamination --out "$out" > "$out/contamination.log" 2>&1
     log "$(basename "$out") $(tail -1 "$out/contamination.log")"
     if [ -n "${BUCKET:-}" ]; then  # a spot VM can go at any time: keep each finished stage
-        gsutil -m -q rsync -r "$out" "$BUCKET/$(basename "$out")" 2>/dev/null && log "$(basename "$out") uploaded to $BUCKET"
+        # RSYNC_X (a gsutil -x regex, e.g. 'episodes/.*') keeps per-episode traces on the host.
+        gsutil -m -q rsync -r ${RSYNC_X:+-x "$RSYNC_X"} "$out" "$BUCKET/$(basename "$out")" 2>/dev/null \
+            && log "$(basename "$out") uploaded to $BUCKET"
     fi
 }
 

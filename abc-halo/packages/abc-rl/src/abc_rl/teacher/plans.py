@@ -429,8 +429,8 @@ class Phrases:
         )
         return self.pick(
             [
-                f"In the {arm} wrist image {designator} sits between the two open fingers, so the grasp is lined up: {then}, then look through the wrist camera again.",
-                f"The wrist view shows {designator} between the fingers. I {then} and check the wrist image after.",
+                f"In the {arm} wrist image {designator} sits centred between the two open fingertips, so the grasp is lined up: {then}, then look through the wrist camera again.",
+                f"The wrist view shows {designator} centred between the fingertips. I {then} and check the wrist image after.",
             ]
         )
 
@@ -446,6 +446,24 @@ class Phrases:
                 f"The wrist image {where}, so closing now would miss and my target reading must be off. I rise to the hover height and read the target afresh in the top view.",
                 f"Not lined up: the wrist camera {where}. Back up to the hover height and re-read the target in the top image instead of trusting the earlier reading.",
             ]
+        )
+
+    def wrist_probe(self, designator: str, step_cm: float) -> str:
+        """The wrist frame shows the object, but off the space between the fingers."""
+        return self.pick(
+            [
+                f"The wrist image shows {designator}, but not centred between the fingertips: closing now could miss. The wrist camera moves with the gripper, so two known {step_cm:.0f} cm moves with a wrist frame after each give its image map; then I can shift by what the wrist image shows.",
+                f"Off-centre: {designator} is in the wrist view but not centred between the fingertips. I make two {step_cm:.0f} cm moves (x, then y), looking through the wrist camera after each, to measure how the wrist image moves with the gripper.",
+            ]
+        )
+
+    def wrist_shift(self, designator: str, frames: list[str], mid: str) -> str:
+        """Fit the wrist map and shift by the object's offset from the finger midline."""
+        return (
+            f"In the three wrist frames {designator} reads {frames[0]}, {frames[1]} and {frames[2]}; "
+            f"the middle between the fingertips is at {mid}. The cell fits the wrist map from the two "
+            "known moves, solves the shift that brings the object to that middle, makes it at this "
+            "height and looks through the wrist camera again before closing."
         )
 
     def wrist_after(self, designator: str, state: str, moment: str) -> str:
@@ -472,6 +490,15 @@ class Phrases:
                 ]
             )
         return f"The wrist image no longer shows {designator} (finger gap {gap_mm:.0f} mm). I open and rise anyway, then read where it rests."
+
+    def missed_wrist(self, gap_mm: float) -> str:
+        """An empty close with wrist views: no retry at the old position, look again first."""
+        return self.pick(
+            [
+                f"The fingers closed to {gap_mm:.1f} mm: nothing was between them, so my position for the object is off. I open here and look through the wrist camera before trying again.",
+                f"Gap {gap_mm:.1f} mm means an empty grasp. Retrying at the same spot would miss again: open, and read the object afresh in the wrist view.",
+            ]
+        )
 
     def missed(self, gap_mm: float) -> str:
         return self.pick(
