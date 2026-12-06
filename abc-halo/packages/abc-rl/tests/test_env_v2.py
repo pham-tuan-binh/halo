@@ -131,3 +131,15 @@ def test_only_the_aided_profile_paints_the_fingers(profile, painted):
         top = obs.images[0].array
     found = [marker_position(top, arm) is not None for arm in ("left", "right")]
     assert found == [painted, painted]
+
+
+def test_minimal_v3_unaided_description_is_frozen_and_adds_only_kinematics():
+    golden = Path(__file__).parent / "golden" / "sdk_description_minimal_v3_unaided.txt"
+    v3 = describe_sdk(_abc_info(), SessionLimits(), "minimal_v3_unaided")
+    assert v3 == golden.read_text()
+    v2 = describe_sdk(_abc_info(), SessionLimits(), "minimal_v2_unaided")
+    head, _, tail = v2.partition("## Limits")
+    assert v3.startswith(head) and "## Kinematics" in v3
+    assert v2.split("## This robot")[1] == v3.split("## This robot")[1]  # same robot facts
+    for word in ("intrinsic", "focal", "fovy", "pixel_to_world", "cam_to_workspace", "object pose"):
+        assert word not in v3.lower(), word

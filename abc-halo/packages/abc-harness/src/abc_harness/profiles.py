@@ -23,7 +23,8 @@ class SdkProfile:
     ``finger_markers``: the backend paints each gripper's fingers a distinct colour
     (a physical marker; it changes appearance only). ``motion_warnings``: cell feedback
     repeats a motion's warnings (arm blocked, object between the fingers) even when
-    the motion succeeded.
+    the motion succeeded. ``kinematics``: the robot answers IK / FK / joint-limit /
+    conditioning queries about itself and moves an arm in joint space (``KinematicsBackend``).
     """
 
     name: str
@@ -34,6 +35,7 @@ class SdkProfile:
     auto_orientation: bool = False
     finger_markers: bool = False
     motion_warnings: bool = False
+    kinematics: bool = False
 
     @property
     def aided(self) -> bool:
@@ -128,6 +130,33 @@ PROFILES: dict[str, SdkProfile] = {
         depth="none",
         auto_orientation=True,
         motion_warnings=True,
+    ),
+    # ``minimal_v2_unaided`` plus the robot's own kinematics: inverse and forward kinematics,
+    # joint limits and conditioning (plan only), and joint-space moves. Nothing about the scene
+    # or the cameras. Frozen by ``packages/abc-rl/tests/golden/sdk_description_minimal_v3_unaided.txt``.
+    "minimal_v3_unaided": SdkProfile(
+        name="minimal_v3_unaided",
+        names=("robot", "show", "done", *_POSE_HELPERS, *_ERRORS, "np", "math"),
+        ops=frozenset(
+            {
+                "state",
+                "look",
+                "execute",
+                "check",
+                "home",
+                "done",
+                "ik",
+                "fk",
+                "limits",
+                "quality",
+                "move_joints",
+            }
+        ),
+        calibrated_cameras=False,
+        depth="none",
+        auto_orientation=True,
+        motion_warnings=True,
+        kinematics=True,
     ),
 }
 

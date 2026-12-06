@@ -25,6 +25,7 @@ from .geometry import (
     top_down,
 )
 from .markers import marker_position
+from .orientation import AUTO_ORIENTATIONS
 from .profiles import PROFILES, get_profile
 
 __all__ = [
@@ -41,6 +42,8 @@ __all__ = [
     "MinimalRobot",
     "DepthRobot",
     "MinimalRobotV2",
+    "MinimalRobotV3",
+    "IKSolution",
     "top_down",
     "rpy",
     "quat_from_axes",
@@ -412,6 +415,94 @@ class MinimalRobotV2(MinimalRobot):
         return "<robot: state(), look(camera), move(...), move_waypoints([...]), gripper(...), wait(s), home(), reachable(arm, position)>"
 
 
+class IKSolution:
+    """`robot.ik`'s answer. `.ok`; `.joints` (6 angles, rad) and `.quat` (the orientation used)
+    when ok; `.reason` ("out_of_reach", "orientation_unreachable", "joint_limit", "below_table",
+    "no_orientation") and `.message` when not, plus `.nearest_reachable_position` when known."""
+
+    __slots__ = ("ok", "joints", "quat", "reason", "message", "details")
+
+    def __init__(self, d: dict):
+        self.ok = bool(d.get("ok"))
+        self.joints = None if d.get("joints") is None else tuple(float(v) for v in d["joints"])
+        self.quat = None if d.get("quat") is None else tuple(float(v) for v in d["quat"])
+        self.reason = d.get("reason")
+        self.message = str(d.get("message") or "")
+        self.details = {
+            k: v for k, v in d.items() if k not in ("ok", "joints", "quat", "reason", "message")
+        }
+
+    def __getattr__(self, name: str) -> Any:
+        details = object.__getattribute__(self, "details")
+        if name in details:
+            return details[name]
+        raise AttributeError(name)
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+    def __repr__(self) -> str:
+        if self.ok:
+            return f"IKSolution(ok, joints={_short(list(self.joints))})"
+        return f"IKSolution(not ok, reason={self.reason!r}: {self.message})"
+
+
+class MinimalRobotV3(MinimalRobotV2):
+    """`robot` of the ``minimal_v3_unaided`` profile: ``minimal_v2_unaided`` plus the robot's own
+    kinematics (plan only) and joint-space moves."""
+
+    __slots__ = ()
+
+    def ik(self, arm: str, position: Any, quat: Any = None) -> IKSolution:
+        """Joint angles that put `arm`'s grasp point at `position` (with `quat`, or the
+        orientation the robot would choose itself); plans only, nothing moves."""
+        xyz = _as_xyz(position, f"{arm} position")
+        q = None if quat is None else [float(v) for v in Pose(xyz, tuple(quat)).quat]
+        return IKSolution(self._call("ik", arm=str(arm), position=list(xyz), quat=q))
+
+    def fk(self, arm: str, joints: Any) -> Pose:
+        """The grasp-point Pose of `arm` at `joints` (6 angles, rad); nothing moves."""
+        d = self._call("fk", arm=str(arm), joints=[float(v) for v in joints])
+        return Pose(tuple(d["position"]), tuple(d["quat"]))
+
+    def joint_limits(self, arm: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        """(lower, upper) joint angles (rad) `arm` can be commanded to."""
+        d = self._call("limits", arm=str(arm))
+        return tuple(d["lower"]), tuple(d["upper"])
+
+    def quality(self, arm: str, joints: Any = None) -> dict:
+        """How well-conditioned `joints` (default: the current ones) are: "manipulability"
+        (m^3, 0 at a singular pose), "min_singular_value" (m/rad), "limit_margin_rad" and
+        "closest_limit_joint"."""
+        q = self.state().arm(arm).joints if joints is None else joints
+        return dict(self._call("quality", arm=str(arm), joints=[float(v) for v in q]))
+
+    def orientations(self, arm: str, position: Any) -> list[str]:
+        """Names of the orientations `move` can choose from ("down", "down_yaw180", "down_yaw90",
+        "down_yaw-90", "tilt30", "tilt45", "tilt60", "forward") that reach `position`."""
+        return [name for name, quat in AUTO_ORIENTATIONS if self.ik(arm, position, quat).ok]
+
+    def move_joints(
+        self, arm: str, joints: Any, gripper: float | None = None, duration: float | None = None
+    ) -> C.MotionResult:
+        """Move `arm` straight in joint space to `joints` (6 angles, rad); the other arm holds."""
+        return self._execute(
+            "move_joints",
+            arm=str(arm),
+            joints=[float(v) for v in joints],
+            gripper=self._gripper(gripper, arm),
+            duration=self._duration(duration),
+        )
+
+    def __repr__(self) -> str:
+        return (
+            "<robot: state(), look(camera), move(...), move_waypoints([...]), gripper(...), wait(s), "
+            "home(), reachable(arm, position), ik(arm, position, quat=None), fk(arm, joints), "
+            "joint_limits(arm), quality(arm, joints=None), orientations(arm, position), "
+            "move_joints(arm, joints)>"
+        )
+
+
 # Namespace construction (one per interpreter)
 #: Names placed in every cell namespace of the ``full`` profile.
 SDK_NAMES = PROFILES["full"].names
@@ -425,6 +516,8 @@ def build_namespace(transport: Any, ctx: CellContext, profile: str = "full") -> 
         robot: _RobotBase = Robot(transport)
     elif spec.depth == "provider":
         robot = DepthRobot(transport)
+    elif spec.kinematics:
+        robot = MinimalRobotV3(transport)
     elif spec.auto_orientation:
         robot = MinimalRobotV2(transport)
     else:

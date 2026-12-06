@@ -123,6 +123,12 @@ class BackendServer:
                 f"Expected a backend with check(waypoints) for profile {self.profile.name!r}, "
                 f"got {type(backend).__name__}"
             )
+        if self.profile.kinematics and not isinstance(backend, C.KinematicsBackend):
+            raise ValueError(
+                f"Expected a backend with solve_ik / forward_kinematics / joint_limits / "
+                f"kinematic_quality / execute_joints for profile {self.profile.name!r}, "
+                f"got {type(backend).__name__}"
+            )
         if (self.profile.depth == "provider") != (depth_provider is not None):
             raise ValueError(
                 f"Expected a depth provider exactly when the profile's depth is 'provider'; "
@@ -262,6 +268,29 @@ class BackendServer:
             return self._execute(resolved)
         if op == "check":
             return self._reachable(args)
+        if op == "ik":
+            return self._ik(args)
+        if op == "fk":
+            pose = self._backend(self.backend.forward_kinematics, self._arm(args), self._q(args))
+            return {
+                "position": [float(v) for v in pose.position],
+                "quat": [float(v) for v in pose.quat],
+            }
+        if op == "limits":
+            lo, hi = self._backend(self.backend.joint_limits, self._arm(args))
+            return {"lower": lo, "upper": hi}
+        if op == "quality":
+            return self._backend(self.backend.kinematic_quality, self._arm(args), self._q(args))
+        if op == "move_joints":
+            self._check_can_move()
+            arm, q = self._arm(args), self._q(args)
+            grip, dur = args.get("gripper"), args.get("duration")
+            r = self._backend(self.backend.execute_joints, arm, q, grip, dur)
+            self.motions.append(r)
+            if r.status in ("budget_exhausted", "episode_over"):
+                self.ended = r.status
+                self.ended_message = r.message
+            return r.to_dict()
         if op == "home":
             self._check_can_move()
             return self._execute([self._backend(self.backend.home_waypoint)])
@@ -272,6 +301,47 @@ class BackendServer:
             self.done_message = str(msg)[:2000]
             return None
         raise Refusal("value_error", f"unknown operation {op!r}")
+
+    @staticmethod
+    def _arm(args: dict) -> str:
+        arm = args.get("arm")
+        if arm not in C.ARMS:
+            raise Refusal("value_error", f"Expected arm in {list(C.ARMS)}, got {arm!r}")
+        return arm
+
+    @staticmethod
+    def _q(args: dict) -> list[float]:
+        q = args.get("joints")
+        try:
+            q = [float(v) for v in q]
+        except (TypeError, ValueError):
+            raise Refusal("value_error", f"Expected joints as 6 numbers (rad), got {q!r}") from None
+        if len(q) != 6 or not all(math.isfinite(v) for v in q):
+            raise Refusal("value_error", f"Expected joints as 6 finite numbers (rad), got {q!r}")
+        return q
+
+    def _ik(self, args: dict) -> dict:
+        """``robot.ik``: a joint solution for a grasp-point position (and orientation); with only
+        a position, the first orientation the robot would choose itself (as ``move`` does)."""
+        arm = self._arm(args)
+        pose = {"position": args.get("position"), "quat": args.get("quat")}
+        wps, auto = _parse_waypoints(
+            [{arm: {"pose": pose}}], auto_orientation=self.profile.auto_orientation
+        )
+        resolved = self._resolve_orientations(wps, auto)
+        if isinstance(resolved, C.MotionResult):
+            f = resolved.failure or {}
+            return {
+                "ok": False,
+                "joints": None,
+                "quat": None,
+                "reason": f.get("reason"),
+                "message": resolved.message.split(": ", 1)[-1],
+            }
+        target = getattr(resolved[0], arm).pose
+        out = dict(self._backend(self.backend.solve_ik, arm, target))
+        out["quat"] = [float(v) for v in target.quat] if out.get("ok") else None
+        return out
 
     def _reachable(self, args: dict) -> dict:
         """``robot.reachable``: whether one arm can be planned to a position (and orientation)."""

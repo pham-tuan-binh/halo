@@ -438,6 +438,60 @@ MINIMAL_V2_UNAIDED_SDK_DESCRIPTION = (
     + _EXAMPLE_UNAIDED
 )
 
+_KINEMATICS_V3 = """\
+## Kinematics (plan only: nothing moves, no time passes)
+Each arm has 6 revolute joints (joint1 at the base .. joint6 at the wrist); joint angles
+are in radians, in the order robot.state().left.joints lists them. These calls answer
+questions about the robot itself; they know nothing about the objects or the cameras.
+- robot.ik(arm, position, quat=None) -> IKSolution: joint angles that put the grasp point
+  at `position` (with `quat`, or the orientation `move` would choose itself, reported in
+  .quat). Truthy when .ok; then .joints holds the 6 angles. When not ok, .reason is
+  "out_of_reach", "orientation_unreachable", "joint_limit", "below_table" or
+  "no_orientation", .message explains it, and .nearest_reachable_position is the closest
+  point the grasp point can reach in that direction when known. Solved from the arm's
+  current joints, as `move` would. The planner does not check collisions with objects or
+  the other arm.
+- robot.fk(arm, joints) -> Pose: where the grasp point would be with those joint angles.
+- robot.joint_limits(arm) -> (lower, upper): the joint angles the arm can be commanded to.
+- robot.quality(arm, joints=None) -> dict for `joints` (default: the current ones):
+  "manipulability" (m^3; near 0 the arm is close to a singular pose and small moves need
+  large joint motions), "min_singular_value" (m/rad), "limit_margin_rad" and
+  "closest_limit_joint" (how close the nearest joint is to its limit).
+- robot.orientations(arm, position) -> names of the orientations `move` can choose that
+  reach `position`: "down", "down_yaw180", "down_yaw90", "down_yaw-90", "tilt30",
+  "tilt45", "tilt60", "forward" (tilted toward +x by that many degrees).
+- robot.move_joints(arm, joints, gripper=None, duration=None): move one arm straight in
+  joint space (simulated time passes; the other arm holds). Joint angles outside the
+  limits raise UnreachableError before anything moves.
+Use them to choose an arm and an approach before moving, to check a whole path (above the
+object, down, lifted, over the goal) before starting it, and to read why a target is out
+of reach instead of guessing.
+
+"""
+
+_EXAMPLE_KIN_V3 = """\
+Checking a path before moving (made-up numbers):
+```python
+path = [(0.42, 0.12, 0.10), (0.42, 0.12, 0.03), (0.42, 0.12, 0.12), (0.30, 0.25, 0.12)]
+for p in path:
+    sol = robot.ik("left", p)
+    print(p, sol.ok, sol.reason, round(robot.quality("left", sol.joints)["limit_margin_rad"], 2) if sol else "")
+```
+"""
+
+#: ``minimal_v2_unaided`` plus the robot's own kinematics (``minimal_v3_unaided``).
+MINIMAL_V3_UNAIDED_SDK_DESCRIPTION = (
+    _INTRO_V2
+    + _FRAMES_V2.replace("{gripper}", _GRIPPER_UNAIDED)
+    + _IMAGES_V2
+    + _METHOD_UNAIDED
+    + _MOTION_V2
+    + _KINEMATICS_V3
+    + _LIMITS_V2
+    + _EXAMPLE_UNAIDED
+    + _EXAMPLE_KIN_V3
+)
+
 SDK_DESCRIPTION = (
     _INTRO + _FRAMES + _ORIENTATION + _SENSING_FULL + _MOTION + _LIMITS + _EXAMPLE_FULL
 )
@@ -459,6 +513,7 @@ _TEMPLATES = {
     "minimal_depth": MINIMAL_DEPTH_SDK_DESCRIPTION,
     "minimal_v2": MINIMAL_V2_SDK_DESCRIPTION,
     "minimal_v2_unaided": MINIMAL_V2_UNAIDED_SDK_DESCRIPTION,
+    "minimal_v3_unaided": MINIMAL_V3_UNAIDED_SDK_DESCRIPTION,
 }
 
 
@@ -485,7 +540,7 @@ def describe_sdk(
     )
     if info is None:
         return text
-    if profile in ("minimal_v2", "minimal_v2_unaided"):
+    if profile in ("minimal_v2", "minimal_v2_unaided", "minimal_v3_unaided"):
         lines = ["", "## This robot"]
         facts = info.extra.get("operator_notes")
         if facts:

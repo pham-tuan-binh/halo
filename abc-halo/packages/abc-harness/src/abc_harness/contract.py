@@ -337,6 +337,31 @@ class PlanningBackend(RobotBackend, Protocol):
 
 
 @runtime_checkable
+class KinematicsBackend(PlanningBackend, Protocol):
+    """A backend that answers kinematics queries about the robot itself (plan only: nothing
+    moves, no time passes) and moves an arm in joint space; profiles with ``kinematics`` need it.
+    Never scene data: no camera parameters, no object poses."""
+
+    def solve_ik(self, arm: str, pose: Pose) -> dict[str, Any]:
+        """``{"ok", "joints", "reason", "message", ...}`` for the grasp point at ``pose``."""
+        ...
+
+    def forward_kinematics(self, arm: str, joints: Sequence[float]) -> Pose: ...
+
+    def joint_limits(self, arm: str) -> tuple[list[float], list[float]]: ...
+
+    def kinematic_quality(self, arm: str, joints: Sequence[float]) -> dict[str, Any]: ...
+
+    def execute_joints(
+        self,
+        arm: str,
+        joints: Sequence[float],
+        gripper: float | None = None,
+        duration: float | None = None,
+    ) -> MotionResult: ...
+
+
+@runtime_checkable
 class DepthProvider(Protocol):
     """The depth image a profile with ``depth="provider"`` returns from ``look``.
 
