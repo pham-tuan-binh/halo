@@ -5,6 +5,7 @@
 #   bash abc-halo/experiments/gemma-rl/run.sh start              # START_CKPT's adapter merged into base Gemma -> $S/merged/$START
 #   bash abc-halo/experiments/gemma-rl/run.sh rows               # candidate train rows (train split, unaided) + contamination check
 #   bash abc-halo/experiments/gemma-rl/run.sh variance           # the start policy on the probe rows: groups with reward variance
+#   bash abc-halo/experiments/gemma-rl/run.sh prep               # start and rows in parallel, then variance (one job)
 #   bash abc-halo/experiments/gemma-rl/run.sh mix NAME CELLS     # NAME's train rows: CELLS "task_glob=weight,..." (variance.py)
 #   bash abc-halo/experiments/gemma-rl/run.sh eval NAME SUITE... # NAME start | RUN:stepN (adapter served as LoRA on the start)
 #   bash abc-halo/experiments/gemma-rl/run.sh train RUN ROWS     # 2 trainers + the server on GPU 3; EVAL_STEPS evaluated on GPU 2
@@ -235,6 +236,7 @@ train() {  # train RUN ROWS
 
 case "${1:?usage: run.sh start|rows|variance|mix NAME CELLS|eval NAME SUITE...|train RUN ROWS|stop PORT}" in
 start) start ;;
+prep) start & a=$!; rows & b=$!; wait "$a"; wait "$b"; [ -s "$OUT/variance.json" ] || variance ;;
 rows) rows ;;
 variance) variance ;;
 mix) mix "$2" "$3" ;;
