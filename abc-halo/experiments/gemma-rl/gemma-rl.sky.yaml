@@ -1,0 +1,43 @@
+# Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo): 2 trainer GPUs (ZeRO-3) + the rollout server on GPU 3,
+# GPU 2 for evals of saved checkpoints while training. From the checkout root:
+#
+#   sky launch -c abc-ggrpo-rl abc-halo/experiments/gemma-rl/gemma-rl.sky.yaml --use-spot -i 20 --down -y
+#   sky exec   abc-ggrpo-rl abc-halo/experiments/gemma-rl/gemma-rl.sky.yaml --env STEP="start"
+#
+# Checkpoints (adapter + optimizer) go to the persistent bucket as they complete; `train` resumes from the newest one
+# after a preemption. The start adapter is read from its SFT run's bucket (START_CKPT). Long work only as `sky exec`.
+name: abc-ggrpo-rl
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-4g
+  accelerators: H100:4
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 1000
+  disk_tier: high
+
+workdir: .
+
+file_mounts:
+  ~/scratch/rlckpt:
+    name: abc-ggrpo-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/scratch/gwckpt:
+    name: abc-gwarm-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-rl/run.sh $STEP

@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo). On a 4x H100 VM from gemma-rl.sky.yaml (container abc-halo,
+# Halo's vLLM image), from the checkout root:
+#
+#   bash abc-halo/experiments/gemma-rl/run.sh start              # START_CKPT's adapter merged into base Gemma -> $S/merged/$START
+#   bash abc-halo/experiments/gemma-rl/run.sh rows               # candidate train rows (train split, unaided) + contamination check
+#   bash abc-halo/experiments/gemma-rl/run.sh variance           # the start policy on the probe rows: groups with reward variance
+#   bash abc-halo/experiments/gemma-rl/run.sh mix NAME CELLS     # NAME's train rows: CELLS "task_glob=weight,..." (variance.py)
+#   bash abc-halo/experiments/gemma-rl/run.sh eval NAME SUITE... # NAME start | RUN:stepN (adapter served as LoRA on the start)
+#   bash abc-halo/experiments/gemma-rl/run.sh train RUN ROWS     # 2 trainers + the server on GPU 3; EVAL_STEPS evaluated on GPU 2
+#
+# Environment: START (name, default w1-2678), START_CKPT (its SFT checkpoint dir, default the first warm start's
+# step 2678 in the bucket mount), OUT (<scratch>/abc-runs/gemma-rl), CONFIG (configs/grpo-gemma4-rl.yaml), STEPS
+# (max_steps), TRAIN_ARGS (--key=value overrides), EVAL_STEPS ("50 100 150 200"), EVAL_SUITES ("main rungs2 full"),
+# SAMPLES (8), DEPLOY / MAX_TURNS / TAG (evals, as gemma-warm/run.sh: DEPLOY=1 is deployment mode). Every step appends
+# one line to $OUT/record.jsonl (step, commit, start, seconds, rc).
+set -euo pipefail
+ROOT="$(pwd)"
+[ -f "$ROOT/abc-halo/run.py" ] || { echo "run from the checkout root"; exit 2; }
+HERE=abc-halo/experiments/gemma-rl
+S="$(bash abc-halo/infra/sky/scratch.sh)"
+OUT="${OUT:-$S/abc-runs/gemma-rl}"
+CONFIG="${CONFIG:-abc-halo/configs/grpo-gemma4-rl.yaml}"
+CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v3.yaml
+HUB=google/gemma-4-26B-A4B-it REV=4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+TEMPLATE=abc-halo/templates/gemma4-image-nothink.jinja
+START="${START:-w1-2678}" START_CKPT="${START_CKPT:-$S/gwckpt/checkpoint-2678}"
+MERGED="$S/merged/$START"
+RLCKPT="${RLCKPT:-$S/rlckpt}"
+SAMPLES="${SAMPLES:-8}" PROCS="${PROCS:-8}" CONC="${CONC:-6}"
+mkdir -p "$OUT"
+EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
+log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
+
+record() {  # record STEP CMD...: run a command and append its record
+    local step="$1" t0 rc=0
+    shift
+    t0=$(date +%s)
+    "$@" || rc=$?
+    printf '{"step":"%s","commit":"%s","start":%s,"seconds":%s,"rc":%s}\n' "$step" \
+        "$(git rev-parse --short HEAD 2>/dev/null || echo none)" "$t0" "$(( $(date +%s) - t0 ))" "$rc" >> "$OUT/record.jsonl"
+    return "$rc"
+}
+
+start() {  # the SFT adapter folded into base Gemma (streaming), the processor beside it
+    [ -f "$MERGED/config.json" ] && { log "start: $MERGED exists"; return 0; }
+    local adapter="$S/adapters/$START"
+    sudo mkdir -p "$adapter" && sudo cp "$START_CKPT"/adapter_* "$adapter/"
+    log "start: merge $START_CKPT -> $MERGED"
+    record "merge-$START" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
+        --adapter_dir "$adapter" --output_dir "$MERGED" --base_revision "$REV"
+    "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
+AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[1])" "$MERGED"
+}
+
+rows() {  # the candidate pool (train split, unaided, screened) and its contamination check against eval/held-out
+    [ -s "$OUT/pool/train.jsonl" ] && { log "rows: done already"; return 0; }
+    log "rows: pool, generator seed 1641"
+    data
+    record rows "${EXEC[@]}" python abc-halo/scripts/make_dataset.py --out "$OUT/pool" --splits train \
+        --generator-seed 1641 --train-rows 2400 --rung-mix reach=0.25,touch=0.25,grasp_lift=0.25,full=0.25 \
+        --sdk-profile-mix minimal_v2_unaided=1.0 --screen
+    record contamination "${EXEC[@]}" python "$HERE/contamination.py" "$OUT/pool/train.jsonl" --work "$OUT/contamination" \
+        --fixed "$OUT/data"
+}
+
+data() {  # the warm-start study's fixed eval rows (reach 1602, touch/grasp_lift 1603, full 1604), sha256-checked
+    [ -s "$OUT/data/full/eval.jsonl" ] || OUT="$OUT" bash abc-halo/baseline-sample/warmstart/run.sh data >/dev/null
+    (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/baseline-sample/bigbase/rows.sha256")
+}
+
+stop_server() {  # stop_server PORT
+    local port="$1" compose=(docker compose -f docker-compose.vllm.yml)
+    [ "$port" = 8000 ] || compose=(docker compose -p "abc-vllm-$port" -f docker-compose.vllm.yml)
+    sudo HALO_SCRATCH="$S" VLLM_PORT="$port" "${compose[@]}" down vllm-server >/dev/null 2>&1 || true
+}
+
+serve() {  # serve GPU PORT [LORA "name=dir ..."]: the merged start on GPU, adapters beside it
+    local gpu="$1" port="$2" lora="${3:-}" tpl="$S/templates/$(basename "$TEMPLATE")" t0
+    local compose=(docker compose -f docker-compose.vllm.yml)
+    [ "$port" = 8000 ] || compose=(docker compose -p "abc-vllm-$port" -f docker-compose.vllm.yml)
+    mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
+    local extra="--chat-template $tpl --max-model-len ${MAXLEN:-32768} --limit-mm-per-prompt.image 24 ${SERVE_ARGS:-}"
+    [ -n "$lora" ] && extra="$extra --enable-lora --max-lora-rank 64 --max-loras 2 --lora-modules $lora"
+    stop_server "$port"
+    log "serve GPU $gpu port $port: $MERGED $extra"
+    # The GCP image exports NCCL_NET=gIB; the weight-sync group needs the compose file's Socket on both sides.
+    HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$MERGED" VLLM_CUDA_DEVICES="$gpu" VLLM_PORT="$port" \
+    VLLM_GPU_MEM=0.90 VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER= VLLM_EXTRA_ARGS="$extra" NCCL_NET=Socket \
+        sudo -E "${compose[@]}" up -d vllm-server 2>&1 | tail -1
+    t0=$(date +%s)
+    until curl -sf "localhost:$port/health" >/dev/null; do
+        sleep 10
+        if [ $(( $(date +%s) - t0 )) -gt 2400 ]; then
+            sudo HALO_SCRATCH="$S" VLLM_PORT="$port" "${compose[@]}" logs --tail 80 vllm-server > "$OUT/serve-$port.fail.log" 2>&1
+            log "serve port $port: FAILED"; return 1
+        fi
+    done
+    log "serve port $port: ready after $(( $(date +%s) - t0 ))s"
+}
+
+rollouts() {  # rollouts MODEL ROWS RES CONTRACT KWARGS PORT
+    local model="$1" rows="$2" res="$3" contract="$4" kwargs="$5" port="$6"
+    grep -q run_done "$res.log" 2>/dev/null && { log "$res: done already"; return 0; }
+    sudo mkdir -p "$(dirname "$res")"
+    log "$res: $(wc -l < "$rows") rows x $SAMPLES, $contract, env $kwargs, port $port"
+    record "rollouts-$(basename "$(dirname "$res")")-$(basename "$res")" "${EXEC[@]}" bash -c "python \
+        abc-halo/baseline-sample/rollouts/rollouts.py --rows '$rows' --samples $SAMPLES --model '$model' \
+        --contract-model '$HUB' --observation image --training-config '$contract' --env-kwargs '$kwargs' \
+        --base-url http://localhost:$port/v1 --processes $PROCS --concurrency $CONC --keep-trajectories 100 \
+        --request-timeout 600 --out '$res' > '$res.log' 2>&1"
+    log "$res: $(tail -1 "$res.log")"
+}
+
+variance() {  # the start policy on the probe rows under the training sampling, 4 servers (one shard each)
+    local shard pids=() res="$OUT/variance"
+    python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell 6 --out "$OUT/probe.jsonl" | tee -a "$OUT/run.log"
+    split -n l/4 -d --additional-suffix=.jsonl "$OUT/probe.jsonl" "$OUT/probe-shard"
+    for shard in 0 1 2 3; do serve "$shard" $((8000 + shard)) & pids+=($!); done
+    for p in "${pids[@]}"; do wait "$p"; done
+    pids=()
+    for shard in 0 1 2 3; do
+        rollouts "$MERGED" "$OUT/probe-shard0$shard.jsonl" "$res/shard$shard" "$CONFIG" "{}" $((8000 + shard)) & pids+=($!)
+    done
+    for p in "${pids[@]}"; do wait "$p" || true; done
+    for shard in 1 2 3; do stop_server $((8000 + shard)); done
+    python3 "$HERE/variance.py" report "$res" --json "$OUT/variance.json" | tee -a "$OUT/run.log"
+}
+
+mix() {  # mix NAME CELLS: NAME's train rows from the pool by cell weights (variance.py), contamination-checked
+    local name="$1" cells="$2"
+    python3 "$HERE/variance.py" mix "$OUT/pool/train.jsonl" --cells "$cells" --exclude "$OUT/probe.jsonl" \
+        --n "${MIX_ROWS:-800}" --out "$OUT/mix/$name/train.jsonl" | tee -a "$OUT/run.log"
+    record "contamination-$name" "${EXEC[@]}" python "$HERE/contamination.py" "$OUT/mix/$name/train.jsonl" \
+        --work "$OUT/contamination" --fixed "$OUT/data"
+}
+
+evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoint's adapter as a LoRA on the start)
+    local name="$1" s model lora="" port="${PORT:-8000}" gpu="${GPU:-0}" contract="$CONTRACT" kwargs="{}" tag
+    shift
+    data
+    model="$MERGED"
+    if [ "$name" != start ]; then
+        local run="${name%%:*}" step="${name##*:step}"
+        # Off the bucket mount onto local disk: the server reads the adapter from the scratch it mounts.
+        sudo mkdir -p "$S/adapters/$run-$step" && sudo cp "$RLCKPT/$run/checkpoint-$step"/adapter_* "$S/adapters/$run-$step/"
+        lora="$run-$step=$S/adapters/$run-$step"
+        model="$run-$step"
+    fi
+    tag="$(echo "$name" | tr ':' '-')${TAG:-}"
+    if [ -n "${MAX_TURNS:-}" ]; then
+        contract="$OUT/eval/$tag/contract-cap$MAX_TURNS.yaml"
+        sudo mkdir -p "$OUT/eval/$tag"
+        sed "s/^max_turns: .*/max_turns: $MAX_TURNS/" "$CONTRACT" | sudo tee "$contract" > /dev/null
+    fi
+    [ "${DEPLOY:-0}" = 1 ] && kwargs='{"end_on_success": false}'
+    serve "$gpu" "$port" "$lora"
+    for s in "$@"; do
+        case "$s" in
+        main) rollouts "$model" "$OUT/data/eval/eval.jsonl" "$OUT/eval/$tag/main" "$contract" "$kwargs" "$port" ;;
+        rungs2) rollouts "$model" "$OUT/data/rungs2/eval.jsonl" "$OUT/eval/$tag/rungs2" "$contract" "$kwargs" "$port" ;;
+        full) rollouts "$model" "$OUT/data/full/eval.jsonl" "$OUT/eval/$tag/full" "$contract" "$kwargs" "$port" ;;
+        *) echo "unknown suite $s"; exit 2 ;;
+        esac
+    done
+}
+
+newest() {  # newest complete checkpoint (trainer_state.json is written last) under $1
+    local d
+    for d in "$1"/checkpoint-*; do [ -f "$d/trainer_state.json" ] && echo "$d"; done | sort -t- -k2 -n | tail -1
+}
+
+sync_ckpts() {  # sync_ckpts DIR BUCKETDIR: copy each complete checkpoint to the bucket once, its marker last
+    local d
+    while true; do
+        for d in "$1"/checkpoint-*; do
+            [ -f "$d/trainer_state.json" ] && [ ! -f "$2/$(basename "$d")/trainer_state.json" ] || continue
+            sleep 20
+            sudo mkdir -p "$2/$(basename "$d")" \
+                && sudo cp -r $(ls -d "$d"/* | grep -v '/trainer_state.json$') "$2/$(basename "$d")/" \
+                && sudo cp "$d/trainer_state.json" "$2/$(basename "$d")/" && log "sync: $(basename "$d") -> bucket"
+        done
+        sleep 30
+    done
+}
+
+side_evals() {  # side_evals RUN: as each EVAL_STEPS checkpoint reaches the bucket, evaluate it on GPU 2 (port 8002)
+    local step
+    for step in ${EVAL_STEPS:-50 100 150 200}; do
+        until [ -f "$RLCKPT/$1/checkpoint-$step/trainer_state.json" ]; do
+            [ -f "$OUT/train/$1.done" ] && return 0
+            sleep 60
+        done
+        GPU=2 PORT=8002 DEPLOY=1 TAG=-deploy7 evaluate "$1:step$step" ${EVAL_SUITES:-main rungs2 full} || true
+    done
+}
+
+train() {  # train RUN ROWS
+    local run="$1" rows="$2" dir="$OUT/train/$1" cfg="$OUT/train/$1.yaml" resume="" last rc=0
+    [ -f "$OUT/train/$run.done" ] && { log "train $run: done already"; return 0; }
+    sudo mkdir -p "$dir" "$RLCKPT/$run"
+    last=$(newest "$dir")
+    if [ -z "$last" ] && [ -n "$(newest "$RLCKPT/$run")" ]; then
+        last=$(newest "$RLCKPT/$run")
+        log "train $run: restoring $(basename "$last") from the bucket"
+        sudo cp -r "$last" "$dir/"
+    fi
+    last=$(newest "$dir")
+    [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
+    python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers 2
+    serve 3 8000
+    sync_ckpts "$dir" "$RLCKPT/$run" > /dev/null 2>&1 &
+    local syncer=$! sampler evaler
+    nvidia-smi --query-gpu=timestamp,index,memory.used --format=csv,noheader -lms 5000 >> "$dir.gpu.csv" &
+    sampler=$!
+    side_evals "$run" >> "$OUT/side-evals-$run.log" 2>&1 &
+    evaler=$!
+    log "train $run: $cfg rows=$rows start=$MERGED ${resume:-fresh} ${TRAIN_ARGS:-}"
+    # shellcheck disable=SC2086  # TRAIN_ARGS is a list of --key=value flags
+    record "train-$run" sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES=0,1 \
+        -e DIST_NCCL_TIMEOUT_MINUTES=60 -e NCCL_IB_DISABLE=1 -e NCCL_NET=Socket \
+        -e "NCCL_SOCKET_IFNAME=^docker,veth" -e NCCL_DEBUG=WARN abc-halo \
+        torchrun --nproc_per_node=2 abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" \
+        --model_name_or_path="$MERGED" --fsdp_reshard_after_forward=true ${STEPS:+--max_steps=$STEPS} $resume \
+        ${TRAIN_ARGS:-} >> "$dir.log" 2>&1 || rc=$?
+    kill "$sampler" 2>/dev/null || true
+    sleep 60   # the syncer's last copy
+    kill "$syncer" 2>/dev/null || true
+    [ "$rc" = 0 ] && sudo touch "$OUT/train/$run.done"
+    log "train $run: exit $rc; peak MiB per GPU $(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv")"
+    sudo docker exec abc-halo pkill -f train_abc_grpo.py 2>/dev/null || true
+    wait "$evaler" 2>/dev/null || true
+    return "$rc"
+}
+
+case "${1:?usage: run.sh start|rows|variance|mix NAME CELLS|eval NAME SUITE...|train RUN ROWS|stop PORT}" in
+start) start ;;
+rows) rows ;;
+variance) variance ;;
+mix) mix "$2" "$3" ;;
+data) data ;;
+eval) shift; evaluate "$@" ;;
+train) train "$2" "$3" ;;
+stop) stop_server "${2:-8000}" ;;
+*) echo "unknown step $1"; exit 2 ;;
+esac
