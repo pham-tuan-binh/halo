@@ -6,6 +6,8 @@
 #   bash abc-halo/experiments/gemma-rl/run.sh rows               # candidate train rows (train split, unaided) + contamination check
 #   bash abc-halo/experiments/gemma-rl/run.sh variance           # the start policy on the probe rows: groups with reward variance
 #   bash abc-halo/experiments/gemma-rl/run.sh prep               # start and rows in parallel, then variance (one job)
+#   bash abc-halo/experiments/gemma-rl/run.sh pipeline RUN       # start, rows, mix RUN (MIX_CELLS), train RUN: idempotent,
+#                                                                # resumes from the bucket (as a managed job's run)
 #   bash abc-halo/experiments/gemma-rl/run.sh mix NAME CELLS     # NAME's train rows: CELLS "task_glob=weight,..." (variance.py)
 #   bash abc-halo/experiments/gemma-rl/run.sh eval NAME SUITE... # NAME start | RUN:stepN (adapter served as LoRA on the start)
 #   bash abc-halo/experiments/gemma-rl/run.sh train RUN ROWS     # 2 trainers + the server on GPU 3; EVAL_STEPS evaluated on GPU 2
@@ -56,6 +58,10 @@ AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[
 
 rows() {  # the candidate pool (train split, unaided, screened) and its contamination check against eval/held-out
     [ -s "$OUT/pool/train.jsonl" ] && { log "rows: done already"; return 0; }
+    if [ -s "$RLCKPT/state/pool.jsonl" ]; then  # a relaunch after a preemption: the pool this run drew
+        mkdir -p "$OUT/pool" && cp "$RLCKPT/state/pool.jsonl" "$OUT/pool/train.jsonl"
+        log "rows: pool restored from the bucket"; return 0
+    fi
     data
     # make_dataset --screen raises on a put_relative scene it cannot place (grpo-pilot: seed 1621); take the next seed.
     local seed
@@ -67,6 +73,7 @@ rows() {  # the candidate pool (train split, unaided, screened) and its contamin
         log "rows: seed $seed failed: $(tail -1 "$OUT/rows-$seed.log")"
     done
     [ -s "$OUT/pool/train.jsonl" ] || { log "rows: no seed screened"; return 1; }
+    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/pool/train.jsonl" "$RLCKPT/state/pool.jsonl"
     record contamination "${EXEC[@]}" python "$HERE/contamination.py" "$OUT/pool/train.jsonl" --work "$OUT/contamination" \
         --fixed "$OUT/data"
 }
@@ -108,6 +115,10 @@ serve() {  # serve GPU PORT [LORA "name=dir ..."]: the merged start on GPU, adap
 
 rollouts() {  # rollouts MODEL ROWS RES CONTRACT KWARGS PORT
     local model="$1" rows="$2" res="$3" contract="$4" kwargs="$5" port="$6"
+    local saved="$RLCKPT/eval/${res#"$OUT"/eval/}"
+    if [ ! -f "$res.log" ] && grep -q run_done "$saved.log" 2>/dev/null; then
+        sudo mkdir -p "$(dirname "$res")" && sudo cp -r "$saved" "$saved.log" "$(dirname "$res")/"
+    fi
     grep -q run_done "$res.log" 2>/dev/null && { log "$res: done already"; return 0; }
     sudo mkdir -p "$(dirname "$res")"
     log "$res: $(wc -l < "$rows") rows x $SAMPLES, $contract, env $kwargs, port $port"
@@ -117,6 +128,9 @@ rollouts() {  # rollouts MODEL ROWS RES CONTRACT KWARGS PORT
         --base-url http://localhost:$port/v1 --processes $PROCS --concurrency $CONC --keep-trajectories 100 \
         --request-timeout 600 --out '$res' > '$res.log' 2>&1"
     log "$res: $(tail -1 "$res.log")"
+    if grep -q run_done "$res.log"; then
+        sudo mkdir -p "$(dirname "$saved")" && sudo cp -r "$res" "$res.log" "$(dirname "$saved")/"
+    fi
 }
 
 variance() {  # the start policy on the probe rows under the training sampling, 4 servers (one shard each)
@@ -136,6 +150,7 @@ variance() {  # the start policy on the probe rows under the training sampling, 
 
 mix() {  # mix NAME CELLS: NAME's train rows from the pool by cell weights (variance.py), contamination-checked
     local name="$1" cells="$2"
+    [ -s "$OUT/probe.jsonl" ] || python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell 6 --out "$OUT/probe.jsonl"
     python3 "$HERE/variance.py" mix "$OUT/pool/train.jsonl" --cells "$cells" --exclude "$OUT/probe.jsonl" \
         --n "${MIX_ROWS:-800}" --out "$OUT/mix/$name/train.jsonl" | tee -a "$OUT/run.log"
     record "contamination-$name" "${EXEC[@]}" python "$HERE/contamination.py" "$OUT/mix/$name/train.jsonl" \
@@ -251,6 +266,11 @@ train() {  # train RUN ROWS
 
 case "${1:?usage: run.sh start|rows|variance|mix NAME CELLS|eval NAME SUITE...|train RUN ROWS|stop PORT}" in
 start) start ;;
+pipeline)  # pipeline RUN: everything RUN needs, idempotent (a managed job reruns it after a preemption); MIX_CELLS
+    # and MIX_ROWS name the mix, the other knobs as for train
+    start & a=$!; rows & b=$!; wait "$a"; wait "$b"
+    mix "$2" "${MIX_CELLS:?MIX_CELLS}"
+    train "$2" "$OUT/mix/$2/train.jsonl" ;;
 prep) start & a=$!; rows & b=$!; wait "$a"; wait "$b"; [ -s "$OUT/variance.json" ] || variance ;;
 rows) rows ;;
 variance) variance ;;
