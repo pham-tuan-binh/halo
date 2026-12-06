@@ -387,6 +387,24 @@ class Phrases:
             ]
         )
 
+    def unreachable_kin(self, reason: str) -> str:
+        """``unreachable`` for a profile with ``robot.ik``: the cell's own check said why."""
+        return self.pick(
+            [
+                f"robot.ik found no way to put the grasp point there ({reason}), and the nearest reachable point is more than 1.5 cm off, so the goal estimate itself is probably wrong. Nothing moved; a half step toward it, then I read again.",
+                f"Nothing moved: the planner reports {reason} for that goal and no reachable point close to it, which points at a bad estimate rather than a hard target. I take a half step toward it and re-read.",
+            ]
+        )
+
+    def ik_nearest(self, reason: str, gap_cm: float) -> str:
+        """The last ``go`` moved to the planner's nearest reachable point instead of its goal."""
+        return self.pick(
+            [
+                f"The planned point was just outside what the arm can reach ({reason}), so the cell moved to the nearest reachable point, {gap_cm:.1f} cm from it, instead of wasting a turn.",
+                f"robot.ik reported {reason} for the planned point; the nearest reachable point was only {gap_cm:.1f} cm away, so the arm went there and I continue from the actual pose.",
+            ]
+        )
+
     def low(self, at: str, kind: str) -> str:
         head = self.pick(
             [

@@ -34,6 +34,8 @@ class Interface:
     #: "eye": the student reads its gripper off the image like the target; "marker": the cell
     #: computes it with ``marker_position`` (painted fingers, a training-only aid).
     gripper_by: str = "eye"
+    #: True: the profile has the arm's kinematics calls (``robot.ik`` ...) and cells plan with them.
+    kinematics: bool = False
 
     def to_coords(self, uv_px: tuple[float, float]) -> tuple[int, int]:
         """A pixel reading in this interface's convention, rounded as a student writes it."""
@@ -89,6 +91,7 @@ INTERFACES: dict[str, Interface] = {
         position_only_moves=True,
         max_images_per_observation=3,
         gripper_by="eye",
+        kinematics=True,
     ),
 }
 

@@ -474,13 +474,14 @@ def _run_one(
     )
     policy = TeacherPolicy(env, seed=spec["seed"], config=teacher)
     run_dir = Path(out) / "episodes" / spec["id"]
-    captured: dict[str, list] = {}
+    captured: dict[str, Any] = {}
     close = env.close
 
     def close_and_keep_offsets() -> None:
         # run_episode closes the env; the backend's offset log goes with it.
         backend = getattr(env, "_backend", None)
         captured["offsets"] = list(getattr(backend, "execution_offsets", None) or [])
+        captured["fallbacks"] = int(getattr(backend, "execution_offset_fallbacks", 0))
         close()
 
     env.close = close_and_keep_offsets
@@ -498,6 +499,8 @@ def _run_one(
     if offsets:
         # Training-only aid: the commanded-to-reached offset of every arm move (m).
         record["execution_offsets"] = [[round(x, 4), round(y, 4)] for x, y in offsets]
+        # Moves planned as commanded because the offset target was out of reach.
+        record["execution_offset_fallbacks"] = captured.get("fallbacks", 0)
     episode_path = run_dir / "episode.json"
     if episode_path.exists():
         doc = json.loads(episode_path.read_text())
@@ -519,10 +522,47 @@ def _run_one(
     return record
 
 
+#: Keys a generate record adds to its spec: what ``--respec`` strips to get the spec back.
+_RESULT_KEYS = (
+    "summary",
+    "wall_s",
+    "phases",
+    "events",
+    "teacher",
+    "n_readings",
+    "done_message",
+    "error",
+    "execution_offsets",
+    "execution_offset_fallbacks",
+)
+
+
+def _respec(args: argparse.Namespace) -> list[dict[str, Any]]:
+    """The specs of earlier episodes (their records, one id per line in ``--respec-ids``) under
+    ``--interface``: the same task, seed, start, offset and check modes, for a paired rerun."""
+    ids = Path(args.respec_ids).read_text().split()
+    keep = set(ids)
+    by_id = {}
+    for path in args.respec.split(","):
+        for line in Path(path).read_text().splitlines():
+            rec = json.loads(line)
+            if rec["id"] in keep:
+                if "state_bin" in rec:
+                    raise SystemExit(f"{rec['id']} began at a restored state its record omits")
+                by_id[rec["id"]] = {k: v for k, v in rec.items() if k not in _RESULT_KEYS}
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        raise SystemExit(f"{len(missing)} --respec-ids not in --respec records, e.g. {missing[:3]}")
+    return [{**by_id[i], "interface": args.interface} for i in ids]
+
+
 def generate(args: argparse.Namespace) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    specs = _check_modes(_from_starts(args) if args.starts else _draw(args), args)
+    if args.respec:
+        specs = _respec(args)
+    else:
+        specs = _check_modes(_from_starts(args) if args.starts else _draw(args), args)
     from abc_harness.profiles import PROFILES
     from abc_rl.teacher import get_interface
 
@@ -1513,6 +1553,12 @@ def main() -> None:
     g.add_argument(
         "--starts", default=None, help="select's starts.jsonl: teach from student states"
     )
+    g.add_argument(
+        "--respec",
+        default=None,
+        help="episodes.jsonl record file(s), comma-separated: rerun their specs under --interface",
+    )
+    g.add_argument("--respec-ids", default=None, help="the record ids to rerun, one per line")
     g.add_argument(
         "--keep-occluded-target",
         action="store_true",

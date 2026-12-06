@@ -25,6 +25,7 @@ in a cell is a teacher constant on a 5 mm grid or computed in the cell.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -32,7 +33,16 @@ import numpy as np
 from abc_harness.contract import ArmTarget, Observation, Waypoint
 from abc_harness.geometry import Pose, quat_from_axes, top_down
 
-from .cells import CLOSE_MARK, CORRECT_MARK, CellWriter, Reading, Readings, Style, fmt
+from .cells import (
+    CLOSE_MARK,
+    CORRECT_MARK,
+    NEAREST_MARK,
+    CellWriter,
+    Reading,
+    Readings,
+    Style,
+    fmt,
+)
 from .interface import Interface, get_interface
 from .mapping import fit_affine, fit_jacobian, xy_under
 from .noise import NoiseConfig, ReadingNoise
@@ -45,6 +55,8 @@ RUNGS = ("reach_above", "reach", "touch", "grasp_lift", "carry_to", "full")
 #: camera (percept: < 50 % visible in 60 % of states at 2.5 cm hover): keep the earlier reading.
 _OCCLUDED_M = 0.05
 UNREACHABLE_MARK = "cannot reach:"
+_NEAREST = re.compile(r"out of reach \((\w+)\); " + NEAREST_MARK + r" \([^)]*\), ([\d.]+) cm away")
+_REASON = re.compile(r"reason='(\w+)'")
 _EMPTY_GAP_M = 0.004  # fingers closer than this hold nothing
 _MAX_CORRECTIONS = 4
 #: teacher-v6 gap cells test the finger gap against a grid constant (0.004 sat within 1 mm of a
@@ -239,6 +251,10 @@ class TeacherPolicy:
             plan, cell = self._turn_unreachable(observation)
         else:
             plan, cell = getattr(self, f"_turn_{phase}")(observation, readings)
+        near = _NEAREST.search(observation.feedback or "") if self.interface.kinematics else None
+        if near:
+            self.events.append("ik_nearest")
+            plan = self.say.ik_nearest(near.group(1), float(near.group(2))) + " " + plan
         reply = compose_reply(plan, cell)
         self.last_metadata = {
             "raw_text": reply,
@@ -1221,7 +1237,9 @@ class TeacherPolicy:
         )
         lines += self.writer._log_view(None)
         lines.append(self.writer._print_log())
-        return self.say.unreachable(), "\n".join(lines) + "\n"
+        reason = _REASON.search(obs.feedback or "") if self.interface.kinematics else None
+        say = self.say.unreachable_kin(reason.group(1)) if reason else self.say.unreachable()
+        return say, "\n".join(lines) + "\n"
 
     def _turn_stop(self, obs: Observation, r: Readings) -> tuple[str, str]:
         return self._honest_stop(

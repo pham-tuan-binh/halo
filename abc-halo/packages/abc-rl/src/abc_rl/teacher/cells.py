@@ -36,6 +36,11 @@ _NAME_SETS: dict[str, tuple[str, ...]] = {
 CLOSE_MARK = "close enough"
 CORRECT_MARK = "correcting"
 UNSEEN_MARK = "gripper marker not seen; up 3 cm and look again"
+#: What a kinematics cell's ``go`` prints when it moved to the nearest reachable point instead.
+NEAREST_MARK = "going to the nearest reachable point"
+#: Farthest a ``go`` target may be from the planner's nearest reachable point and still be
+#: replaced by it: half the 3 cm success radius, so the substitution alone never fails a rung.
+NEAREST_MAX_M = 0.015
 _PLACEHOLDER = re.compile(r"⟦(\d+)⟧")
 
 
@@ -219,6 +224,29 @@ class CellWriter:
             "    if grip is not None:",
             "        robot.gripper(**{ARM: grip})",
         ]
+        if self.i.kinematics:
+            return [
+                f"def {go}(p, grip=None):",
+                *grip,
+                "    p = tuple(float(v) for v in p)",
+                "    if YAW is not None and robot.ik(ARM, p, top_down(YAW)):  # plans only",
+                "        return robot.move(**{ARM: Pose(p, top_down(YAW))})",
+                "    sol = robot.ik(ARM, p)  # plans only: nothing moves",
+                "    near = sol.nearest_reachable_position",
+                f"    if not sol and near is not None and math.dist(near, p) <= {NEAREST_MAX_M}:",
+                "        # the boundary point itself may not plan: back off toward the gripper",
+                "        here = getattr(robot.state(), ARM).pose.position",
+                "        back = np.subtract(here, near) / max(math.dist(here, near), 1e-6)",
+                "        for k in (0.0, 0.005, 0.01):",
+                "            q = tuple(float(v) for v in np.add(near, k * back))",
+                "            if robot.ik(ARM, q):",
+                "                print(f'{tuple(round(v, 3) for v in p)} is out of reach ({sol.reason}); "
+                f"{NEAREST_MARK} '",
+                "                      f'{tuple(round(v, 3) for v in q)}, {math.dist(q, p) * 100:.1f} cm away')",
+                "                p = q",
+                "                break",
+                "    return robot.move(**{ARM: p})",
+            ]
         if self.i.position_only_moves:
             return [
                 f"def {go}(p, grip=None):",
