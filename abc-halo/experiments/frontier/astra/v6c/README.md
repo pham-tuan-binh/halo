@@ -1,5 +1,7 @@
 # Corrected unaided robot training mix
 
+The held base restores all original goal-start records. The third review measures the camera prior under perturbation and compares every retained cell and observation with its source. [Third review and held base](REVIEW-3.md)
+
 The second review produced a separate, expanded candidate. Its report includes per-source restoration decisions, executed miss and recovery counts, and the outstanding teacher-data dependency. [Second review](REVIEW-2.md)
 
 The [training rows](../../../../runs/frontier-astra/v6c/fixed/train.jsonl.xz) and [validation rows](../../../../runs/frontier-astra/v6c/fixed/validation.jsonl.xz) are two XZ-compressed JSONL files containing 14,163 and 812 rows. Use them as an explicit pair. [Build manifest and SHA-256 digests](../../../../runs/frontier-astra/v6c/fixed/build.json)

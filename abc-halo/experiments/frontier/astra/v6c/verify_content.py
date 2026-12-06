@@ -29,7 +29,7 @@ CONDITIONAL_TOLERANCE = (
 SITES = {"go", "step_to", "goto", "move_to", "robot.move"}
 
 
-def first_motion(code, tree):
+def first_motion(code, tree, source=None):
     # Current teacher templates define a move wrapper, then invoke it at module scope.
     # Unrecognized control flow goes to review rather than being counted as a probe.
     calls = [
@@ -40,6 +40,31 @@ def first_motion(code, tree):
         and ast.unparse(node.value.func) in SITES
     ]
     if not calls:
+        if source == "v6-goal":
+            nominal = "np.array([[0.0, -670.0], [-780.0, 0.0]])"
+            for n in tree.body:
+                if not isinstance(n, ast.If):
+                    continue
+                condition = ast.unparse(n.test)
+                if (
+                    re.fullmatch(
+                        r"np\.hypot\(\*err\) < 0\.0(?:15|2|25) and -0\.01 <= up <= 0\.02", condition
+                    )
+                    and nominal in ast.unparse(tree)
+                    and "np.linalg.solve(" in code
+                    and "robot.state()" in code
+                    and any(
+                        isinstance(v, ast.Call) and ast.unparse(v.func) == "done"
+                        for stmt in n.body
+                        for v in ast.walk(stmt)
+                    )
+                    and any(
+                        isinstance(v, ast.Call) and ast.unparse(v.func) in SITES
+                        for stmt in n.orelse
+                        for v in ast.walk(stmt)
+                    )
+                ):
+                    return "nominal_camera_prior_goal_check"
         # A restored goal may already satisfy the instruction at reset. Success
         # needs image displacement, height and an open hand. The alternate branch probes.
         for n in tree.body:
@@ -159,7 +184,7 @@ def audit(row, total, failures):
             continue
         tree = ast.parse(code)
         if idx == 0:
-            counts[first_motion(code, tree)] += 1
+            counts[first_motion(code, tree, source)] += 1
         counts["assert_turns"] += int(any(isinstance(s, ast.Assert) for s in ast.walk(tree)))
         counts["within_tolerance_mentions"] += int("within tolerance" in prose.lower())
         counts["declarative_within_tolerance"] += int(
