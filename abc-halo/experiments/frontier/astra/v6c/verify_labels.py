@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from PIL import Image
+from sources import SOURCES
 from transformers import AutoProcessor
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -25,11 +26,6 @@ from halo.data.pipeline.vlm_rows import build_vlm_row_processor  # noqa: E402
 REV = "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"
 MARKER = "<|turn>model\n"
 PREFIX = MARKER + "<|channel>thought\n<channel|>"
-SOURCES = {
-    "v6-scratch": "teacher-v6/scratch",
-    "v6b-reach": "teacher-v6b/scratch",
-    "v7-scratch": "teacher-v7/scratch",
-}
 
 
 def check(row, real=False, image_root=None):

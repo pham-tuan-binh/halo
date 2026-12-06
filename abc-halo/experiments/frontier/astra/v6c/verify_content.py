@@ -9,6 +9,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from restore_traj import detect_backward_probe
+
 PROBE = re.compile(r"s\[0\](?: [+-] [\d.]+)?, s\[1\](?: [+-] [\d.]+)?, [\d.]+")
 CAP = re.compile(
     r"(?:Turns remaining:|budget: turns \d+/|turn budget exhausted|this is your last turn"
@@ -38,6 +40,19 @@ def first_motion(code, tree):
         and ast.unparse(node.value.func) in SITES
     ]
     if not calls:
+        # A restored goal may already satisfy the instruction at reset. Success
+        # needs image displacement, height and an open hand. The alternate branch probes.
+        for n in tree.body:
+            if (
+                isinstance(n, ast.If)
+                and ast.unparse(n.test)
+                == "np.hypot(*image_delta) <= 5 and est_height / 2 <= z <= est_height + 0.015 and (gap >= 0.08)"
+                and len(n.body) == 1
+                and ast.unparse(n.body[0]).startswith("done(")
+                and "robot.move(" in ast.unparse(n.orelse[0])
+                and "robot.state()" in code
+            ):
+                return "guarded_goal_check"
         return "unrecognized_first_motion"
     first = calls[0]
     value = (
@@ -97,6 +112,7 @@ def audit(row, total, failures):
     ms = json.loads(row["messages"])
     counts = Counter()
     images = []
+    counts["backward_solved_probe"] += int(detect_backward_probe(row, ms))
     counts["rows"] += 1
     source = row["mix_tag"]
     counts["source_" + source] += 1
@@ -157,12 +173,9 @@ def audit(row, total, failures):
         for conditions in holding_calls(tree):
             if conditions:
                 counts["conditional_holding_calls"] += 1
-                if (
-                    re.search(
-                        r"^\s*w = getattr\(robot\.state\(\), ARM\)\.gripper_width_m$", code, re.M
-                    )
-                    and "w > 0.005" in conditions
-                ):
+                if re.search(
+                    r"^\s*w = getattr\(robot\.state\(\), ARM\)\.gripper_width_m$", code, re.M
+                ) and any(test in {"w > 0.004", "w > 0.005"} for test in conditions):
                     counts["holding_with_live_gap_check"] += 1
                 else:
                     counts["holding_without_live_gap"] += 1
@@ -180,6 +193,7 @@ def audit(row, total, failures):
 
 
 PROHIBITED = {
+    "backward_solved_probe",
     "assert_turns",
     "wrong_profile",
     "wrong_system_prompt",
@@ -211,9 +225,13 @@ def main():
     p.add_argument("directory", type=Path)
     args = p.parse_args()
     splits = {}
+    hashes = {}
     failures = {}
     seen = {k: {"train": set(), "validation": set()} for k in ("id", "episode", "seed", "image")}
     for name in ("train", "validation"):
+        hashes[name + ".jsonl.xz"] = hashlib.sha256(
+            (args.directory / (name + ".jsonl.xz")).read_bytes()
+        ).hexdigest()
         total = Counter()
         with lzma.open(args.directory / f"{name}.jsonl.xz", "rt") as f:
             for line in f:
@@ -225,7 +243,7 @@ def main():
                 seen["image"][name].update(audit(row, total, failures))
         splits[name] = dict(sorted(total.items()))
     overlap = {k: len(v["train"] & v["validation"]) for k, v in seen.items()}
-    report = {"splits": splits, "overlap": overlap, "failures": failures}
+    report = {"sha256": hashes, "splits": splits, "overlap": overlap, "failures": failures}
     (args.directory / "content-audit.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))
     if failures or any(overlap.values()) or not all(s["rows"] for s in splits.values()):

@@ -11,11 +11,9 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
-REMOTE = {
-    "v6-scratch": "gs://abc-teacher-v6-0/teacher-v6/scratch/sft-c3",
-    "v6b-reach": "gs://abc-teacher-v6-0/teacher-v6b/scratch/sft-c3",
-    "v7-scratch": "gs://abc-teacher-v6-0/teacher-v7/scratch/sft-c3",
-}
+from sources import SOURCES
+
+REMOTE = {tag: f"gs://abc-teacher-v6-0/{root}/sft-c3" for tag, root in SOURCES.items()}
 SIZE = (640, 480)
 
 

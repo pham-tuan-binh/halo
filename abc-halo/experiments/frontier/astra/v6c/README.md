@@ -1,5 +1,7 @@
 # Corrected unaided robot training mix
 
+The second review produced a separate, expanded candidate. Its report includes per-source restoration decisions, executed miss and recovery counts, and the outstanding teacher-data dependency. [Second review](REVIEW-2.md)
+
 The [training rows](../../../../runs/frontier-astra/v6c/fixed/train.jsonl.xz) and [validation rows](../../../../runs/frontier-astra/v6c/fixed/validation.jsonl.xz) are two XZ-compressed JSONL files containing 14,163 and 812 rows. Use them as an explicit pair. [Build manifest and SHA-256 digests](../../../../runs/frontier-astra/v6c/fixed/build.json)
 
 The earlier v6d job uses the separate `optimized/` directory and the builder at private commit `30b02e8a`. This candidate has a different task distribution. Of 260 full-task training trajectories, 224 are put-relative and 36 are grab-from-clutter. It has **zero end-to-end training trajectories for handover, bottle placement or bottle throw**. It contains rung supervision for these families. Evaluate each full task separately before treating this as a candidate for deployment.
