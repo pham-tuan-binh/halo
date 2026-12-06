@@ -54,6 +54,8 @@ The camera prior changes an initial decision in **8/2,482 rows (0.32%)**. Includ
 | True 3D positions, rows with any different decision | 77 / 1,260 (6.11%) | 82 / 1,222 (6.71%) |
 | True 3D positions, individual gates differing | 83 / 2,245 | 92 / 2,266 |
 
+The lead accepted the executed base at `a142a221` with this camera prior. Goal regeneration is deferred until after training starts, if time remains. The next integration uses the teacher’s recorded wrist-recovery and full-family stages.
+
 The local camera comparison retains the same rounded image observations and estimated height. The 3D comparison also removes projection effects from differing gripper/target heights and uses the true target height. At the 2,482 recorded stops, the native task evaluator already passed in 2,481 states. It also already passed in 610 of 2,029 states where the original policy continued. Its reach criterion is looser than the teacher’s own stop gate. These are decisions at recorded states. A changed decision could produce a different later trajectory, whose outcome is unmeasured. [Per-perturbation scales and decision confusion counts](../../../../runs/frontier-astra/v6c/goal-audit/goal-calibration.json)
 
 ## Height supervision
