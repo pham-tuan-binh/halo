@@ -209,14 +209,18 @@ serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image on GPU $
     local name="$1" model="$HUB" rev="--revision $REV" tpl="$S/templates/$(basename "$TEMPLATE")" gpus devices
     if [ "$name" != base ]; then merge "$name"; model="$OUT/merged/$name"; rev=""; fi
     SERVED="$model"
-    curl -sf "localhost:$PORT/v1/models" 2>/dev/null | grep -q "\"id\":\"$model\"" && return 0
-    mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
-    stop_server
     gpus="${DP:-1}"   # DP=2 crash-looped on Gemma in the compose setup (NCCL 'invalid usage' at worker start)
     devices="$GPU"
     [ "$gpus" -gt 1 ] && devices="$(seq -s, 0 $(( gpus - 1 )))"
     local extra="--chat-template $tpl --max-model-len ${MAXLEN:-32768} --limit-mm-per-prompt.image 24 \
---data-parallel-size $gpus $rev $SERVE"
+--data-parallel-size $gpus $rev $SERVE" served_args="$S/served-$PORT.args"
+    # A running server is reused only if it serves this model with these arguments (e.g. the same context length).
+    if curl -sf "localhost:$PORT/v1/models" 2>/dev/null | grep -q "\"id\":\"$model\"" \
+        && [ "$(cat "$served_args" 2>/dev/null)" = "$model $devices $extra" ]; then
+        return 0
+    fi
+    mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
+    stop_server
     log "serve $name: $model gpus=$devices port=$PORT mem=$MEM args: $extra"
     HALO_SCRATCH="$S" HF_HOME="$S/hf" VLLM_MODEL="$model" VLLM_CUDA_DEVICES="$devices" VLLM_PORT="$PORT" \
     VLLM_GPU_MEM="$MEM" VLLM_TOOL_CALLING_FLAGS= VLLM_REASONING_PARSER="$PARSER" VLLM_EXTRA_ARGS="$extra" \
@@ -230,6 +234,7 @@ serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image on GPU $
             log "serve $name: FAILED"; stop_server; return 1
         fi
     done
+    echo "$model $devices $extra" > "$served_args"
     log "serve $name: ready after $(( $(date +%s) - t0 ))s"
 }
 

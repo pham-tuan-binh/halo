@@ -1,0 +1,128 @@
+[
+ {
+  "run": "w1-step2678",
+  "slice": "grasp_lift",
+  "episodes": 120,
+  "rows": 15,
+  "invalid": 0,
+  "pass": 0.375,
+  "objective": 0.39628911918906634,
+  "nonzero": 0.4166666666666667,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 1.0,
+  "group_var": 0.5333333333333333,
+  "turns": 6.533333333333333,
+  "agent_done": 0.1,
+  "ci": {
+   "pass": [
+    0.18333333333333332,
+    0.575
+   ],
+   "objective": [
+    0.20462180743144362,
+    0.5959195585306287
+   ],
+   "nonzero": [
+    0.225,
+    0.6166666666666667
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    1.0,
+    1.0
+   ]
+  }
+ },
+ {
+  "run": "w1-step2678",
+  "slice": "touch",
+  "episodes": 136,
+  "rows": 17,
+  "invalid": 0,
+  "pass": 0.7426470588235294,
+  "objective": 0.7482964938733581,
+  "nonzero": 0.8014705882352942,
+  "dist_mean_cm": 6.917647058823529,
+  "dist_median_cm": 2.335,
+  "valid_cell_rate": 1.0,
+  "group_var": 0.35294117647058826,
+  "turns": 5.264705882352941,
+  "agent_done": 0.11029411764705882,
+  "ci": {
+   "pass": [
+    0.5735294117647058,
+    0.8897058823529411
+   ],
+   "objective": [
+    0.5776497026698847,
+    0.8925346703400575
+   ],
+   "nonzero": [
+    0.6323529411764706,
+    0.9338235294117647
+   ],
+   "dist_mean_cm": [
+    3.3933750000000007,
+    11.512654411764705
+   ],
+   "dist_median_cm": [
+    1.48,
+    6.08
+   ],
+   "valid_cell_rate": [
+    1.0,
+    1.0
+   ]
+  }
+ },
+ {
+  "run": "w1-step2678",
+  "slice": "all",
+  "episodes": 256,
+  "rows": 32,
+  "invalid": 0,
+  "pass": 0.5703125,
+  "objective": 0.5832930369900964,
+  "nonzero": 0.62109375,
+  "dist_mean_cm": 6.917647058823529,
+  "dist_median_cm": 2.335,
+  "valid_cell_rate": 1.0,
+  "group_var": 0.4375,
+  "turns": 5.859375,
+  "agent_done": 0.10546875,
+  "ci": {
+   "pass": [
+    0.43359375,
+    0.7109375
+   ],
+   "objective": [
+    0.44639571933851996,
+    0.7179185725010764
+   ],
+   "nonzero": [
+    0.48427734375,
+    0.75390625
+   ],
+   "dist_mean_cm": [
+    3.270707236842105,
+    11.618309061004785
+   ],
+   "dist_median_cm": [
+    1.48,
+    5.88
+   ],
+   "valid_cell_rate": [
+    1.0,
+    1.0
+   ]
+  }
+ }
+]

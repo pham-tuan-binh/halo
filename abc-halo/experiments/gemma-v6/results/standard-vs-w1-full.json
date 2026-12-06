@@ -1,0 +1,254 @@
+[
+ {
+  "run": "w1-step2678",
+  "slice": "bottle_placement",
+  "episodes": 48,
+  "rows": 6,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.0,
+  "nonzero": 0.0,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9784615384615385,
+  "group_var": 0.0,
+  "turns": 6.770833333333333,
+  "agent_done": 0.3541666666666667,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    0.0,
+    0.0
+   ],
+   "nonzero": [
+    0.0,
+    0.0
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.9597523219814241,
+    0.9939024390243902
+   ]
+  }
+ },
+ {
+  "run": "w1-step2678",
+  "slice": "bottle_throw",
+  "episodes": 48,
+  "rows": 6,
+  "invalid": 0,
+  "pass": 0.0,
+  "objective": 0.0,
+  "nonzero": 0.0,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 1.0,
+  "group_var": 0.0,
+  "turns": 6.645833333333333,
+  "agent_done": 0.3125,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0
+   ],
+   "objective": [
+    0.0,
+    0.0
+   ],
+   "nonzero": [
+    0.0,
+    0.0
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    1.0,
+    1.0
+   ]
+  }
+ },
+ {
+  "run": "w1-step2678",
+  "slice": "grab_from_clutter",
+  "episodes": 80,
+  "rows": 10,
+  "invalid": 0,
+  "pass": 0.175,
+  "objective": 0.175,
+  "nonzero": 0.175,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9981412639405205,
+  "group_var": 0.4,
+  "turns": 6.725,
+  "agent_done": 0.2625,
+  "ci": {
+   "pass": [
+    0.05,
+    0.325
+   ],
+   "objective": [
+    0.05,
+    0.325
+   ],
+   "nonzero": [
+    0.05,
+    0.325
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.994328922495274,
+    1.0
+   ]
+  }
+ },
+ {
+  "run": "w1-step2678",
+  "slice": "handover",
+  "episodes": 80,
+  "rows": 10,
+  "invalid": 0,
+  "pass": 0.025,
+  "objective": 0.14225244222231706,
+  "nonzero": 0.3,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9981785063752276,
+  "group_var": 0.9,
+  "turns": 6.8625,
+  "agent_done": 0.25,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0625
+   ],
+   "objective": [
+    0.056532604538035734,
+    0.2732369088123595
+   ],
+   "nonzero": [
+    0.1875,
+    0.425
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.9945454545454545,
+    1.0
+   ]
+  }
+ },
+ {
+  "run": "w1-step2678",
+  "slice": "put_relative",
+  "episodes": 80,
+  "rows": 10,
+  "invalid": 0,
+  "pass": 0.0125,
+  "objective": 0.19360374003061442,
+  "nonzero": 0.4625,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9962894248608535,
+  "group_var": 0.9,
+  "turns": 6.7375,
+  "agent_done": 0.4125,
+  "ci": {
+   "pass": [
+    0.0,
+    0.0375
+   ],
+   "objective": [
+    0.10516452614965095,
+    0.2874582074606791
+   ],
+   "nonzero": [
+    0.2875,
+    0.625
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.9888268156424581,
+    1.0
+   ]
+  }
+ },
+ {
+  "run": "w1-step2678",
+  "slice": "all",
+  "episodes": 336,
+  "rows": 42,
+  "invalid": 0,
+  "pass": 0.050595238095238096,
+  "objective": 0.12163242434593605,
+  "nonzero": 0.22321428571428573,
+  "dist_mean_cm": NaN,
+  "dist_median_cm": NaN,
+  "valid_cell_rate": 0.9951541850220265,
+  "group_var": 0.5238095238095238,
+  "turns": 6.755952380952381,
+  "agent_done": 0.31547619047619047,
+  "ci": {
+   "pass": [
+    0.01488095238095238,
+    0.09821428571428571
+   ],
+   "objective": [
+    0.07120778910285819,
+    0.17590464516530577
+   ],
+   "nonzero": [
+    0.14583333333333334,
+    0.30357142857142855
+   ],
+   "dist_mean_cm": [
+    NaN,
+    NaN
+   ],
+   "dist_median_cm": [
+    NaN,
+    NaN
+   ],
+   "valid_cell_rate": [
+    0.9907241765940895,
+    0.9986690770584977
+   ]
+  }
+ }
+]

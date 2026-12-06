@@ -14,7 +14,7 @@ resources:
 workdir: .
 
 file_mounts:
-  ~/scratch/gwckpt:
+  ~/gwckpt:  # not under ~/scratch: a mount there makes ~/scratch root-owned before setup creates its dirs
     name: abc-gv6-ckpt-0
     store: gcs
     mode: MOUNT_CACHED
@@ -24,6 +24,7 @@ envs:
   STEP: none
   NGPU: 1
   OUT: /home/gcpuser/scratch/abc-runs/gemma-v6
+  CKPT: /home/gcpuser/gwckpt
 
 setup: |
   set -euo pipefail
