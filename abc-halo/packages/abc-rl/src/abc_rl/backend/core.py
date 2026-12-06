@@ -124,6 +124,8 @@ class AbcBackend:
         self.execution_offset_m = 0.0
         self._offset_rng: np.random.Generator | None = None
         self.execution_offsets: list[tuple[float, float]] = []
+        #: Moves planned as commanded because their offset target was out of reach.
+        self.execution_offset_fallbacks = 0
         self._idle_canvas = None
         self._reset_kept_model = False
 
@@ -909,9 +911,17 @@ class AbcBackend:
         waypoints = [Waypoint.from_dict(w) if isinstance(w, dict) else w for w in waypoints]
         if not waypoints:
             return self._result("ok", "No waypoints given; nothing was executed.", 0, 0)
-        waypoints = self._offset_waypoints(waypoints)
+        shifted = self._offset_waypoints(waypoints)
         notes: list[str] = []
-        plan = self._plan(waypoints, notes)
+        plan = self._plan(shifted, notes)
+        if isinstance(plan, MotionResult) and shifted is not waypoints:
+            # The offset models where an arm ends, never a refusal: a shifted target the planner
+            # cannot reach is planned as commanded instead.
+            notes = []
+            exact = self._plan(waypoints, notes)
+            if not isinstance(exact, MotionResult):
+                self.execution_offset_fallbacks += 1
+                plan = exact
         if isinstance(plan, MotionResult):
             return plan
         return self._run_plan(plan, notes)

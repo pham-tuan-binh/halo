@@ -97,8 +97,10 @@ questions about the robot itself; they know nothing about the objects or the cam
   "out_of_reach", "orientation_unreachable", "joint_limit", "below_table" or
   "no_orientation", .message explains it, and .nearest_reachable_position is the closest
   point the grasp point can reach in that direction when known. Solved from the arm's
-  current joints, as `move` would. The planner does not check collisions with objects or
-  the other arm.
+  current joints, as `move` would. The planner does not check collisions with objects,
+  the table or the other arm, so a solved pose can still be blocked when moving there
+  (the motion feedback then warns that the arm is away from its commanded pose); far out,
+  beyond about x = 0.6 m, that happens even with nothing in the way.
 - robot.fk(arm, joints) -> Pose: where the grasp point would be with those joint angles.
 - robot.joint_limits(arm) -> (lower, upper): the joint angles the arm can be commanded to.
 - robot.quality(arm, joints=None) -> dict for `joints` (default: the current ones):

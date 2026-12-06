@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import os
+import types
 
 os.environ.setdefault("MUJOCO_GL", "egl")
 
@@ -16,6 +17,8 @@ from abc_harness.geometry import top_down  # noqa: E402
 from abc_harness.sandbox.server import BackendServer  # noqa: E402
 from abc_harness.session import HarnessSession  # noqa: E402
 from abc_rl.backend import AbcBackend  # noqa: E402
+from abc_rl.teacher.cells import NEAREST_MARK, CellWriter, Style  # noqa: E402
+from abc_rl.teacher.interface import get_interface  # noqa: E402
 
 TASK = "inhand_transfer_item_to_other_side"
 
@@ -141,8 +144,70 @@ def test_v3_refuses_a_backend_without_kinematics():
         BackendServer(FakeBackend(), profile="minimal_v3_unaided")
 
 
-def test_quality_drops_near_a_singular_stretched_pose(backend):
-    folded = backend.kinematic_quality("left", backend.get_state().left.joints)["manipulability"]
-    sol = backend.solve_ik("left", Pose((0.62, 0.31, 0.05), None))
-    stretched = backend.kinematic_quality("left", sol["joints"] if sol["ok"] else np.zeros(6))
-    assert stretched["manipulability"] < folded
+def test_quality_drops_as_the_elbow_straightens(backend):
+    home = list(backend.get_state().left.joints)
+    straight = [*home[:2], 0.05, *home[3:]]  # joint3 (the elbow) almost straight, near its limit
+    a = backend.kinematic_quality("left", home)
+    b = backend.kinematic_quality("left", straight)
+    assert b["manipulability"] < 0.5 * a["manipulability"]
+    assert b["min_singular_value"] < a["min_singular_value"]
+    assert b["closest_limit_joint"] == "joint3" and b["limit_margin_rad"] < 0.06
+
+
+def test_ik_without_orientation_gives_the_nearest_reachable_point_when_out_of_reach():
+    b = AbcBackend(TASK, 4, enable_depth=False)
+    s = HarnessSession(b, SessionLimits(), "inprocess", sdk_profile="minimal_v3_unaided")
+    try:
+        out = s.run_cell(
+            "sol = robot.ik('left', (0.776, 0.454, 0.115))\n"
+            "n = sol.nearest_reachable_position\n"
+            "print(sol.ok, sol.reason, n is not None and math.dist(n, (0.776, 0.454, 0.115)) < 0.02)\n"
+            "print(robot.ik('left', (0.3, 0.2, 0.1)).nearest_reachable_position)"
+        )
+        assert out.stdout.splitlines() == ["False out_of_reach True", "None"], out.stdout
+    finally:
+        s.close()
+        b.close()
+
+
+def test_an_offset_target_out_of_reach_is_planned_as_commanded():
+    b = AbcBackend(TASK, 5, enable_depth=False)
+    try:
+        b.set_execution_offset(
+            1.0, seed=0
+        )  # a 1 m shift (clipped at 2.5 sigma) leaves the arm's reach
+        b._offset_rng = types.SimpleNamespace(normal=lambda mu, sigma, n: np.array([1.0, 1.0]))
+        target = (0.35, 0.15, 0.12)
+        r = b.execute([{"left": {"pose": {"position": target, "quat": list(top_down(0.0))}}}])
+        assert r.status == "ok" and b.execution_offset_fallbacks == 1
+        assert math.dist(b.get_state().left.pose.position, target) < 0.02
+    finally:
+        b.close()
+
+
+_NEAR_CELL = """
+ARM = 'left'
+YAW = None
+{go}
+p0 = (0.79, 0.31, 0.12)  # about 1 cm past what the left arm reaches
+r = {name}(p0)
+print('moved', r.status, r.physics_steps > 0)
+"""
+
+
+def test_the_v3_teacher_go_moves_to_a_nearby_reachable_point_and_v2_go_has_no_ik():
+    style = Style.sample(np.random.default_rng(0))
+    v2 = "\n".join(CellWriter(style, get_interface("minimal_v2_unaided"), "left")._go_def())
+    v3 = "\n".join(CellWriter(style, get_interface("minimal_v3_unaided"), "left")._go_def())
+    assert "robot.ik" not in v2 and "robot.ik" in v3 and NEAREST_MARK in v3
+    b = AbcBackend(TASK, 6, enable_depth=False)
+    s = HarnessSession(b, SessionLimits(), "inprocess", sdk_profile="minimal_v3_unaided")
+    try:
+        out = s.run_cell(_NEAR_CELL.format(go=v3, name=style.names["go"]))
+        assert out.status == "ok", out.error
+        assert NEAREST_MARK in out.stdout and "out_of_reach" in out.stdout
+        # The far rim: the planner solves it, the arm may still be blocked short of it.
+        assert out.stdout.splitlines()[-1] == "moved ok True"
+    finally:
+        s.close()
+        b.close()

@@ -415,6 +415,12 @@ class MinimalRobotV2(MinimalRobot):
         return "<robot: state(), look(camera), move(...), move_waypoints([...]), gripper(...), wait(s), home(), reachable(arm, position)>"
 
 
+#: Failure details an `IKSolution` reads as None when the planner did not report them.
+_IK_DETAILS = frozenset(
+    {"nearest_reachable_position", "joints_at_limit", "position_error_m", "orientation_error_deg"}
+)
+
+
 class IKSolution:
     """`robot.ik`'s answer. `.ok`; `.joints` (6 angles, rad) and `.quat` (the orientation used)
     when ok; `.reason` ("out_of_reach", "orientation_unreachable", "joint_limit", "below_table",
@@ -434,8 +440,8 @@ class IKSolution:
 
     def __getattr__(self, name: str) -> Any:
         details = object.__getattribute__(self, "details")
-        if name in details:
-            return details[name]
+        if name in details or name in _IK_DETAILS:
+            return details.get(name)
         raise AttributeError(name)
 
     def __bool__(self) -> bool:

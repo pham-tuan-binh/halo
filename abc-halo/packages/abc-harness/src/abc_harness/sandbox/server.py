@@ -331,7 +331,17 @@ class BackendServer:
         resolved = self._resolve_orientations(wps, auto)
         if isinstance(resolved, C.MotionResult):
             f = resolved.failure or {}
+            details = {k: v for k, v in f.items() if k not in ("waypoint", "arm", "reason")}
+            if f.get("reason") == "out_of_reach":
+                # The closest point the grasp point reaches in that direction (pointing down).
+                free = self._backend(
+                    self.backend.solve_ik,
+                    arm,
+                    C.Pose(tuple(pose["position"]), AUTO_ORIENTATIONS[0][1]),
+                )
+                details["nearest_reachable_position"] = free.get("nearest_reachable_position")
             return {
+                **details,
                 "ok": False,
                 "joints": None,
                 "quat": None,
