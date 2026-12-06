@@ -33,8 +33,8 @@ _spec.loader.exec_module(warm)
 pilot = warm.pilot
 BOOT = 2000
 #: A done() message that says the task was not finished; such a stop is not a claim of success.
-_ADMITS_FAILURE = re.compile(r"\b(fail|failed|could not|couldn't|unable|not (?:reach|complete|finish|grasp)|gave up|"
-                             r"abort|no luck|did not)\b", re.I)
+_ADMITS_FAILURE = re.compile(r"\b(fail|failed|could not|couldn't|unable|not (?:reached|reach|completed|complete|finished|"
+                             r"finish|grasped|grasp)|gave up|abort|no luck|did not)\b", re.I)
 
 
 def _record(e: dict) -> dict:
