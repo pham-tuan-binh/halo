@@ -56,11 +56,17 @@ AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[
 
 rows() {  # the candidate pool (train split, unaided, screened) and its contamination check against eval/held-out
     [ -s "$OUT/pool/train.jsonl" ] && { log "rows: done already"; return 0; }
-    log "rows: pool, generator seed 1641"
     data
-    record rows "${EXEC[@]}" python abc-halo/scripts/make_dataset.py --out "$OUT/pool" --splits train \
-        --generator-seed 1641 --train-rows 2400 --rung-mix reach=0.25,touch=0.25,grasp_lift=0.25,full=0.25 \
-        --sdk-profile-mix minimal_v2_unaided=1.0 --screen
+    # make_dataset --screen raises on a put_relative scene it cannot place (grpo-pilot: seed 1621); take the next seed.
+    local seed
+    for seed in 1641 1642 1643 1644 1645; do
+        log "rows: pool, generator seed $seed"
+        record "rows-$seed" "${EXEC[@]}" python abc-halo/scripts/make_dataset.py --out "$OUT/pool" --splits train \
+            --generator-seed "$seed" --train-rows 2400 --rung-mix reach=0.25,touch=0.25,grasp_lift=0.25,full=0.25 \
+            --sdk-profile-mix minimal_v2_unaided=1.0 --screen > "$OUT/rows-$seed.log" 2>&1 && break
+        log "rows: seed $seed failed: $(tail -1 "$OUT/rows-$seed.log")"
+    done
+    [ -s "$OUT/pool/train.jsonl" ] || { log "rows: no seed screened"; return 1; }
     record contamination "${EXEC[@]}" python "$HERE/contamination.py" "$OUT/pool/train.jsonl" --work "$OUT/contamination" \
         --fixed "$OUT/data"
 }
