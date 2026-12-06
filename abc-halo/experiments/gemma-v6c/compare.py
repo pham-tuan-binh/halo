@@ -42,9 +42,12 @@ def runs(v6c_step: int) -> dict:
                          "full": w1 / "step2678-deploy20b/full"}},
         "v6": {"std": {s: v6 / "step2644" / s for s in SUITES}, "dep7": {s: v6 / "step2644-deploy7" / s for s in SUITES},
                "dep20": {s: v6 / "step2644-deploy20" / s for s in SUITES}},
+        # v6c's full-task deployment runs were redone on two one-GPU VMs after a preemption (abc-gv6c-a / -b).
         "v6c": {"std": {s: v6c / f"step{v6c_step}" / s for s in SUITES},
-                "dep7": {s: v6c / f"step{v6c_step}-deploy7" / s for s in SUITES},
-                "dep20": {s: v6c / f"step{v6c_step}-deploy20" / s for s in SUITES}},
+                "dep7": {**{s: v6c / f"step{v6c_step}-deploy7" / s for s in SUITES},
+                         "full": R / f"gemma-v6c/abc-gv6c-b/eval/step{v6c_step}-deploy7/full"},
+                "dep20": {**{s: v6c / f"step{v6c_step}-deploy20" / s for s in SUITES},
+                          "full": R / f"gemma-v6c/abc-gv6c-a/eval/step{v6c_step}-deploy20/full"}},
     }
 
 
@@ -152,7 +155,7 @@ def main() -> None:
             add(f"full {fam}: pass, {mlabel}", compare(data, m_pass, rng), "rows")
     judged_roots = {"w1": R / "gemma-v6c/judged-w1/judged/step2678-merged",
                     "v6": R / "gemma-v6c/judged-v6/judged/step2644-merged",
-                    "v6c": R / f"gemma-v6c/judged-v6c/judged/step{a.v6c_step}-merged"}
+                    "v6c": R / f"gemma-v6c/abc-gv6c-b/judged/step{a.v6c_step}-merged"}
     items = {n: judged_items(p) for n, p in judged_roots.items() if p.exists()}
     if a.items_out:
         with open(a.items_out, "w") as f:
