@@ -310,6 +310,7 @@ stress) stress ;;
 train) prep; train ;;
 eval) shift; evaluate "$@" ;;
 merge) merge "$2" ;;
+prepare) data; merge "$2" ;;   # before parallel evals on one VM: rows and the merged model, once
 percept) percept "$2" ;;
 judged) judged "$2" ;;
 stop) stop_server ;;
