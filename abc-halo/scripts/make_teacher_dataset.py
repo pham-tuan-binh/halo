@@ -1160,6 +1160,12 @@ def select_rows(args: argparse.Namespace) -> None:
         if kind not in ("success", "honest_failure"):
             why[kind] += 1
             continue
+        mode = r.get("target_mode") or (r.get("tags") or {}).get("target_mode")
+        if r["rung"] in args.drop_rungs.split(",") or (
+            r["rung"] in args.drop_carried_rungs.split(",") and mode == "carried"
+        ):
+            why["rung left out"] += 1
+            continue
         n = tokens.get(r["id"])
         if n is None:
             why["no row"] += 1
@@ -1674,6 +1680,12 @@ def main() -> None:
     sr.add_argument("--max-checks", type=int, default=6)
     sr.add_argument("--max-tokens", type=int, default=24576)
     sr.add_argument("--seed", type=int, default=0)
+    sr.add_argument("--drop-rungs", default="", help="comma-separated rungs to leave out")
+    sr.add_argument(
+        "--drop-carried-rungs",
+        default="",
+        help="rungs whose target_mode=carried episodes are left out",
+    )
     gs = sub.add_parser("goal-starts")
     gs.add_argument("--out", required=True, help="starts.jsonl to write")
     gs.add_argument("--n", type=int, default=100)

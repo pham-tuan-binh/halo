@@ -4,6 +4,13 @@
 #
 #   bash abc-halo/infra/sft/build_v6b.sh             # -> abc-halo/data/gemma-v6b/{train.jsonl,tokens.json,raw.jsonl.json}
 #   UPLOAD=1 bash abc-halo/infra/sft/build_v6b.sh    # also to gs://abc-gwarm-data-c3-0/v6bmix/
+#   OUT=abc-halo/data/gemma-v6c MIX=v6cmix EXTRA="v6b-reach:teacher-v6b/scratch v6b-v5:teacher-v6b-v5/traj" \
+#       SEL_scratch="--drop-rungs reach,reach_above" SEL_student="--drop-carried-rungs reach,reach_above" \
+#       EXTRA_TOKENS=abc-halo/data/teacher-v6b/tokens.json UPLOAD=1 bash abc-halo/infra/sft/build_v6b.sh   # v6c
+#
+# EXTRA adds row sets of other runs (tag:bucket path under gs://abc-teacher-v6-0/), selected the same way with their
+# exact counts in EXTRA_TOKENS (count_tokens.py --per-row over files in directories named by the tags); their images
+# are served under /MIX/images/<tag>/. SEL_<stage> passes extra select-rows options for one stage.
 #
 # Per stage, `make_teacher_dataset.py select-rows` keeps successes; give-ups only after a real attempt (a slip, or the
 # object resting off the goal after a release) and at most GIVE_UP_SHARE of each rung's successes; no touch /
@@ -21,31 +28,46 @@ PERC_A="${PERC_A:-6600}"                     # perception: target / grasp-point 
 PERC_B="${PERC_B:-3400}"                     # perception: held / absent / moved / object / half
 T=abc-halo/scripts/make_teacher_dataset.py
 SIM=${ABC_PY:-abc-halo/.venv/bin/python}     # select-rows imports abc_rl
-mkdir -p "$OUT" "$V6" "$REC" "$D/teacher-v6b"
+MIX="${MIX:-v6bmix}"
+mkdir -p "$OUT" "$V6" "$REC"
 srcs=()
 for s in scratch goal bottle student traj; do
     [ -s "$V6/$s.jsonl" ] || gcloud storage cp -q "gs://abc-teacher-v6-0/teacher-v6/$s/sft-c3/train.jsonl" "$V6/$s.jsonl"
     [ -s "$REC/$s.jsonl" ] || gcloud storage cp -q "gs://abc-teacher-v6-0/teacher-v6/$s/episodes.jsonl" "$REC/$s.jsonl"
+    sel="SEL_$s"
+    read -ra extra <<< "${!sel:-}"
     "$SIM" "$T" select-rows --records "$REC/$s.jsonl" --stage "$s" --tokens "$D/teacher-v6/tokens.json" \
-        --ids "$D/teacher-v6b/ids-$s.txt" --give-up-share "${GIVE_UP_SHARE:-0.10}" --max-checks "${MAX_CHECKS:-6}" \
+        --ids "$OUT/ids-$s.txt" --give-up-share "${GIVE_UP_SHARE:-0.10}" --max-checks "${MAX_CHECKS:-6}" \
+        --max-tokens "$MAX_TOKENS" "${extra[@]}" | cut -c1-200
+    srcs+=(--source "$V6/$s.jsonl|episode@$OUT/ids-$s.txt")
+done
+for e in ${EXTRA:-}; do
+    tag="${e%%:*}" path="${e#*:}"
+    [ -s "$V6/$tag.jsonl" ] || gcloud storage cp -q "gs://abc-teacher-v6-0/$path/sft-c3/train.jsonl" "$V6/$tag.jsonl"
+    [ -s "$REC/$tag.jsonl" ] || gcloud storage cp -q "gs://abc-teacher-v6-0/$path/episodes.jsonl" "$REC/$tag.jsonl"
+    "$SIM" "$T" select-rows --records "$REC/$tag.jsonl" --stage "$tag" --tokens "$EXTRA_TOKENS" \
+        --ids "$OUT/ids-$tag.txt" --give-up-share "${GIVE_UP_SHARE:-0.10}" --max-checks "${MAX_CHECKS:-6}" \
         --max-tokens "$MAX_TOKENS" | cut -c1-200
-    srcs+=(--source "$V6/$s.jsonl|episode@$D/teacher-v6b/ids-$s.txt")
+    srcs+=(--source "$V6/$tag.jsonl|episode@$OUT/ids-$tag.txt")
 done
 python3 abc-halo/infra/sft/mix_rows.py --out "$OUT/raw.jsonl" --seed "${SEED:-0}" "${srcs[@]}" \
     --source "$D/gemma-warm/train.jsonl|question=target/grippers|$PERC_A" \
     --source "$D/gemma-warm/train.jsonl|question=held/absent/moved/object/half|$PERC_B" | cut -c1-200
-python3 - "$OUT/raw.jsonl" "$D/teacher-v6/tokens.json" "$MAX_TOKENS" "$OUT" <<'PY'
+python3 - "$OUT/raw.jsonl" "$D/teacher-v6/tokens.json,${EXTRA_TOKENS:-}" "$MAX_TOKENS" "$OUT" <<'PY'
 import collections, json, sys
 from pathlib import Path
-raw, tok_path, maxtok, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), Path(sys.argv[4])
-tokens = {(Path(r["file"]).parent.name, r["id"]): r["tokens"] for r in json.load(open(tok_path))["per_row"]}
+raw, tok_paths, maxtok, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), Path(sys.argv[4])
+tokens = {(Path(r["file"]).parent.name, r["id"]): r["tokens"]
+          for p in tok_paths.split(",") if p for r in json.load(open(p))["per_row"]}
 lengths, fam = collections.defaultdict(list), collections.Counter()
 with open(out / "train.jsonl", "w") as f:
     for line in open(raw):
         r = json.loads(line)
         src = r["mix_source"].split("|")[0]
         if "teacher-v6-rows" in src:
-            tag, n = "v6-" + Path(src).stem, tokens[(Path(src).stem, r["id"])]
+            stem = Path(src).stem
+            tag = stem if stem.startswith("v6b-") else "v6-" + stem
+            n = tokens[(stem, r["id"])]
         else:
             tag, n = "gwarm", r["tokens_exact"]
         if n > maxtok:
@@ -71,7 +93,7 @@ rep = {"max_tokens": maxtok, "all": stats(allx), "by_source": {k: stats(v) for k
 print("build " + json.dumps(rep))
 PY
 if [ "${UPLOAD:-0}" = 1 ]; then
-    gcloud storage cp -q "$OUT/train.jsonl" "$OUT/tokens.json" "$OUT/raw.jsonl.json" "gs://abc-gwarm-data-c3-0/v6bmix/"
-    gcloud storage cp -q "$D/teacher-v6b"/ids-*.txt "$D/teacher-v6b"/ids-*.txt.json "gs://abc-gwarm-data-c3-0/v6bmix/select/"
-    echo "uploaded to gs://abc-gwarm-data-c3-0/v6bmix/"
+    gcloud storage cp -q "$OUT/train.jsonl" "$OUT/tokens.json" "$OUT/raw.jsonl.json" "gs://abc-gwarm-data-c3-0/$MIX/"
+    gcloud storage cp -q "$OUT"/ids-*.txt "$OUT"/ids-*.txt.json "gs://abc-gwarm-data-c3-0/$MIX/select/"
+    echo "uploaded to gs://abc-gwarm-data-c3-0/$MIX/"
 fi
