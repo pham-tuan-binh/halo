@@ -36,6 +36,8 @@ DATA="${DATA:-$S/gwdata}" CKPT="${CKPT:-$S/gwckpt}"
 # ROWS_FILE / IMAGE_ROOT: the mix and the root its /images/ paths are re-rooted to; LINKS "name=target ..." makes
 # IMAGE_ROOT/images/<name> point at <target> (a mix gathered from several buckets); TRAIN_MAXLEN: max_length, rows
 # whose exact count (tokens_exact + 8) exceeds it are left out at prep and reported.
+# VAL_FILE: an explicit validation file (its rows are the held-out split; nothing is re-split by episode).
+VAL_FILE="${VAL_FILE:-}"
 ROWS_FILE="${ROWS_FILE:-$DATA/train.jsonl}" IMAGE_ROOT="${IMAGE_ROOT:-$DATA}" TRAIN_MAXLEN="${TRAIN_MAXLEN:-16384}"
 NGPU="${NGPU:-2}" SAVE="${SAVE:-250}" PROCS="${PROCS:-8}" CONC="${CONC:-6}" SAMPLES="${SAMPLES:-8}"
 CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v3.yaml
@@ -63,7 +65,11 @@ links() {  # IMAGE_ROOT/images/<name> -> <target> for each LINKS entry
 prep() {  # rows re-rooted to the data mount, split by episode (5 %, seed 0)
     [ -f "$OUT/split/split.json" ] && { log "prep: done already"; return 0; }
     links
-    python3 - "$ROWS_FILE" "$OUT/rows.jsonl" "$TRAIN_MAXLEN" <<'PY' | tee -a "$OUT/run.log"
+    local src dst
+    for src in "$ROWS_FILE" ${VAL_FILE:+"$VAL_FILE"}; do
+        dst="$OUT/rows.jsonl"
+        [ "$src" = "${VAL_FILE:-}" ] && dst="$OUT/val.jsonl"
+        python3 - "$src" "$dst" "$TRAIN_MAXLEN" <<'PY' | tee -a "$OUT/run.log"
 import collections, json, sys
 src, dst, maxlen = sys.argv[1], sys.argv[2], int(sys.argv[3])
 kept, dropped = 0, collections.Counter()
@@ -77,9 +83,13 @@ with open(dst, "w") as f:
         kept += 1
 print(f"prep: max_length {maxlen}: kept {kept}, dropped {sum(dropped.values())} " + json.dumps({f"{k[0]}:{k[1]}turns": v for k, v in sorted(dropped.items())}))
 PY
+    done
     python3 abc-halo/infra/sft/relocate_rows.py "$OUT/rows.jsonl" "$IMAGE_ROOT"
+    [ -n "$VAL_FILE" ] && python3 abc-halo/infra/sft/relocate_rows.py "$OUT/val.jsonl" "$IMAGE_ROOT"
     cp "$(dirname "$ROWS_FILE")/tokens.json" "$DATA/select.log" "$OUT/" 2>/dev/null || true
-    record prep "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$OUT/rows.jsonl" \
+    local rows_arg="$OUT/rows.jsonl"
+    [ -n "$VAL_FILE" ] && rows_arg="$OUT/rows.jsonl=$OUT/val.jsonl"
+    record prep "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$rows_arg" \
         --out "$OUT/split" --seed 0 --val-frac 0.05
 }
 
