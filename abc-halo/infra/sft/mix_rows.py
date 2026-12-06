@@ -7,7 +7,8 @@
         --source "v5/scratch-c3/sft-c3/perception.jsonl|target_mode=carried,question=target|4000"
 
 A source is ``path[|filters[|count]]``: filters are comma-separated ``key=value`` (``value`` may be ``a/b``
-for either; a dotted key reads into a dict column, e.g. ``tags.stop=evidence``); count is a number of rows
+for either; a dotted key reads into a dict column, e.g. ``tags.stop=evidence``; ``key@file`` keeps rows whose
+value is a line of ``file``, e.g. ``episode@ids.txt``); count is a number of rows
 drawn without replacement (seeded), or ``all``. Rows are written as they are (image paths unchanged) with a
 ``mix_source`` column; ``<out>.json`` records every source's filter, available and drawn rows. Standard library.
 """
@@ -41,11 +42,19 @@ def main() -> None:
         for spec in a.source:
             path, _, rest = spec.partition("|")
             filt, _, count = rest.partition("|")
-            conds = [c.split("=", 1) for c in filt.split(",") if c]
+            conds, member = [], []
+            for c in (c for c in filt.split(",") if c):
+                if "@" in c and "=" not in c:  # key@file: the value is one of the file's lines
+                    key, _, ids = c.partition("@")
+                    member.append((key, set(Path(ids).read_text().split())))
+                else:
+                    conds.append(c.split("=", 1))
             rows = []
             for line in open(path):
                 row = json.loads(line)
-                if all(str(_get(row, k)) in v.split("/") for k, v in conds):
+                if all(str(_get(row, k)) in v.split("/") for k, v in conds) and all(
+                    str(_get(row, k)) in ids for k, ids in member
+                ):
                     rows.append(line)
             n = len(rows) if count in ("", "all") else min(int(count), len(rows))
             drawn = rng.sample(rows, n)

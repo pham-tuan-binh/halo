@@ -1109,6 +1109,82 @@ def midtask_starts(args: argparse.Namespace) -> None:
     )
 
 
+#: A give-up that follows a real attempt: the object slipped, or it rests off the goal after a
+#: release (teacher cells and traj-v2's recorded and appended stops), not a re-approach loop.
+_REAL_ATTEMPT = ("slipped", "rests ", "no longer in", "closed to", "outside ")
+_GRASP_RUNGS = ("touch", "grasp_lift", "carry_to", "full")
+
+
+def checks_before_close(record: dict[str, Any]) -> int:
+    """Correction checks before the first closing turn of a teacher episode."""
+    n = 0
+    for p in record.get("phases") or []:
+        if p == "grasp":
+            break
+        n += p == "check"
+    return n
+
+
+def select_rows(args: argparse.Namespace) -> None:
+    """v6b: the episodes whose rows enter a mix. Successes; give-ups only after a real attempt and
+    at most ``--give-up-share`` of a rung and family's successes; no grasp-rung row with ``--max-checks`` or
+    more checks before the first close; no row over ``--max-tokens`` exact tokens."""
+    recs = [json.loads(line) for line in Path(args.records).open()]
+    tokens: dict[str, int] = {}
+    for r in json.loads(Path(args.tokens).read_text())["per_row"]:
+        if Path(r["file"]).parent.name == args.stage:
+            tokens[r["id"].rsplit("-t", 1)[0]] = r["tokens"]
+    why: Counter = Counter()
+    good: dict[str, list[dict[str, Any]]] = {}
+    give_ups: dict[str, list[dict[str, Any]]] = {}
+    for r in recs:
+        kind = outcome(r)
+        if kind not in ("success", "honest_failure"):
+            why[kind] += 1
+            continue
+        n = tokens.get(r["id"])
+        if n is None:
+            why["no row"] += 1
+            continue
+        if n > args.max_tokens:
+            why["over max tokens"] += 1
+            continue
+        if r["rung"] in _GRASP_RUNGS and checks_before_close(r) >= args.max_checks:
+            why[f"{kind}: {args.max_checks}+ checks before closing"] += 1
+            continue
+        if kind == "success":
+            good.setdefault((r["rung"], r["family"]), []).append(r)
+        elif r["rung"] in _GRASP_RUNGS and any(
+            w in (r.get("done_message") or "") for w in _REAL_ATTEMPT
+        ):
+            give_ups.setdefault((r["rung"], r["family"]), []).append(r)
+        else:
+            why["give-up without a real attempt"] += 1
+    rng = random.Random(args.seed)
+    chosen = [r for rows in good.values() for r in rows]
+    for group, rows in sorted(give_ups.items()):
+        rng.shuffle(rows)
+        k = int(args.give_up_share * len(good.get(group, [])))
+        chosen += rows[:k]
+        why["give-ups over the share"] += max(0, len(rows) - k)
+    Path(args.ids).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.ids).write_text(
+        "".join(r["id"] + "\n" for r in sorted(chosen, key=lambda r: r["id"]))
+    )
+    kinds = Counter((r["rung"], outcome(r)) for r in chosen)
+    report = {
+        "stage": args.stage,
+        "episodes": len(recs),
+        "selected": len(chosen),
+        "by_rung_and_kind": {f"{a}/{b}": n for (a, b), n in sorted(kinds.items())},
+        "by_family": dict(Counter(r["family"] for r in chosen)),
+        "tokens": sum(tokens[r["id"]] for r in chosen),
+        "left_out": dict(why),
+    }
+    Path(args.ids + ".json").write_text(json.dumps(report, indent=1))
+    print("select-rows " + json.dumps(report))
+
+
 def _goal_one(job: tuple[str, int, str, str, int]) -> dict[str, Any]:
     from abc_rl.teacher.goal_starts import goal_start
 
@@ -1560,6 +1636,15 @@ def main() -> None:
     rp.add_argument("--src", required=True, help="directory the recorded episode dirs are under")
     rp.add_argument("--list", required=True, help="file of episode dirs (relative to --src)")
     rp.add_argument("--workers", type=int, default=1)
+    sr = sub.add_parser("select-rows")
+    sr.add_argument("--records", required=True, help="a stage's episodes.jsonl")
+    sr.add_argument("--stage", required=True, help="the stage name in tokens.json's file paths")
+    sr.add_argument("--tokens", required=True, help="count_tokens.py --per-row output")
+    sr.add_argument("--ids", required=True, help="episode ids file to write")
+    sr.add_argument("--give-up-share", type=float, default=0.10)
+    sr.add_argument("--max-checks", type=int, default=6)
+    sr.add_argument("--max-tokens", type=int, default=24576)
+    sr.add_argument("--seed", type=int, default=0)
     gs = sub.add_parser("goal-starts")
     gs.add_argument("--out", required=True, help="starts.jsonl to write")
     gs.add_argument("--n", type=int, default=100)
@@ -1602,6 +1687,7 @@ def main() -> None:
         "perception": perception,
         "contamination": contamination,
         "goal-starts": goal_starts,
+        "select-rows": select_rows,
         "midtask-starts": midtask_starts,
         "replay": replay,
         "recontract": recontract,
