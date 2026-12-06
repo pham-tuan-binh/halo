@@ -1,0 +1,50 @@
+# Paired judged evals (run.py judged-eval --seed 1, merged checkpoints) for the three Gemma adapters, 1x H100. Each
+# adapter is merged from its own checkpoint bucket; every per-item file is kept (results/, shards/, trajectories).
+#   sky launch -c abc-gjudge abc-halo/experiments/gemma-v6c/judged.sky.yaml --use-spot -i 20 --down -y \
+#       --env CKPT=/home/gcpuser/ckpt-w1 --env OUT=/home/gcpuser/scratch/abc-runs/judged-w1 --env STEP="judged step2678"
+#   sky exec abc-gjudge ... --env CKPT=/home/gcpuser/ckpt-v6 --env OUT=.../judged-v6 --env STEP="judged step2644"
+#   sky exec abc-gjudge ... --env CKPT=/home/gcpuser/ckpt-v6c --env OUT=.../judged-v6c --env STEP="judged step<last>"
+name: abc-gemma-judged
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 500
+  disk_tier: high
+
+workdir: .
+
+file_mounts:  # not under ~/scratch (a mount there makes it root-owned before setup)
+  ~/ckpt-w1:
+    name: abc-gwarm-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/ckpt-v6:
+    name: abc-gv6-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/ckpt-v6c:
+    name: abc-gv6c-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+  NGPU: 1
+  JUDGED_MERGED: 1
+  OUT: /home/gcpuser/scratch/abc-runs/judged-w1
+  CKPT: /home/gcpuser/ckpt-w1
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-warm/run.sh $STEP
