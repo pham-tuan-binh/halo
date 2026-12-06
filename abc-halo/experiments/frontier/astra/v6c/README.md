@@ -1,65 +1,57 @@
-# Astra-style v6c training mix
+# Corrected unaided robot training mix
 
-Use the [training rows](../../../../runs/frontier-astra/v6c/optimized/split/train.jsonl) and [validation rows](../../../../runs/frontier-astra/v6c/optimized/split/validation.jsonl) as an explicit file pair. The [combined export](../../../../runs/frontier-astra/v6c/optimized/train.jsonl) contains both partitions. The image directories added by this build are under [optimized/images](../../../../runs/frontier-astra/v6c/optimized/images). The [manifest](../../../../runs/frontier-astra/v6c/optimized/manifest.json), [per-row edits](../../../../runs/frontier-astra/v6c/optimized/edits.jsonl), [split report](../../../../runs/frontier-astra/v6c/optimized/split/summary.json) and [replay outcomes](../../../../runs/frontier-astra/v6c/replay/attempts.jsonl) accompany the local files.
+The [training rows](../../../../runs/frontier-astra/v6c/fixed/train.jsonl.xz) and [validation rows](../../../../runs/frontier-astra/v6c/fixed/validation.jsonl.xz) are two XZ-compressed JSONL files containing 14,163 and 812 rows. Use them as an explicit pair. [Build manifest and SHA-256 digests](../../../../runs/frontier-astra/v6c/fixed/build.json)
 
-## Build measurements
+The earlier v6d job uses the separate `optimized/` directory and the builder at private commit `30b02e8a`. This candidate has a different task distribution. Of 260 full-task training trajectories, 224 are put-relative and 36 are grab-from-clutter. It has **zero end-to-end training trajectories for handover, bottle placement or bottle throw**. It contains rung supervision for these families. Evaluate each full task separately before treating this as a candidate for deployment.
 
-| Measure | Result |
-|---|---:|
-| Train / validation rows | 21,384 / 1,158 |
-| Original teacher episodes with revised assistant cells | 13,786 |
-| Correction cells with their executed action selected | 13,429 |
-| Verified direct stops | 13,704 |
-| Direct stops with measured lift and finger gap | 3,049 |
-| Teacher episodes replaced by passing wrist replays | 167 |
-| Authentic bridge episodes added | 10 |
-| Perception questions retained | 7,870 |
-| Gemma tokens across both partitions | 188,009,005 |
-| Median / p95 / maximum row tokens | 8,727 / 15,270 / 24,513 |
+## Decisions made from the review
 
-The original full mix contained 195,990,120 tokens. The 167 accepted replays include 47 reach, 43 reach-above, 43 touch and 34 grasp-lift episodes. There are 368 replay wrist frames and 41 authentic wrist frames. In 85 replays the expert corrected a deliberately coarse lateral approach. Across the other 25 attempts, 12 had an empty lift and 13 failed the settled evaluator.
+1. **First move.** Every action episode starts with three local calibration motions relative to logged tool poses. The first cell collects images and tool positions. The following cell fits the image-to-workspace map. The builder excludes the 167 old wrist replays and source stages whose initial strategy could depend on a hidden restored pose or target. The teacher used simulator reachability to select an executable probe and the side of the target to pick one probe direction.
+2. **Metric corrections.** No old injected-offset example enters the mix. The original correction code calculates image displacement, compensates for the difference in height, and converts the displacement to metres using the measured map. Probe distances and lift distances are chosen actions. The teacher's pixel positions, object orientations and approximate heights are supervised visual labels. In particular, the generator rounds object height from simulator truth. This is a working height estimate for projection. The exact physical height is not uniquely observable from an uncalibrated image.
+3. **Decision before motion.** The correction code retains both outcomes of its error test. A model can execute a correction if its measured error exceeds tolerance. The audit distinguishes an advance declaration that alignment is within tolerance from conditional instructions describing what to do if it is. It parses every episode cell and inspects the model-facing text.
+4. **Stop checks.** Grasp-lift stops re-read the live finger gap. An extra 882 carry cells previously allowed a holding claim on position alone. On the success path they now read the gap and require it to exceed 5 mm. Otherwise they print the uncertainty and request a wrist view. That edit requires an already delivered gap above the threshold and a motion-free path from that observation to the original stop. Falling outside the position tolerance retains the original corrective action. These newly added empty-grip fallbacks were not executed in the recorded demonstrations. A nonzero finger gap alone cannot identify which object is held.
+5. **Wrist images.** The mix uses the teacher's v7 scratch recordings of actual wrist views around grasping, lifting and release. It contains 3,866 wrist-camera episodes among 8,136 action episodes. The other 6,839 rows are single-turn perception questions. This build generated no new simulated wrist frames. [Teacher generation and selection procedure](../../../../infra/sft/build_v7.sh)
+6. **Authentic demonstrations.** Both seeds from the earlier interleaved Astra session are excluded as a source of demonstrations. Every action trajectory is teacher-generated. There are 5,123 distinct action-episode seeds in training and 269 in validation. Those counts do not constitute evidence about the success rate of an independently acting model.
 
-A row-by-row comparison verified the inherited prompts and observations, and confirmed that the complete file contains zero seeds in the reserved eval and held-out bands. The published v6c image references are reused. All 8,303 distinct local perception image paths exist. I checked one remote teacher image per source stage and verified every newly packaged image locally. Halo's Gemma collator reproduced all 13 assistant spans in the authentic bottle-throw smoke row and all four in the wrist-replay smoke row, with zero image tokens carrying loss in either. The reported lengths use the repository's pinned counting convention. The training recipe's additional eight-token margin fits every row.
+## Whole-file results
 
-Full-file SHA-256 is `ac7996ee03e6d1ca585a915188f3749a071de0b576bf8278e5dd8e4596f3a0a7`. Original v6c SHA-256 is `b42b956ed2d93a08f48adc2880aba73f36ebffc29971f53f4ea83cebbe5f328d`. Policy improvement remains to be measured in independent rollouts.
+| Content check | Training | Validation |
+|---|---:|---:|
+| Action episodes | 7,700 | 436 |
+| Rows with an absolute first XYZ target | 0 | 0 |
+| Rows claiming a scripted lateral correction in cm | 0 | 0 |
+| Rows containing an assertion or a premature alignment verdict | 0 | 0 |
+| Correction cells retaining both branches | 28,588 | 1,619 |
+| Holding claim sites with a live gap check | 3,451 | 232 |
+| Holding claim sites lacking that check | 0 | 0 |
+| Episodes with wrist images | 3,634 | 232 |
+| Episodes without wrist images | 4,066 | 204 |
+| Wrist frames | 10,947 | 677 |
+| Assistant spans checked against the training mask | 62,711 | 3,600 |
+| Maximum tokens at training time | 24,564 | 24,206 |
 
-## Source and changes
+The audit found no shared seed, episode, row ID or image path across the splits. Every row matched the unaided v3 system prompt. The conditional phrase “within tolerance” still appears in 1,297 training turns and 83 validation turns, describing both possible outcomes. Across both files all 95,107 image references resolved. Local image headers were checked individually. Remote checks covered every object's presence and nonempty size, each source's renderer dimensions, and sample headers per camera and source. Exact tokens were checked for every row against the pinned Gemma tokenizer and template. Halo adds one runtime token to each row. [Content](../../../../runs/frontier-astra/v6c/fixed/content-audit.json) · [Images](../../../../runs/frontier-astra/v6c/fixed/image-audit.json) · [Gemma labels](../../../../runs/frontier-astra/v6c/fixed/labels.json)
 
-The original v6c builder selects teacher episodes by stage, outcome, correction count and token length. It mixes complete trajectories with individual perception questions. In the original Astra study, successful traces often put the open hand near the target, requested a wrist view, then used the new image and actual gripper state to choose the next action. The direct handover and clutter demonstrations also show recovery after a failed grip. The [Astra episode report](../README.md) and [original v6c builder](../../../../infra/sft/build_v6b.sh) give the source evidence.
+## Reproduce and load
 
-* **Recorded corrections.** In a deterministic half-sample of eligible episodes, an intermediate teacher cell can show the single correction that actually ran. Eligibility requires an explicit printed branch marker in the following successful cell result, an unredacted observation and the known numeric tolerance test. The revised cell checks that same precondition. Its selected motion, exception handlers, output and persistent variables match the recorded path. The build checks the parsed Python for each replacement. Other trajectories retain the full conditional procedure. All inherited system messages, user observations and images are preserved.
-* **Recorded stops.** A direct stop requires a positive agent-issued report, settled success, a matching number of turns, and zero additional physics steps between the final observation and the episode end. Its text retains source evidence. Where recorded low and high poses and the current tool state agree, grasp-lift stops explicitly state the measured rise and remaining finger gap. For example, the `grab_from_clutter.grasp_lift` seed 8216 history reports heights of 0.0484 and 0.1281 m and a final opening of 58.9 mm. The terminal target now cites the 8.0 cm rise and that opening before calling `done`. The 108 explicit teacher failure reports remain in the mix.
-* **Wrist trajectories.** For 192 train-seed scenes sampled across 24 task/rung combinations, a scripted expert reran the simulator from reset. It used a previously successful teacher tool pose, requested the actual arm camera, and in part of the mix made a coarse lateral approach followed by a correction. A successful rerun replaces its source row. An empty lift or failed settled evaluation keeps the original. These examples teach camera requests and physically executed transitions. Their target coordinates come from the earlier expert trajectory, so their success rate does not measure autonomous visual localization. The 10 authentic Astra rows contain the original bridge messages and actions on seeds 7123 and 7124. Full-task bottle placement still relies on teacher data.
-* **Independent validation scenes.** A stable hash assigns a scene seed to one partition across rungs, tasks and perception questions. The splitter verifies that neither episode identifiers nor referenced image paths cross the boundary. The same rule can partition the v6c control when comparing validation losses. For a policy comparison, use matched, independent simulator scenes and the same rollout contract for both checkpoints.
+From the `abc-halo/` directory run
 
-## Train with the existing Halo recipe
+```bash
+bash experiments/frontier/astra/v6c/rebuild.sh
+```
 
-Use the pinned Gemma v6c model, training template, context limit and original image mounts. Add the two image directories `astra-v6c` and `astra-frontier` alongside the existing eight under the training host's `IMAGE_ROOT/images`. The v6c paths and mounts are in the [training configuration](../../../gemma-v6c/gemma-v6c.sky.yaml). The two row files contain portable `/MIX/images/...` references. On the training host, copy the row files to the run directory, resolve the references against the assembled image root, and use the existing split loader with its explicit validation-file argument. From the private checkout root, with `DATA` pointing to this build’s optimized directory and `OUT` pointing to a fresh run directory, run
+The command uses local CPU workers, the project’s two existing Python environments, the cached Gemma processor and read access to the existing project image buckets. It checks the hashes of the two source datasets, rebuilds the splits, then runs content, image and Gemma label checks. [Builder](build.py) · [Content audit](verify_content.py) · [Image audit](verify_images.py) · [Exact counts and training-label audit](verify_labels.py)
+
+For training, decompress each split into its own JSONL file on the training host. Point the standard image root at `gwarm`, `v6-scratch` and `v6b-reach` from v6c and add `v7-scratch` from `gs://abc-teacher-v6-0/teacher-v7/scratch/sft-c3/images/`. Set `DATA` to the fixed build directory and `OUT` to a fresh training directory. From the private checkout root run
 
 ```bash
 mkdir -p "$OUT"
-cp "$DATA/split/train.jsonl" "$OUT/train.jsonl"
-cp "$DATA/split/validation.jsonl" "$OUT/validation.jsonl"
-python3 abc-halo/infra/sft/relocate_rows.py "$OUT/train.jsonl" "$IMAGE_ROOT"
-python3 abc-halo/infra/sft/relocate_rows.py "$OUT/validation.jsonl" "$IMAGE_ROOT"
+for split in train validation; do
+    xz -dc "$DATA/$split.jsonl.xz" > "$OUT/$split.jsonl"
+    python3 abc-halo/infra/sft/relocate_rows.py "$OUT/$split.jsonl" "$IMAGE_ROOT"
+done
 python abc-halo/baseline-sample/warmstart/split_rows.py \
-  --rows "$OUT/train.jsonl=$OUT/validation.jsonl" --out "$OUT/split" --shuffle --seed 0
+    --rows "$OUT/train.jsonl=$OUT/validation.jsonl" --out "$OUT/split" --shuffle --seed 0
 ```
 
-The normal v6c training entry point consumes `$OUT/split/dataset`. This preparation also checks every image reference on the training host. For a model change, use that model’s processor, template and length counts.
-
-## Reproduce locally
-
-From `abc-halo/`, place the original `gs://abc-gwarm-data-c3-0/v6cmix/train.jsonl` at `runs/frontier-astra/v6c/source.jsonl`. The [bridge exporter](../build_sft.py) supplies `runs/frontier-astra/sft`. Its `tokens.json` is the exact per-row report produced with the pinned Gemma revision and [token counter](../../../../infra/sft/count_tokens.py). Source stage records are under `data/teacher-v6b/records/`. The replay uses CPU MuJoCo with OSMesa.
-
-```bash
-base=runs/frontier-astra/v6c
-export ABC_ROOT="$PWD/../../.abc" MUJOCO_GL=osmesa PYOPENGL_PLATFORM=osmesa
-export LP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-export LD_LIBRARY_PATH="$PWD/runs/frontier-astra/gl/unpack/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-.venv/bin/python experiments/frontier/astra/v6c/replay.py "$base/source.jsonl" "$base/replay" --workers 4
-HF_HUB_OFFLINE=1 .venv-halo/bin/python experiments/frontier/astra/v6c/build.py
-.venv/bin/python experiments/frontier/astra/v6c/split.py "$base/optimized/train.jsonl" "$base/optimized/split"
-```
-
-A local worker pool stalled after the initial centered pilot. The resumed generator skipped logged attempts. The audit contains a single outcome per sampled source ID. Training and validation files, camera frames and intermediate artifacts are git-ignored.
+The candidate requires a separate compute decision from the lead. Its training and evaluation are outside this rebuild.
