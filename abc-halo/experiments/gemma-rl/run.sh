@@ -31,6 +31,9 @@ START="${START:-w1-2678}" START_CKPT="${START_CKPT:-$S/gwckpt/checkpoint-2678}"
 MERGED="$S/merged/$START"
 RLCKPT="${RLCKPT:-$S/rlckpt}"
 SAMPLES="${SAMPLES:-8}" PROCS="${PROCS:-8}" CONC="${CONC:-6}"
+# GPU layout: trainer ranks on GPUs 0..TRAINERS-1, the rollout server on SERVER_GPU, evals beside training on EVAL_GPU.
+# GROUPS sets the step to GROUPS groups of 8 over the ranks (default: the config's per-rank accumulation).
+TRAINERS="${TRAINERS:-2}" SERVER_GPU="${SERVER_GPU:-3}" EVAL_GPU="${EVAL_GPU:-2}"
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
 log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
@@ -209,13 +212,13 @@ sync_ckpts() {  # sync_ckpts DIR BUCKETDIR: copy each complete checkpoint to the
 side_evals() {  # side_evals RUN: as each EVAL_STEPS checkpoint reaches the bucket, evaluate it on GPU 2 (port 8002)
     local step
     # EVAL_START=1: the start first, on the same suites and settings (the paired reference)
-    [ "${EVAL_START:-0}" = 1 ] && { GPU=2 PORT=8002 DEPLOY=1 TAG="${EVAL_TAG:--deploy7}" evaluate start ${EVAL_SUITES:-main rungs2 full} || true; }
+    [ "${EVAL_START:-0}" = 1 ] && { GPU="$EVAL_GPU" PORT=8002 DEPLOY=1 TAG="${EVAL_TAG:--deploy7}" evaluate start ${EVAL_SUITES:-main rungs2 full} || true; }
     for step in ${EVAL_STEPS:-50 100 150 200}; do
         until [ -f "$RLCKPT/$1/checkpoint-$step/trainer_state.json" ]; do
             [ -f "$OUT/train/$1.trained" ] && return 0
             sleep 60
         done
-        GPU=2 PORT=8002 DEPLOY=1 TAG="${EVAL_TAG:--deploy7}" evaluate "$1:step$step" ${EVAL_SUITES:-main rungs2 full} || true
+        GPU="$EVAL_GPU" PORT=8002 DEPLOY=1 TAG="${EVAL_TAG:--deploy7}" evaluate "$1:step$step" ${EVAL_SUITES:-main rungs2 full} || true
     done
 }
 
@@ -232,8 +235,9 @@ train() {  # train RUN ROWS
     fi
     last=$(newest "$dir")
     [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
-    python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers 2
-    serve 3 8000
+    python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers "$TRAINERS" \
+        ${GROUPS:+--groups "$GROUPS"}
+    serve "$SERVER_GPU" 8000
     sync_ckpts "$dir" "$RLCKPT/$run" > /dev/null 2>&1 &
     local syncer=$! sampler evaler
     nvidia-smi --query-gpu=timestamp,index,memory.used --format=csv,noheader -lms 5000 >> "$dir.gpu.csv" &
@@ -247,10 +251,10 @@ train() {  # train RUN ROWS
     fi
     log "train $run: $cfg rows=$rows start=$MERGED ${resume:-fresh} ${TRAIN_ARGS:-}"
     # shellcheck disable=SC2086  # TRAIN_ARGS is a list of --key=value flags
-    record "train-$run" sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES=0,1 \
+    record "train-$run" sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES="$(seq -s, 0 $((TRAINERS - 1)))" \
         -e DIST_NCCL_TIMEOUT_MINUTES=60 -e NCCL_IB_DISABLE=1 -e NCCL_NET=Socket \
         -e "NCCL_SOCKET_IFNAME=^docker,veth" -e NCCL_DEBUG=WARN abc-halo \
-        torchrun --nproc_per_node=2 abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" \
+        torchrun --nproc_per_node="$TRAINERS" abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" \
         --model_name_or_path="$MERGED" --fsdp_reshard_after_forward=true ${STEPS:+--max_steps=$STEPS} $resume \
         ${TRAIN_ARGS:-} >> "$dir.log" 2>&1 || rc=$?
     kill "$sampler" 2>/dev/null || true
