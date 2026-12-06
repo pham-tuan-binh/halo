@@ -63,6 +63,12 @@ on any suite; w1 has the highest judged score (0.545 vs 0.490, paired, interval 
 run out the 20 turns far less often (98 vs 154). v6 wins reach at cap 20 but loses full tasks significantly
 (−0.036 [−0.068, −0.006] vs w1). This stands until v6d is measured on the same rows.
 
+## Judged eval at cap 20 (w1)
+
+`configs/signal-v3-cap20.yaml` (passed per run; default unchanged), seed 1, same 200 items, one H100: **0.550** (mean
+reward 0.700; held-out 0.34); paired against the same adapter on the pilot contract +0.005 [−0.075, +0.075]. Wall time
+1,061 s for the 200 episodes (`run.json`), plus ~13 min merge and ~3.5 min server start.
+
 ## The grasp loop at cap 20 (12 v6c episodes read: 10 full tasks, 2 per family, 1 capped + 1 not; 2 passes)
 
 The loop is not gone; it changed shape. v6 hovered and never closed; v6c closes, misses, reopens and retries:
