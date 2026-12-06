@@ -35,6 +35,7 @@ envs:
 
 setup: |
   set -euo pipefail
+  sudo chown "$(id -u)" ~/scratch   # the bucket mounts below it create it as root
   bash abc-halo/infra/sky/host_setup.sh halo
 
 run: |
