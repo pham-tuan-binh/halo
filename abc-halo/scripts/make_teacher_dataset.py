@@ -110,6 +110,7 @@ def _draw(args: argparse.Namespace) -> list[dict[str, Any]]:
                     else {}
                 ),
                 "aided": iface != unaided,
+                "check_view": getattr(args, "check_view", "top"),
                 "task": task.name,
                 "family": task.family,
                 "rung": task.rung or "full",
@@ -352,7 +353,7 @@ def _from_starts(args: argparse.Namespace) -> list[dict[str, Any]]:
                 "explicit_check_readings": True,
                 "offset_readings": False,
                 "keep_occluded_target": bool(getattr(args, "keep_occluded_target", False)),
-                "check_view": args.check_view,
+                "check_view": getattr(args, "check_view", "top"),
                 "tags": {
                     "origin": st.get("origin", "student-state"),
                     "offset_mode": "subtract",
@@ -378,6 +379,10 @@ def _check_modes(specs: list[dict[str, Any]], args: argparse.Namespace) -> list[
     if getattr(args, "hidden_turns", False):
         for spec in specs:
             spec["hidden_turns"] = True
+    if getattr(args, "wrist_moments", False):
+        for spec in specs:  # teacher-v7: wrist views before/after closing and releasing
+            spec["wrist_moments"] = True
+            spec["tags"] = {**spec.get("tags", {}), "wrist": "moments"}
     if getattr(args, "verify_stop", False):
         # teacher-v6: stops from evidence, no success detector, a training-only execution offset.
         offsets = _parse_mix(args.offset_mix) if args.offset_mix else {"0": 1.0}
@@ -449,6 +454,7 @@ def _run_one(
         verify_reread_target=bool(spec.get("verify_reread_target")),
         first_read_error_units=float(spec.get("first_read_error_units") or 0.0),
         check_view=spec.get("check_view", "top"),
+        wrist_moments=bool(spec.get("wrist_moments")),
         tags=dict(spec.get("tags") or {}),
     )
     start = spec.pop("start", None)  # a restored state (teacher-v4): the episode begins there
@@ -1605,6 +1611,11 @@ def main() -> None:
     )
     g.add_argument("--round", type=int, default=1, help="DAgger round recorded in the rows")
     g.add_argument("--check-view", default="top", choices=["top", "wrist", "crop"])
+    g.add_argument(
+        "--wrist-moments",
+        action="store_true",
+        help="teacher-v7: the acting arm's wrist view before/after closing and releasing",
+    )
     g.add_argument(
         "--unaided-share",
         type=float,

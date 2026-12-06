@@ -37,6 +37,7 @@ from .cells import (
     CLOSE_MARK,
     CORRECT_MARK,
     NEAREST_MARK,
+    WRIST_SHOW,
     CellWriter,
     Reading,
     Readings,
@@ -49,12 +50,17 @@ from .noise import NoiseConfig, ReadingNoise
 from .plans import Phrases
 from .privileged import FULL_TASKS, Oracle, attach_full_task_plan, region_goal
 from .truth import image_truth
+from .visibility import wrist_view
 
 RUNGS = ("reach_above", "reach", "touch", "grasp_lift", "carry_to", "full")
 #: Within this horizontal distance the hovering gripper hides most of the target from the top
 #: camera (percept: < 50 % visible in 60 % of states at 2.5 cm hover): keep the earlier reading.
 _OCCLUDED_M = 0.05
 UNREACHABLE_MARK = "cannot reach:"
+#: Wrist-image pixels (640x480) of the target between the fingers for "between", and anywhere in
+#: the image for "seen": the segmentation thresholds behind a wrist reading.
+_WRIST_BETWEEN_PX = 200
+_WRIST_SEEN_PX = 50
 _NEAREST = re.compile(r"out of reach \((\w+)\); " + NEAREST_MARK + r" \([^)]*\), ([\d.]+) cm away")
 _REASON = re.compile(r"reason='(\w+)'")
 _EMPTY_GAP_M = 0.004  # fingers closer than this hold nothing
@@ -108,6 +114,10 @@ class TeacherConfig:
     #: teacher-v6b: the turn-1 target reading is off by this many image units (0-1000 grid) in a
     #: seeded direction, as a misjudged first look; checks carry it, the verify turn catches it.
     first_read_error_units: float = 0.0
+    #: teacher-v7: the acting arm's wrist view where the top view cannot tell: before closing (is
+    #: the object between the open fingers?), after closing or lifting, and before and after a
+    #: release. Each such turn states what that wrist image shows (segmentation truth).
+    wrist_moments: bool = False
     #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
     tags: dict[str, Any] = field(default_factory=dict)
 
@@ -185,6 +195,8 @@ class TeacherPolicy:
         self.target_reading: tuple[int, int] | None = None
         self.height: float | None = None
         self.counts = {"corrections": 0, "unreachable": 0, "grasps": 0, "low": 0}
+        self.wrist_shown: str | None = None  # the moment the last cell's wrist image shows
+        self.wrist_truth: list[dict[str, Any]] = []
         rng = self.rng
         self.params: dict[str, Any] = {
             "work_h_m": _grid(rng.uniform(0.10, 0.13)),
@@ -250,7 +262,14 @@ class TeacherPolicy:
         ):
             plan, cell = self._turn_unreachable(observation)
         else:
+            shown, self.wrist_shown = self.wrist_shown, None
             plan, cell = getattr(self, f"_turn_{phase}")(observation, readings)
+            if shown is not None and phase not in ("wrist_grasp", "wrist_place"):
+                plan = (
+                    self.say.wrist_after(self.designator, self._wrist_state(shown), shown)
+                    + " "
+                    + plan
+                )
         near = _NEAREST.search(observation.feedback or "") if self.interface.kinematics else None
         if near:
             self.events.append("ik_nearest")
@@ -263,6 +282,7 @@ class TeacherPolicy:
                 "readings": [asdict(r) for r in readings.items],
                 "events": list(self.events),
                 "derived": list(self.derived),
+                "wrist": list(self.wrist_truth),
                 "reading_source": self.noise.source,
                 "image_truth": [
                     self.truths[float(im.time_s)]
@@ -667,6 +687,13 @@ class TeacherPolicy:
         z = max(0.012, h * 0.5)
         self.grasp_z = z
         self.derived.append(z)
+        if self.config.wrist_moments and self.rung in ("grasp_lift", "carry_to", "full"):
+            body = self.writer.descend_block(fmt(z), then_close=False) + "\n" + WRIST_SHOW
+            return (
+                body,
+                f"descend to {z * 100:.1f} cm, taking out the small remaining error, and look through the {self.arm} wrist camera before closing",
+                "wrist_grasp",
+            )
         if self.rung in ("carry_to", "full"):
             # Seven turns leave no room for a separate lift: close and lift in one cell.
             lift = self.params["lift_m"]
@@ -959,8 +986,10 @@ class TeacherPolicy:
             return self._turn_carry(obs, r)  # already lifted in the closing cell
         if gap > _EMPTY_GAP_M:
             self.phase = "lifted"
+            if self.config.wrist_moments:
+                self.wrist_shown = "post_lift"
             return self.say.lift(gap * 1000, self.params["lift_m"]), self.writer.lift(
-                self.params["lift_m"]
+                self.params["lift_m"], wrist=self.config.wrist_moments
             )
         return self._regrasp(gap)
 
@@ -1028,6 +1057,9 @@ class TeacherPolicy:
         elif self.rung == "carry_to":
             msg = f"Holding {self.designator} {words}; last measured error under tolerance."
             body, what = f"done({msg!r})", "stop there and call done()"
+        elif self.config.verify_stop and self.config.wrist_moments:
+            body = self.writer.lower_and_look(fmt(self._place_z()))
+            what = "lower it to just above where it rests and look through the wrist camera before opening"
         elif self.config.verify_stop:
             body = self._place_block()
             what = (
@@ -1071,20 +1103,74 @@ class TeacherPolicy:
             height_var="goal_h",
             kept="carried" if carried else "hidden",
         )
-        self._expect("place_check" if self.rung == "full" and self.config.verify_stop else "end")
+        if self.rung == "full" and self.config.verify_stop:
+            self._expect("wrist_place" if self.config.wrist_moments else "place_check")
+        else:
+            self._expect("end")
         return plan, cell
 
-    def _place_block(self) -> str:
-        """Full task: lower the object to its resting height (or over the box), release, rise, done."""
+    def _place_z(self) -> float:
+        """Where a full task sets its object down: its resting height, or just over the box."""
         if self.env.task.name == "put_relative":
             z = _grid(self.grasp_z + 0.01)
         else:
             z = _grid(self.goal_h + 0.5 * self.height + 0.03)
         self.derived.append(z)
+        return z
+
+    def _place_block(self) -> str:
+        """Full task: lower the object to its resting height (or over the box), release, rise, done."""
+        z = self._place_z()
         msg = f"Placed {self.designator}; released and clear."
         if self.config.verify_stop:
             return self.writer.place_block(fmt(z), fmt(self.carry_z), None)
         return self.writer.place_block(fmt(z), fmt(self.carry_z), msg)
+
+    # ------------------------------------------------------------------ teacher-v7 wrist views
+    def _wrist_state(self, moment: str) -> str:
+        """What the acting arm's wrist image (rendered after the last cell) shows of the target:
+        ``between`` the fingers, ``seen`` elsewhere in it, or ``absent``."""
+        v = wrist_view(self.oracle.backend, self.target.name, self.arm)
+        state = (
+            "between"
+            if v["between_px"] >= _WRIST_BETWEEN_PX
+            else "seen"
+            if v["px"] >= _WRIST_SEEN_PX
+            else "absent"
+        )
+        self.wrist_truth.append({"moment": moment, "state": state, **v})
+        return state
+
+    def _turn_wrist_grasp(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """At grasp height with the wrist image shown: close if the object sits between the open
+        fingers, otherwise rise and correct from the top view."""
+        state = self._wrist_state("pre_close")
+        if state == "between":
+            self.events.append("wrist_lined_up")
+            lift = self.params["lift_m"] if self.rung in ("carry_to", "full") else None
+            self.phase = "grasp"
+            self.wrist_shown = "post_lift" if lift else "post_close"
+            return (
+                self.say.wrist_between(self.designator, self.arm, lift),
+                self.writer.close_here(lift),
+            )
+        self.events.append("wrist_not_lined_up")
+        self.phase, self.stage = "check", "servo"
+        return (
+            self.say.wrist_not_between(self.designator, seen=state == "seen"),
+            self.writer.rise_and_look(self._z_expr()),
+        )
+
+    def _turn_wrist_place(self, obs: Observation, r: Readings) -> tuple[str, str]:
+        """Lowered over the goal with the wrist image shown: release, rise, then read the rest."""
+        state = self._wrist_state("pre_open")
+        gap = float(obs.robot_state.arm(self.arm).gripper_width_m)
+        self.phase = "place_check"
+        self.wrist_shown = "post_open"
+        return (
+            self.say.wrist_release(self.designator, state != "absent", gap * 1000),
+            self.writer.release_here(fmt(self.carry_z)),
+        )
 
     # ------------------------------------------------------------------ teacher-v6 stops
     def _turn_verify(self, obs: Observation, r: Readings) -> tuple[str, str]:

@@ -422,6 +422,57 @@ class Phrases:
             ]
         )
 
+    def wrist_between(self, designator: str, arm: str, lift_m: float | None) -> str:
+        """Before closing: the wrist image shows the object between the open fingers."""
+        then = (
+            f"close the fingers and lift {lift_m * 100:.0f} cm" if lift_m else "close the fingers"
+        )
+        return self.pick(
+            [
+                f"In the {arm} wrist image {designator} sits between the two open fingers, so the grasp is lined up: {then}, then look through the wrist camera again.",
+                f"The wrist view shows {designator} between the fingers. I {then} and check the wrist image after.",
+            ]
+        )
+
+    def wrist_not_between(self, designator: str, seen: bool) -> str:
+        """Before closing: the wrist image does not show the object between the fingers."""
+        where = (
+            f"shows {designator}, but not between the fingers"
+            if seen
+            else f"does not show {designator} at all"
+        )
+        return self.pick(
+            [
+                f"The wrist image {where}, so closing now would miss. I rise back above it and correct from the top view.",
+                f"Not lined up: the wrist camera {where}. Back up to the check height and re-measure in the top image.",
+            ]
+        )
+
+    def wrist_after(self, designator: str, state: str, moment: str) -> str:
+        """After closing, lifting or releasing: what the wrist image shows of the object."""
+        if moment == "post_open":  # the gripper rose after opening: the object is below it
+            return {
+                "between": f"In the wrist image {designator} lies below the open fingers.",
+                "seen": f"The wrist image shows {designator} outside the space between the open fingers.",
+                "absent": f"The wrist image no longer shows {designator}.",
+            }[state]
+        return {
+            "between": f"In the wrist image {designator} is between the fingers.",
+            "seen": f"The wrist image shows {designator}.",
+            "absent": f"The wrist image shows nothing of {designator}.",
+        }[state]
+
+    def wrist_release(self, designator: str, seen: bool, gap_mm: float) -> str:
+        """Before releasing over the goal: the wrist image and the finger gap."""
+        if seen:
+            return self.pick(
+                [
+                    f"The wrist image still shows {designator} and the fingers stay {gap_mm:.0f} mm apart, so it is held just above where it goes: open, rise, and check where it rests.",
+                    f"Still held: {designator} is in the wrist view and the gap is {gap_mm:.0f} mm. I release it here, rise and read its resting place in the next image.",
+                ]
+            )
+        return f"The wrist image no longer shows {designator} (finger gap {gap_mm:.0f} mm). I open and rise anyway, then read where it rests."
+
     def missed(self, gap_mm: float) -> str:
         return self.pick(
             [

@@ -41,6 +41,8 @@ NEAREST_MARK = "going to the nearest reachable point"
 #: Farthest a ``go`` target may be from the planner's nearest reachable point and still be
 #: replaced by it: half the 3 cm success radius, so the substitution alone never fails a rung.
 NEAREST_MAX_M = 0.015
+#: Show the acting arm's wrist camera (before the automatic top view).
+WRIST_SHOW = "show(robot.look(ARM + '_wrist'), 'wrist')"
 _PLACEHOLDER = re.compile(r"⟦(\d+)⟧")
 
 
@@ -565,7 +567,7 @@ class CellWriter:
         if view == "top":
             return []
         if view == "wrist":
-            return ["show(robot.look(ARM + '_wrist'), 'wrist')"]
+            return [WRIST_SHOW]
         if view == "crop":
             t = self.n["target"]
             return [
@@ -594,7 +596,51 @@ class CellWriter:
         lines += self._log_view(None)
         return "\n".join(lines)
 
-    def lift(self, dz_m: float) -> str:
+    def close_here(self, lift_m: float | None) -> str:
+        """The grasp lined up (wrist check): close where the gripper is, lift, and look again."""
+        lines = []
+        if self.s.comments:
+            lines.append("# Lined up in the wrist view: close here.")
+        lines.append("robot.gripper(**{ARM: 0.0})")
+        if lift_m:
+            lines.append(f"p = {self._where()}")
+            lines += self._guarded(self.move(f"(p[0], p[1], p[2] + {fmt(lift_m)})"))
+        lines.append(
+            "print('finger gap (mm):', round(getattr(robot.state(), ARM).gripper_width_m * 1000, 1))"
+        )
+        lines.append(WRIST_SHOW)
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return "\n".join(lines) + "\n"
+
+    def rise_and_look(self, z_expr: str) -> str:
+        """Not lined up in the wrist view: back up to the check height for a top-view correction."""
+        lines = [f"p = {self._where()}"]
+        lines += self._guarded(self.move(f"(p[0], p[1], {z_expr})"))
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return "\n".join(lines) + "\n"
+
+    def lower_and_look(self, z_expr: str) -> str:
+        """Body for a full task's close branch (``err`` in scope): set the object down to just
+        above its resting height and show the wrist view before releasing."""
+        n = self.n
+        lines = [f"p = {n['log']}[-1]"]
+        lines += self._guarded(self.move(f"(p[0] + err[0], p[1] + err[1], {z_expr})"))
+        lines.append(WRIST_SHOW)
+        lines += self._log_view(None)
+        return "\n".join(lines)
+
+    def release_here(self, up_expr: str) -> str:
+        """Release where the object is, rise, and show the wrist and top views."""
+        lines = ["robot.gripper(**{ARM: 1.0})", f"p = {self._where()}"]
+        lines += self._guarded(self.move(f"(p[0], p[1], {up_expr})"))
+        lines.append(WRIST_SHOW)
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return "\n".join(lines) + "\n"
+
+    def lift(self, dz_m: float, *, wrist: bool = False) -> str:
         lines = []
         if self.s.comments:
             lines.append("# Holding something: the fingers stopped apart. Lift it.")
@@ -605,6 +651,8 @@ class CellWriter:
         lines.append(
             "print('finger gap after lifting (mm):', round(getattr(robot.state(), ARM).gripper_width_m * 1000, 1))"
         )
+        if wrist:
+            lines.append(WRIST_SHOW)
         lines += self._log_view(None)
         lines.append(self._print_log())
         return "\n".join(lines) + "\n"

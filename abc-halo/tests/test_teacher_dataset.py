@@ -204,3 +204,11 @@ def test_v6_outcome_needs_the_teachers_own_claim_to_match_the_settled_state():
     )
     kept = m.kept_episodes([ok, give_up, {**ok, "summary": {"settled_success": False}}], 0.5)
     assert [r["kind"] for r in kept] == ["success", "honest_failure"]
+
+
+def test_draw_carries_the_check_view_and_wrist_moments_into_every_spec():
+    demos = _draw(check_view="wrist", episodes=40)
+    assert {d["check_view"] for d in demos} == {"wrist"}
+    m = _teacher_module()
+    specs = m._check_modes(_draw(episodes=10), argparse.Namespace(wrist_moments=True))
+    assert all(s["wrist_moments"] and s["tags"]["wrist"] == "moments" for s in specs)
