@@ -37,10 +37,13 @@ def runs(v6c_step: int) -> dict:
     w1, v6, v6c = R / "gemma-warm/abc-smoke27/eval", R / "gemma-v6/abc-gv6/eval", R / "gemma-v6c/abc-gv6c/eval"
     return {
         "w1": {"std": {s: w1 / "step2678" / s for s in SUITES},
+               "dep7": {s: w1 / "step2678-deploy7" / s for s in SUITES},
                "dep20": {"main": w1 / "step2678-deploy20/main", "rungs2": w1 / "step2678-deploy20/rungs2",
                          "full": w1 / "step2678-deploy20b/full"}},
-        "v6": {"std": {s: v6 / "step2644" / s for s in SUITES}, "dep20": {s: v6 / "step2644-deploy20" / s for s in SUITES}},
+        "v6": {"std": {s: v6 / "step2644" / s for s in SUITES}, "dep7": {s: v6 / "step2644-deploy7" / s for s in SUITES},
+               "dep20": {s: v6 / "step2644-deploy20" / s for s in SUITES}},
         "v6c": {"std": {s: v6c / f"step{v6c_step}" / s for s in SUITES},
+                "dep7": {s: v6c / f"step{v6c_step}-deploy7" / s for s in SUITES},
                 "dep20": {s: v6c / f"step{v6c_step}-deploy20" / s for s in SUITES}},
     }
 
@@ -134,18 +137,19 @@ def main() -> None:
         rows.append(f"| {label} | {res.get('keys', '-') if res else '-'} {n_label} | {fmt(res, 'w1')} | {fmt(res, 'v6')} | "
                     f"{fmt(res, 'v6c')} | {fmtd(res, 'v6c-w1')} | {fmtd(res, 'v6c-v6')} | {fmtd(res, 'v6-w1')} |")
 
-    for mode, mlabel in (("std", "standard pass"), ("dep20", "deploy cap 20 final pass")):
-        for s in SUITES:
-            data = {n: by_row(episodes(rr[n][mode][s])) for n in rr}
-            add(f"{mlabel}, {SUITE_NAME[s]}", compare(data, m_pass, rng), "rows")
-    for s in SUITES:
-        data = {n: by_row(episodes(rr[n]["dep20"][s])) for n in rr}
-        add(f"claim precision (cap 20), {SUITE_NAME[s]}", compare(data, m_claim, rng), "rows")
+    modes = (("dep20", "cap 20 deploy"), ("dep7", "cap 7 deploy"), ("std", "cap 7 standard"))
+    for s_ in SUITES:   # headline first within each group: deployment cap 20, then cap 7 deploy, then standard
+        for mode, mlabel in modes:
+            data = {n: by_row(episodes(rr[n][mode][s_])) for n in rr}
+            add(f"{SUITE_NAME[s_]}: final pass, {mlabel}", compare(data, m_pass, rng), "rows")
+        for mode, mlabel in modes[:2]:
+            data = {n: by_row(episodes(rr[n][mode][s_])) for n in rr}
+            add(f"{SUITE_NAME[s_]}: claim precision, {mlabel}", compare(data, m_claim, rng), "rows")
     fams = sorted({e["task"].split(".")[0] for e in episodes(rr["w1"]["std"]["full"])})
-    for mode, mlabel in (("std", "standard"), ("dep20", "cap 20")):
-        for fam in fams:
+    for fam in fams:
+        for mode, mlabel in modes:
             data = {n: by_row(episodes(rr[n][mode]["full"]), fam) for n in rr}
-            add(f"full {fam} ({mlabel})", compare(data, m_pass, rng), "rows")
+            add(f"full {fam}: pass, {mlabel}", compare(data, m_pass, rng), "rows")
     judged_roots = {"w1": R / "gemma-v6c/judged-w1/judged/step2678-merged",
                     "v6": R / "gemma-v6c/judged-v6/judged/step2644-merged",
                     "v6c": R / f"gemma-v6c/judged-v6c/judged/step{a.v6c_step}-merged"}
@@ -161,6 +165,33 @@ def main() -> None:
     print("| metric | paired on | w1 (step 2678) | v6 (step 2644) | v6c | v6c − w1 | v6c − v6 | v6 − w1 |")
     print("|---|---|---|---|---|---|---|---|")
     print("\n".join(rows))
+    # Full tasks at cap 20 per family: when passing episodes finished, and how many ran out all 20 turns.
+    print("\n| full task, deploy cap 20 | adapter | episodes | passes | turns of passing episodes (sorted) | ran all 20 turns |")
+    print("|---|---|---|---|---|---|")
+    extra = {}
+    for fam in fams:
+        for n in rr:
+            eps = [e for e in episodes(rr[n]["dep20"]["full"]) if e["task"].split(".")[0] == fam and not e.get("invalid")]
+            if not eps:
+                continue
+            turns = sorted(e["turns"] for e in eps if e["success"])
+            capped = sum(e.get("terminal_reason") == "turn_budget" for e in eps)
+            extra[f"{fam}/{n}"] = {"episodes": len(eps), "passes": len(turns), "pass_turns": turns, "ran_20": capped}
+            print(f"| {fam} | {n} | {len(eps)} | {len(turns)} | {turns if turns else '-'} | {capped} |")
+    # Longest prompt and context cuts at cap 20.
+    print("\n| deploy cap 20 | adapter | longest prompt (tokens) | generation errors | episodes ended by a context error |")
+    print("|---|---|---|---|---|")
+    for n in rr:
+        eps = [e for s_ in SUITES for e in episodes(rr[n]["dep20"][s_])]
+        if not eps:
+            continue
+        longest = max((u.get("prompt_tokens") or 0 for e in eps for u in (e.get("usage") or [])), default=0)
+        errs = [str(e.get("generation_error")) for e in eps if e.get("generation_error")]
+        ctx = sum(("context" in x.lower() or "max_model_len" in x.lower() or "maximum" in x.lower()) for x in errs)
+        extra[f"prompt/{n}"] = {"longest_prompt": longest, "generation_errors": len(errs), "context_errors": ctx,
+                                "episodes": len(eps)}
+        print(f"| cap 20 | {n} | {longest} | {len(errs)} of {len(eps)} | {ctx} |")
+    out["full_family_cap20"] = extra
     if a.json:
         a.json.write_text(json.dumps(out, indent=1))
 
