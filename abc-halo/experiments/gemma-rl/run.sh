@@ -12,7 +12,7 @@
 #
 # Environment: START (name, default w1-2678), START_CKPT (its SFT checkpoint dir, default the first warm start's
 # step 2678 in the bucket mount), OUT (<scratch>/abc-runs/gemma-rl), CONFIG (configs/grpo-gemma4-rl.yaml), STEPS
-# (max_steps), TRAIN_ARGS (--key=value overrides), EVAL_STEPS ("50 100 150 200"), EVAL_SUITES ("main rungs2 full"),
+# (max_steps), STOP_AT (end the trainer after that checkpoint: a prefix of the schedule), TRAIN_ARGS (--key=value overrides), EVAL_STEPS ("50 100 150 200"), EVAL_SUITES ("main rungs2 full"),
 # SAMPLES (8), DEPLOY / MAX_TURNS / TAG (evals, as gemma-warm/run.sh: DEPLOY=1 is deployment mode). Every step appends
 # one line to $OUT/record.jsonl (step, commit, start, seconds, rc).
 set -euo pipefail
@@ -195,7 +195,7 @@ side_evals() {  # side_evals RUN: as each EVAL_STEPS checkpoint reaches the buck
     local step
     for step in ${EVAL_STEPS:-50 100 150 200}; do
         until [ -f "$RLCKPT/$1/checkpoint-$step/trainer_state.json" ]; do
-            [ -f "$OUT/train/$1.done" ] && return 0
+            [ -f "$OUT/train/$1.trained" ] && return 0
             sleep 60
         done
         GPU=2 PORT=8002 DEPLOY=1 TAG=-deploy7 evaluate "$1:step$step" ${EVAL_SUITES:-main rungs2 full} || true
@@ -222,6 +222,11 @@ train() {  # train RUN ROWS
     sampler=$!
     side_evals "$run" >> "$OUT/side-evals-$run.log" 2>&1 &
     evaler=$!
+    if [ -n "${STOP_AT:-}" ]; then  # a prefix of the schedule: end the trainer once checkpoint STOP_AT is in the bucket
+        ( until [ -f "$RLCKPT/$run/checkpoint-$STOP_AT/trainer_state.json" ]; do sleep 30; done
+          log "train $run: checkpoint-$STOP_AT in the bucket, stopping (STOP_AT)"
+          sudo docker exec abc-halo pkill -f train_abc_grpo.py ) &
+    fi
     log "train $run: $cfg rows=$rows start=$MERGED ${resume:-fresh} ${TRAIN_ARGS:-}"
     # shellcheck disable=SC2086  # TRAIN_ARGS is a list of --key=value flags
     record "train-$run" sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES=0,1 \
@@ -236,6 +241,7 @@ train() {  # train RUN ROWS
     [ "$rc" = 0 ] && sudo touch "$OUT/train/$run.done"
     log "train $run: exit $rc; peak MiB per GPU $(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv")"
     sudo docker exec abc-halo pkill -f train_abc_grpo.py 2>/dev/null || true
+    touch "$OUT/train/$run.trained"   # side_evals: no further checkpoint will come
     wait "$evaler" 2>/dev/null || true
     return "$rc"
 }
