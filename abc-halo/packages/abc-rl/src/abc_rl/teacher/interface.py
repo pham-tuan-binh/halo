@@ -80,6 +80,16 @@ INTERFACES: dict[str, Interface] = {
         max_images_per_observation=3,
         gripper_by="eye",
     ),
+    # minimal_v2_unaided plus the arm's kinematics calls (robot.ik / fk / quality / move_joints).
+    "minimal_v3_unaided": Interface(
+        name="minimal_v3_unaided",
+        sdk_profile="minimal_v3_unaided",
+        coords="grid1000",
+        coords_phrase="image coordinates (x, y), 0-1000",
+        position_only_moves=True,
+        max_images_per_observation=3,
+        gripper_by="eye",
+    ),
 }
 
 #: The unaided twin of each interface (itself when it has no aid).
@@ -87,6 +97,7 @@ UNAIDED = {
     "minimal": "minimal",
     "minimal_v2": "minimal_v2_unaided",
     "minimal_v2_unaided": "minimal_v2_unaided",
+    "minimal_v3_unaided": "minimal_v3_unaided",
 }
 
 

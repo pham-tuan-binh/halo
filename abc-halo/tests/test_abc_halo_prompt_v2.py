@@ -87,3 +87,31 @@ def test_hidden_turn_budget_needs_a_v2_profile():
         prompts.system_prompt(
             _SDK, profile="minimal", observation="image", max_images=2, show_turn_budget=False
         )
+
+
+def test_minimal_v3_unaided_system_prompt_is_frozen_and_adds_only_the_kinematics_step():
+    v2 = prompts.system_prompt(
+        _SDK, profile="minimal_v2_unaided", observation="image", max_images=3
+    )
+    v3 = prompts.system_prompt(
+        _SDK, profile="minimal_v3_unaided", observation="image", max_images=3
+    )
+    assert (
+        v3
+        == (Path(__file__).parent / "golden" / "system_prompt_minimal_v3_unaided.txt").read_text()
+    )
+    assert prompts.prompt_version("minimal_v3_unaided") == "abc-halo-v3-unaided"
+    assert "robot.ik" in v3 and "marker_position" not in v3
+    step = next(line for line in v3.splitlines() if line.startswith("4. Plan with"))
+    renumbered = (
+        v3.replace(step + "\n", "").replace("5. Watch", "4. Watch").replace("6. Check", "5. Check")
+    )
+    assert renumbered == v2
+    hidden = prompts.system_prompt(
+        _SDK,
+        profile="minimal_v3_unaided",
+        observation="image",
+        max_images=3,
+        show_turn_budget=False,
+    )
+    assert "turns run out" not in hidden and "robot.ik" in hidden

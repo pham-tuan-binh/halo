@@ -14,6 +14,8 @@ PROMPT_VERSION = "abc-halo-v1"
 PROMPT_VERSION_V2 = "abc-halo-v2"
 #: System prompt of ``minimal_v2_unaided`` (no training aids; deployment and evaluation).
 PROMPT_VERSION_V2_UNAIDED = "abc-halo-v2-unaided"
+#: System prompt of ``minimal_v3_unaided``: the v2 unaided text plus the arm's kinematics calls.
+PROMPT_VERSION_V3_UNAIDED = "abc-halo-v3-unaided"
 #: Suffix of the prompt version when no turn count reaches the model (contract v3).
 HIDDEN_TURNS_SUFFIX = "-noturns"
 
@@ -118,8 +120,26 @@ _SYSTEM_V2_UNAIDED = _SYSTEM_V2.replace(
     "read the target by eye in the latest image, get the grasp point with marker_position,",
     "read the target and the grasp point by eye in the latest image,",
 )
-_V2_SYSTEMS = {"minimal_v2": _SYSTEM_V2, "minimal_v2_unaided": _SYSTEM_V2_UNAIDED}
-_V2_VERSIONS = {"minimal_v2": PROMPT_VERSION_V2, "minimal_v2_unaided": PROMPT_VERSION_V2_UNAIDED}
+_KINEMATICS_STEP_V3 = """\
+4. Plan with the arm's kinematics, which move nothing and cost no time: once you have a target position in metres (the grasp point plus the image offset divided by s), check it with robot.ik or robot.orientations before moving, and check every waypoint of a carry the same way. When a check fails, read its reason, then pick the other arm, another orientation or a nearer waypoint instead of trying the move.
+"""
+_SYSTEM_V3_UNAIDED = (
+    _SYSTEM_V2_UNAIDED.replace(
+        "5. Check the result in the image", "6. Check the result in the image"
+    )
+    .replace("4. Watch the motion feedback", "5. Watch the motion feedback")
+    .replace("5. Watch the motion feedback", _KINEMATICS_STEP_V3 + "5. Watch the motion feedback")
+)
+_V2_SYSTEMS = {
+    "minimal_v2": _SYSTEM_V2,
+    "minimal_v2_unaided": _SYSTEM_V2_UNAIDED,
+    "minimal_v3_unaided": _SYSTEM_V3_UNAIDED,
+}
+_V2_VERSIONS = {
+    "minimal_v2": PROMPT_VERSION_V2,
+    "minimal_v2_unaided": PROMPT_VERSION_V2_UNAIDED,
+    "minimal_v3_unaided": PROMPT_VERSION_V3_UNAIDED,
+}
 #: The v2 sentences that tell the model about the turn cap, and their replacements without it.
 _TURN_SENTENCES = (
     (
