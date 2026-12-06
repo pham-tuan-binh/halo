@@ -450,6 +450,14 @@ class Phrases:
         )
         return f"{head} {how}"
 
+    def reread_differs(self, designator: str, now: str, before: str) -> str:
+        return self.pick(
+            [
+                f"{designator[0].upper() + designator[1:]} reads {now} in this image, not {before} as I read it earlier: the earlier look was off, so this reading counts.",
+                f"Fresh look: {designator} is at {now}, not at {before}. I trust this image over my earlier reading.",
+            ]
+        )
+
     def gap_done(self, gap_mm: float, success: str) -> str:
         return self.pick(
             [

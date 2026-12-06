@@ -386,11 +386,27 @@ def _check_modes(specs: list[dict[str, Any]], args: argparse.Namespace) -> list[
             sigma = float(rng.choices(list(offsets), weights=list(offsets.values()))[0])
             spec.update({"verify_stop": True, "end_on_success": False, "execution_offset_m": sigma})
             spec["tags"] = {**spec.get("tags", {}), "stop": "evidence", "execution_offset_m": sigma}
+    if getattr(args, "verify_reread_target", False):
+        # teacher-v6b: verify re-reads the target; a share starts from a misjudged first look
+        # (carried through the checks) that only the verify turn's fresh reading catches.
+        lo, hi = (float(v) for v in args.first_read_error_units.split("-"))
+        for spec in specs:
+            rng = random.Random(f"{args.generator_seed}:{spec['id']}:v6b")
+            spec["verify_reread_target"] = True
+            wrong = rng.random() < args.first_read_error_share
+            spec["tags"] = {**spec.get("tags", {}), "first_read": "wrong" if wrong else "right"}
+            if wrong:
+                spec["first_read_error_units"] = round(rng.uniform(lo, hi))
+                spec["target_mode"] = "carried"
+                spec["tags"]["target_mode"] = "carried"
+                spec["id"] += "-misread"
+        if not carried and not big_miss:
+            return specs
     if not carried and not big_miss:
         return specs
     for spec in specs:
-        if not spec.get("explicit_check_readings"):
-            continue
+        if not spec.get("explicit_check_readings") or spec.get("first_read_error_units"):
+            continue  # a misjudged first look keeps its own (carried) mode
         rng = random.Random(f"{args.generator_seed}:{spec['id']}")
         mode = "carried" if rng.random() < carried else "reread"
         spec["target_mode"] = mode
@@ -430,6 +446,8 @@ def _run_one(
         first_gain=spec.get("first_gain"),
         stop_on_last_turn=not spec.get("hidden_turns", False),
         verify_stop=bool(spec.get("verify_stop")),
+        verify_reread_target=bool(spec.get("verify_reread_target")),
+        first_read_error_units=float(spec.get("first_read_error_units") or 0.0),
         check_view=spec.get("check_view", "top"),
         tags=dict(spec.get("tags") or {}),
     )
@@ -1504,6 +1522,17 @@ def main() -> None:
         "--offset-mix",
         default="",
         help="teacher-v6 training aid: execution-offset sigma (m) mix per episode, e.g. 0=0.25,0.01=0.75",
+    )
+    g.add_argument(
+        "--verify-reread-target",
+        action="store_true",
+        help="teacher-v6b: the verify turn reads the target afresh in the current image",
+    )
+    g.add_argument("--first-read-error-share", type=float, default=0.0)
+    g.add_argument(
+        "--first-read-error-units",
+        default="40-90",
+        help="lo-hi image units of a misjudged first look",
     )
     g.add_argument(
         "--hidden-turns",

@@ -90,6 +90,12 @@ class TeacherConfig:
     #: against the goal after the release. No stop is decided from a count of turns or
     #: corrections, and none from the episode still running (the success detector is off).
     verify_stop: bool = False
+    #: teacher-v6b: the verify turn reads the target afresh in the current image (never the
+    #: carried or occlusion-kept value), so a wrong earlier reading is caught there.
+    verify_reread_target: bool = False
+    #: teacher-v6b: the turn-1 target reading is off by this many image units (0-1000 grid) in a
+    #: seeded direction, as a misjudged first look; checks carry it, the verify turn catches it.
+    first_read_error_units: float = 0.0
     #: Row tags carried into the episode record (origin, student adapter, DAgger round, ...).
     tags: dict[str, Any] = field(default_factory=dict)
 
@@ -339,6 +345,16 @@ class TeacherPolicy:
         self.target_read_xy = tuple(self.oracle.target().center[:2])
         return Reading("target", "object", self.target_reading, self.interface.to_coords(truth))
 
+    def _misjudge(self, t: Reading) -> Reading:
+        """The first look at the target, off by ``first_read_error_units`` (a misjudged reading)."""
+        a = self.rng.uniform(0.0, 2 * math.pi)
+        e = self.config.first_read_error_units
+        u, v = t.value
+        wrong = (int(round(u + e * math.cos(a))), int(round(v + e * math.sin(a))))
+        self.target_reading = wrong
+        self.events.append("first_read_wrong")
+        return Reading(t.name, t.kind, wrong, t.truth)
+
     def _target_moved(self) -> bool:
         """The target moved more than 1 cm since it was last read (a nudge, a slip)."""
         if self.target_read_xy is None:
@@ -440,6 +456,8 @@ class TeacherPolicy:
     def _turn_probe1(self, obs: Observation, r: Readings) -> tuple[str, str]:
         self._probe_plan()
         t = self._read_target()
+        if self.config.first_read_error_units > 0:
+            t = self._misjudge(t)
         if self.interface.one_cell_probe:
             return self._probe_one_cell(t, r)
         step = self.probe["steps"][0]
@@ -749,8 +767,11 @@ class TeacherPolicy:
         hidden = (
             self.config.keep_occluded_target and self.oracle.target_error_m(self.arm) < _OCCLUDED_M
         )
+        fresh = self.config.verify_reread_target and self.phase == "verify"
+        hidden = hidden and not fresh
         carried = (
             not hidden
+            and not fresh
             and self.config.target_mode == "carried"
             and self.misread is None
             and not self._target_moved()
@@ -1064,6 +1085,7 @@ class TeacherPolicy:
         )
         body = f"done(f{msg!r})"
         close = (body, "stop: call done() with the measured error", "end")
+        before = self.target_reading
         clear = fmt(self.height + 0.04) if self.rung == "reach" else None
         if self.interface.gripper_by == "marker":
             plan, cell = self._check_marker(
@@ -1074,6 +1096,20 @@ class TeacherPolicy:
                 idx, r, z_expr=self.final_z, body_close=close, clear_z=clear
             )
         rule = self.say.verify_rule(self._tol(), success)
+        after = self.target_reading
+        if (
+            self.config.verify_reread_target
+            and before is not None
+            and after is not None
+            and math.dist(before, after) > 25
+        ):
+            # The fresh look disagrees with the earlier one: say so, and trust this image.
+            plan = (
+                self.say.reread_differs(self.designator, self._coords(after), self._coords(before))
+                + " "
+                + plan
+            )
+            self.events.append("verify_caught_reading")
         return plan + " " + rule, cell
 
     def _turn_verify0(self, obs: Observation, r: Readings) -> tuple[str, str]:

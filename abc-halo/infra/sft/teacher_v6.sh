@@ -40,6 +40,9 @@ HALO=${HALO_PY:-abc-halo/.venv-halo/bin/python}
 T=abc-halo/scripts/make_teacher_dataset.py
 V6=(--interface minimal_v2 --max-turns "$MAX_TURNS" --explicit-check-readings --keep-occluded-target --hidden-turns
     --verify-stop --offset-mix "$OFFSETS" --carried-share 0.5 --dataset teacher-v6)
+# Extra generate flags, e.g. teacher-v6b's V6_EXTRA="--verify-reread-target --first-read-error-share 0.35".
+read -ra _extra <<< "${V6_EXTRA:-}"
+V6+=("${_extra[@]}")
 ABC_ROOT=${ABC_ROOT:-$($SIM -c "import sys; sys.path.insert(0, 'abc-halo'); from pipeline.stages import abc_root; print(abc_root())")}
 export ABC_ROOT LP_NUM_THREADS=1
 if [ -z "${MUJOCO_GL:-}" ]; then
