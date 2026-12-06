@@ -162,7 +162,7 @@ def main() -> None:
             for n, its in items.items():
                 for k, v in sorted(its.items()):
                     f.write(json.dumps({"adapter": n, "item": k, **v}) + "\n")
-    for label, part in (("judged eval, all 200 items", None), ("judged eval, held-out items", "fresh-heldout")):
+    for label, part in (("judged eval (pilot contract), all 200 items", None), ("judged eval (pilot contract), held-out items", "fresh-heldout")):
         data = {n: {k: [v] for k, v in its.items() if part is None or v["part"] == part} for n, its in items.items()}
         add(label, compare(data, m_pass, rng), "items")
     print("| metric | paired on | w1 (step 2678) | v6 (step 2644) | v6c | v6c − w1 | v6c − v6 | v6 − w1 |")
