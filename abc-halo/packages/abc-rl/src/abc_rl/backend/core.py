@@ -736,6 +736,116 @@ class AbcBackend:
             q_prev, g_prev = q_next, g_next
         return plan
 
+    # ------------------------------------------------------------------ kinematics queries
+    # Plan only: nothing moves, no time passes, the budget is not charged. Robot geometry
+    # (joints, limits, the tool point), never the scene.
+    def solve_ik(self, arm: str, pose: Pose) -> dict[str, Any]:
+        """Joint angles that put ``arm``'s grasp point at ``pose`` (W), seeded from its
+        commanded joints, or why none exist (the same reasons ``execute`` reports)."""
+        if arm not in ARMS:
+            raise ValueError(f"Expected arm in {list(ARMS)}, got {arm!r}")
+        q, failure = self._solve_target(0, arm, pose, self._cmd_q[arm].copy())
+        if failure is None:
+            return {"ok": True, "joints": [float(v) for v in q], "reason": None, "message": "ok"}
+        f = dict(failure.failure or {})
+        keys = (
+            "position_error_m",
+            "orientation_error_deg",
+            "joints_at_limit",
+            "nearest_reachable_position",
+        )
+        message = failure.message.split(": ", 1)[-1] if failure.message else ""
+        return {
+            "ok": False,
+            "joints": None,
+            "reason": f.get("reason"),
+            "message": message,
+            **{k: f[k] for k in keys if k in f},
+        }
+
+    def _joints(self, arm: str, joints: Any) -> np.ndarray:
+        if arm not in ARMS:
+            raise ValueError(f"Expected arm in {list(ARMS)}, got {arm!r}")
+        q = np.asarray(joints, dtype=float).reshape(-1)
+        if q.shape != (6,) or not np.all(np.isfinite(q)):
+            raise ValueError(f"Expected 6 finite joint angles (rad), got {joints!r}")
+        return q
+
+    def forward_kinematics(self, arm: str, joints: Any) -> Pose:
+        """The grasp-point pose (W) for ``arm`` at ``joints``."""
+        p, R = self.kin.fk(arm, self._joints(arm, joints))
+        return Pose(
+            tuple(float(v) for v in self.world_to_W(p)), tuple(float(v) for v in mat_to_quat(R))
+        )
+
+    def joint_limits(self, arm: str) -> tuple[list[float], list[float]]:
+        """Usable joint range (rad) of ``arm``, the planner's safety margin included."""
+        if arm not in ARMS:
+            raise ValueError(f"Expected arm in {list(ARMS)}, got {arm!r}")
+        return [float(v) for v in self.kin.lo[arm]], [float(v) for v in self.kin.hi[arm]]
+
+    def kinematic_quality(self, arm: str, joints: Any) -> dict[str, Any]:
+        """How well-conditioned ``joints`` are: position manipulability sqrt(det(J J^T)) (m^3,
+        0 at a singularity), the smallest singular value of the position Jacobian (m/rad), and
+        the margin to the nearest joint limit (rad, which joint)."""
+        q = self._joints(arm, joints)
+        p, _ = self.kin.fk(arm, q)
+        J = self.kin._jacobian(arm, p)[:3]
+        sv = np.linalg.svd(J, compute_uv=False)
+        lo, hi = self.kin.lo[arm], self.kin.hi[arm]
+        margin = np.minimum(q - lo, hi - q)
+        j = int(np.argmin(margin))
+        return {
+            "manipulability": float(np.sqrt(max(np.linalg.det(J @ J.T), 0.0))),
+            "min_singular_value": float(sv[-1]),
+            "limit_margin_rad": float(margin[j]),
+            "closest_limit_joint": self.kin.joint_names[arm][j].split("_", 1)[1],
+        }
+
+    def execute_joints(
+        self, arm: str, joints: Any, gripper: float | None = None, duration: float | None = None
+    ) -> MotionResult:
+        """Move ``arm`` straight in joint space to ``joints`` (the other arm holds)."""
+        if self._closed:
+            raise RuntimeError("Expected an open backend, got a closed one")
+        if self._over:
+            return self._result("episode_over", "The episode is over; nothing was executed.", 0, 0)
+        if self.physics_steps_remaining <= 0:
+            return self._result(
+                "budget_exhausted", "The motion budget is spent; nothing was executed.", 0, 0
+            )
+        q = self._joints(arm, joints)
+        lo, hi = self.kin.lo[arm], self.kin.hi[arm]
+        bad = [
+            self.kin.joint_names[arm][j].split("_", 1)[1]
+            for j in range(6)
+            if not lo[j] <= q[j] <= hi[j]
+        ]
+        if bad:
+            return self._unreachable(
+                0,
+                arm,
+                "joint_limit",
+                f"joint(s) {', '.join(bad)} outside their range.",
+                joints_at_limit=bad,
+            )
+        q_prev = {a: self._cmd_q[a].copy() for a in ARMS}
+        g_prev = dict(self._cmd_grip)
+        q_next = {**q_prev, arm: q}
+        g_next = dict(g_prev)
+        if gripper is not None:
+            g_next[arm] = float(np.clip(float(gripper), 0.0, 1.0))
+        T = self._min_duration_s(q_prev, q_next, g_prev, g_next)
+        notes: list[str] = []
+        if duration is not None:
+            if float(duration) < T:
+                notes.append(
+                    f"waypoint 0: duration stretched from {float(duration):.2f} s to {T:.2f} s"
+                )
+            T = min(max(T, float(duration)), _MAX_SEGMENT_S)
+        n_ctrl = max(1, math.ceil(T / self.control_dt_s - 1e-9))
+        return self._run_plan([(q_prev, q_next, g_prev, g_next, n_ctrl)], notes)
+
     def check(self, waypoints: Sequence[Waypoint]) -> MotionResult:
         """Plan ``waypoints`` from the commanded pose without moving or charging the budget.
 
@@ -804,7 +914,10 @@ class AbcBackend:
         plan = self._plan(waypoints, notes)
         if isinstance(plan, MotionResult):
             return plan
+        return self._run_plan(plan, notes)
 
+    def _run_plan(self, plan: list, notes: list[str]) -> MotionResult:
+        """Step the simulator through joint-space segments ``(q0, q1, g0, g1, n_ctrl)``."""
         t_wall = time.perf_counter()
         steps0 = self.physics_steps
         completed, exhausted = 0, False
