@@ -193,6 +193,8 @@ sync_ckpts() {  # sync_ckpts DIR BUCKETDIR: copy each complete checkpoint to the
 
 side_evals() {  # side_evals RUN: as each EVAL_STEPS checkpoint reaches the bucket, evaluate it on GPU 2 (port 8002)
     local step
+    # EVAL_START=1: the start first, on the same suites and settings (the paired reference)
+    [ "${EVAL_START:-0}" = 1 ] && { GPU=2 PORT=8002 DEPLOY=1 TAG=-deploy7 evaluate start ${EVAL_SUITES:-main rungs2 full} || true; }
     for step in ${EVAL_STEPS:-50 100 150 200}; do
         until [ -f "$RLCKPT/$1/checkpoint-$step/trainer_state.json" ]; do
             [ -f "$OUT/train/$1.trained" ] && return 0
