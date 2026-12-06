@@ -107,6 +107,11 @@ def wrist_view(backend: Any, target: str, arm: str) -> dict[str, Any]:
             out["centre_off_px"] = round(
                 float(np.hypot(*np.subtract(out["target_px"], out["mid_px"]))), 1
             )
+            # How far the point between the fingertips is from the object's nearest visible pixel
+            # (0: it lies on the object, as on a large object the fingers straddle).
+            out["mid_to_object_px"] = round(
+                float(np.hypot(tg[:, 1] - m[1], tg[:, 0] - m[0]).min()), 1
+            )
     if len(tg) and out["fingers_seen"]:
         a, b = fingers
         axis = b - a

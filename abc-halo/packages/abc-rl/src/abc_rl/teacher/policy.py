@@ -64,6 +64,8 @@ _WRIST_SEEN_PX = 50
 #: Before closing, "between" also needs the object's centroid within this many pixels of the point
 #: midway between the fingertips: closer, 83 % of v7 grasps held; all grasps, 57 % (210 closes).
 _WRIST_CENTRED_PX = 80
+#: ... or the point between the fingertips within this many pixels of the object (a large object).
+_WRIST_ON_OBJECT_PX = 15
 #: The known lateral step of the wrist-map probe, and the largest wrist-directed shift.
 _WRIST_PROBE_M = 0.01
 _WRIST_SHIFT_MAX_M = 0.05
@@ -1146,7 +1148,9 @@ class TeacherPolicy:
         ``between`` the fingers, ``seen`` elsewhere in it, or ``absent``."""
         v = wrist_view(self.oracle.backend, self.target.name, self.arm)
         centred = v["between_px"] >= _WRIST_BETWEEN_PX and (
-            moment != "pre_close" or (v.get("centre_off_px") or 1e9) <= _WRIST_CENTRED_PX
+            moment != "pre_close"
+            or _within(v.get("centre_off_px"), _WRIST_CENTRED_PX)
+            or _within(v.get("mid_to_object_px"), _WRIST_ON_OBJECT_PX)
         )
         state = "between" if centred else "seen" if v["px"] >= _WRIST_SEEN_PX else "absent"
         self.wrist_truth.append({"moment": moment, "state": state, **v})
@@ -1415,6 +1419,11 @@ class TeacherPolicy:
         self.phase = "end"
         msg = f"Not completed: {reason}"
         return self.say.stop(reason), self.writer.stop(msg)
+
+
+def _within(value: float | None, limit: float) -> bool:
+    """A measured distance under ``limit`` (None: not measured)."""
+    return value is not None and value <= limit
 
 
 def compose_reply(plan: str, cell: str) -> str:
