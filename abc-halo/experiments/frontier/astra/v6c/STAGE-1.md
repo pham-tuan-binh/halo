@@ -1,6 +1,6 @@
 # Teacher wrist-recovery intake, stage 1
 
-Stage 1 adds **1,270 training and 70 validation trajectories** from the published teacher-v7w scratch export. The training additions include **151 strict successful wrist recoveries on 150 seeds**, including **14 full put-relative tasks**. In the complete candidate, 353 of 7,458 training pre-close wrist decisions are negative (4.73%). The wrist detects misalignment and the subsequent top view supplies a pickup reading. The candidate contains zero lateral corrections computed from a wrist-camera map. [Training split](../../../../runs/frontier-astra/v6c/stage1/train.jsonl.xz) · [Validation split](../../../../runs/frontier-astra/v6c/stage1/validation.jsonl.xz)
+Stage 1 adds **1,270 training and 70 validation trajectories** from the published teacher-v7w scratch export. The training additions include **151 strict successful wrist recoveries on 150 seeds**, including **14 full put-relative tasks**. In the complete candidate, 353 of 7,458 training pre-close wrist decisions are negative (4.73%). The lead approved this fixed candidate for v6e. The wrist detects misalignment and the subsequent top view supplies a pickup reading. The teacher dropped its wrist-directed lateral shift after only 8 of 27 episodes that attempted it passed. The candidate contains zero lateral corrections computed from a wrist-camera map. [Training split](../../../../runs/frontier-astra/v6c/stage1/train.jsonl.xz) · [Validation split](../../../../runs/frontier-astra/v6c/stage1/validation.jsonl.xz)
 
 ## What entered
 
@@ -40,17 +40,45 @@ The teacher reported 1,107 negative rises out of 3,771 pre-close decisions in th
 
 ## What the top-view readings establish
 
-The new target assignment is visible in model-facing code. Its numeric source is the teacher’s projection of the pickup position stored at reset. The teacher checks the current object centre to detect motion, but the projection uses the stored centre. Forced re-reads after a wrist miss can bypass the ordinary occlusion heuristic. The audit verifies the executed rise, assignment, subsequent grasp and settled success. It cannot certify the live centre of a displaced object from those events. [Teacher reading implementation](../../../../packages/abc-rl/src/abc_rl/teacher/policy.py#L386)
+The 4.73% combined training share is below the lead’s requested 20–30%.
 
-I inspected the raised top frames for all 15 strict full-task recoveries in these splits. In training seed 1381, the negative wrist image shows the can beside a finger. On the raised top view the reported point (739,420) on the normalized grid lands on its visible cap. The later wrist frame shows the can centred between the fingers. Other examples have partial occlusion. In seed 2706 the pear is partly visible below the gripper while its marked point falls on the gripper. Exact pixel visibility across all strict sequences has not been established. [Inspected full-task crops with reported points marked](../../../../runs/frontier-astra/v6c/stage1/witness-review/full-top-reads.jpg)
+The new target assignment is visible in model-facing code. Its numeric source is the teacher’s projection of the pickup position stored at reset. The teacher checks the current object centre to detect motion, but the projection uses the stored centre. Forced re-reads after a wrist miss can bypass the ordinary occlusion heuristic. When the object moves, this pixel labels its old position. The audit verifies the executed rise, assignment, subsequent grasp and settled success. It cannot certify the live centre of a displaced object from those events. [Teacher reading implementation](../../../../packages/abc-rl/src/abc_rl/teacher/policy.py#L386)
+
+I inspected the raised top frames for all 15 strict full-task recoveries in these splits. In training seed 1381, the negative wrist image shows the can beside a finger. On the raised top view the reported point (739,420) on the normalized grid lands on its visible cap. The later wrist frame shows the can centred between the fingers. Other examples have partial occlusion. In seed 2706 the pear moved only 0.167 mm. Its recorded and replayed top-centre coordinates round to the same grid point (365, 678), but the gripper occludes that point. The nearest visible target pixel is four pixels away. In contrast, the soap in full-task seed 5595 moved 10.545 mm. Its label (677, 558) differs from the live grid point (677, 550) even though the marked pixel still lies on the soap. [Inspected full-task crops with reported points marked](../../../../runs/frontier-astra/v6c/stage1/witness-review/full-top-reads.jpg)
+
+## Target movement in strict recoveries
+
+At the actual re-read frame, **13/153 training episodes and 0/6 validation episodes** had net target translation greater than 1 cm from reset. These counts use the XYZ position of the designated object's native MuJoCo body, measured before executing the re-read cell. Measuring horizontal translation alone flags the same 13 rows. The two saved student starts use their own restored reset states. The pose timeline records each coordinate to 0.1 mm. No measured distance was within its 0.174 mm rounding uncertainty of the threshold. These are endpoint differences; an object that moved and returned would count by its final displacement.
+
+| Training row eligible for later exclusion | Native displacement (mm) |
+|---|---:|
+| `v7w-scratch/grab_from_clutter.grasp_lift-s2440-mild-unaided-true-misread-t11` | 14.90 |
+| `v7w-scratch/grab_from_clutter.grasp_lift-s6157-strong-unaided-true-t10` | 12.42 |
+| `v7w-scratch/put_relative-s5595-strong-unaided-true-t12` | 10.49 |
+| `v7w-scratch/spell.grasp_lift-s2836-strong-unaided-true-misread-t11` | 19.67 |
+| `v7w-scratch/spell.grasp_lift-s3113-strong-unaided-true-misread-t11` | 16.43 |
+| `v7w-scratch/spell.grasp_lift-s4357-strong-unaided-true-misread-t11` | 10.33 |
+| `v7w-scratch/spell.grasp_lift-s795-mild-unaided-true-misread-t11` | 15.28 |
+| `v7w-scratch/spell.grasp_lift-s836-mild-unaided-true-misread-t11` | 22.34 |
+| `v7w-scratch/spell.grasp_lift-s9148-strong-unaided-true-misread-t11` | 12.29 |
+| `v7w-scratch/spell.grasp_lift-s9280-strong-unaided-true-misread-t10` | 12.00 |
+| `v7w-scratch/spell.grasp_lift-s9354-mild-unaided-true-misread-t11` | 23.19 |
+| `v7w-scratch/spell.grasp_lift-s9414-strong-unaided-true-misread-t11` | 32.34 |
+| `v7w-scratch/spell.grasp_lift-s9570-strong-unaided-true-t12` | 13.61 |
+
+As a cross-check, local CPU replays ran the original policy cells up to each re-read, verifying task, seed, target identity, robot state, motion results and execution offsets. In the scratch replays all 13 flagged rows had an assigned point different from the current projected top centre. Nine still landed on visible target pixels. Across all 151 training and 6 validation scratch reads, 128 and 5 respectively landed on the visible target mask. These counts use one rounded rendered pixel per reported coordinate. Both archived student trajectories had zero displacement of the semantic target centre.
+
+From `abc-halo/`, run `bash experiments/frontier/astra/v6c/audit-displacement.sh` with the stage-1 files, the pinned ABC-Sim checkout and CPU OSMesa. [Replay and archive comparison](../../../../runs/frontier-astra/v6c/stage1/displacement-summary.json) · [Scratch replay measurements](../../../../runs/frontier-astra/v6c/stage1/displacement-pinned.jsonl) · [Restored student measurements](../../../../runs/frontier-astra/v6c/stage1/student-displacement/measurements.json)
+
+The flagged list applies to a possible later build. Stage 1’s approved v6e splits retain their original checksums. [Native frame timing, targets, positions and source hashes](../../../../runs/frontier-astra/v6c/stage1/displacement-native.json)
 
 ## Validation and reproduction
 
-All 10,839 / 598 new train / validation Python cells match their source bytes and all 9,569 / 528 subsequent feedback pairs match. The audit verified unchanged assistant prose and 17,586 / 965 image-path relocations. The complete splits have **107,622 / 5,931 exact source cells and 90,446 / 4,981 exact feedback pairs**. The final SFT assistant message has no following observation in the row. Native per-turn episode files stayed on the teacher host. The comparison uses the published SFT transcripts and native episode outcome records. [Provenance report](../../../../runs/frontier-astra/v6c/stage1/provenance.json)
+All 10,839 / 598 new train / validation Python cells match their source bytes and all 9,569 / 528 subsequent feedback pairs match. The audit verified unchanged assistant prose and 17,586 / 965 image-path relocations. The complete splits have **107,622 / 5,931 exact source cells and 90,446 / 4,981 exact feedback pairs**. The final SFT assistant message has no following observation in the row. The initial comparison used the published SFT transcripts and native episode outcome records. The displacement follow-up additionally checked the 1,751 exported cells in all strict examples against their archived native input cells. [Provenance report](../../../../runs/frontier-astra/v6c/stage1/provenance.json)
 
 The content audit found zero instances of findings 1–4, forbidden seeds, or train/validation overlap in row ID, episode ID, seed or image path. Wrist frames occur in 6,771 / 17,176 training and 418 / 950 validation action trajectories. All 177,929 image references resolve. The audits checked 116,871 / 6,443 assistant label spans and measured maximum runtime inputs of 24,564 / 24,206 tokens. [Content and splits](../../../../runs/frontier-astra/v6c/stage1/content-audit.json) · [Image inventory and decoded samples](../../../../runs/frontier-astra/v6c/stage1/image-audit.json) · [Gemma tokens, label spans and real image collation](../../../../runs/frontier-astra/v6c/stage1/labels.json)
 
-From `abc-halo/`, run `bash experiments/frontier/astra/v6c/intake.sh`. The [input manifest](v7w-inputs.sha256) pins the published rows, episode records, token counts and teacher check logs. Use the explicit split pair and map `/MIX/images/v7w-scratch/` to `gs://abc-teacher-v6-0/teacher-v7w/scratch/sft-c3/images/` alongside the held-base image roots.
+From `abc-halo/`, run `bash experiments/frontier/astra/v6c/intake.sh`. The [input manifest](v7w-inputs.sha256) pins the published rows, episode records, token counts and teacher check logs. Use the explicit split pair and map `/MIX/images/v7w-scratch/` to `gs://abc-teacher-v6-0/teacher-v7w/scratch/sft-c3/images/` alongside the held-base image roots. The [v6e handoff manifest](../../../../runs/frontier-astra/v6c/stage1/handoff-roots.json) lists the exact GCS source and mount path for every image root. All 176,907 distinct referenced objects were present in GCS. All 10,035 referenced warm images matched the local copies by size and MD5.
 
 | Split | Compressed SHA-256 |
 |---|---|
