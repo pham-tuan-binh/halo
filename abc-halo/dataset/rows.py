@@ -53,15 +53,15 @@ def count_tokens(cfg: dict[str, Any], rows_file: Path, out_file: Path) -> dict[s
 
 
 def make_rows(
-    kept: list[str], cfg: dict[str, Any], out: Path, workers: int
+    run_dirs: list[Path], rows_dir: Path, cfg: dict[str, Any], workers: int
 ) -> tuple[list[dict], dict[str, int]]:
-    """Rows of the kept episodes that fit the token limit and the image cap, and what was dropped."""
+    """One row per episode folder (a whole episode, or a prefix cut from one) that fits the token limit and
+    the image cap, and what was dropped."""
     from abc_rl.adapters.sft_abc_code import write_rows
 
     kwargs, max_turns = contract_env(cfg)
-    rows_dir = out / "rows"
     write_rows(
-        [out / "episodes" / e for e in kept],
+        run_dirs,
         rows_dir,
         environment_kwargs=kwargs,
         max_turns=max_turns,

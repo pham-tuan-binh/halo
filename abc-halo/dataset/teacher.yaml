@@ -52,6 +52,14 @@ wrist_questions:            # single wrist frames: "is <object> centred between 
   share_of_rows: 0.15       # of all rows, beside the top-view perception share
   negative_share: 0.5       # answered no: off to a side (said which way) or not in view
 
+prefixes:                   # the reaction to a miss, from episodes whose later grasp failed physically (step 8)
+  enabled: true
+  target_negative_share: 0.25   # add negative prefixes until this share of pre-close calls in action rows is negative
+  empty_close_per_negative: 0.5 # reopen-and-look prefixes per negative prefix
+  max_object_move_m: 0.01       # the object moved at most this much before the re-read
+budget_tokens: 300000000    # exact Gemma tokens in the final set; priority: recoveries and prefixes, full tasks,
+                            # wrist questions (15 %, half negative), grasp_lift / carry_to, touch, reach + top-view
+
 contract: baseline-sample/signal/configs/signal-v3.yaml   # rows rendered under contract v3 (24-image cap)
 tokens:
   model: google/gemma-4-26B-A4B-it

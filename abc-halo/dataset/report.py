@@ -106,6 +106,14 @@ def _neg_by(rows: list[dict], by_id: dict[str, dict]) -> dict[str, dict[str, int
     }
 
 
+def _neg_total(rows: list[dict]) -> dict[str, Any]:
+    d = n = 0
+    for r in rows:
+        p, k, _ = wrist_counts(r)
+        d, n = d + p + k, n + k
+    return {"decisions": d, "negative": n, "share": round(n / max(1, d), 4)}
+
+
 def _close_stats(out: Path, recs: list[dict]) -> dict[str, int]:
     cs = [
         c
@@ -136,6 +144,8 @@ def write_report(
     dropped: dict[str, int],
     split: dict[str, int],
     checks: dict[str, Any],
+    before: dict[str, list[dict]] | None = None,
+    budget: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     by_id = {r["id"]: r for r in records}
     pos = neg = frames = 0
@@ -226,6 +236,34 @@ def write_report(
         "episode_seconds": round(sum(float(r.get("wall_s") or 0) for r in records)),
         "checks": checks,
     }
+    if before is not None:
+        episode_rows = [r for r in before["action"] if r.get("row_kind") == "episode"]
+        prefixes = [r for r in before["action"] if r.get("row_kind", "").endswith("_prefix")]
+        rep["prefix_rows"] = {
+            "by_kind": collections.Counter(r["row_kind"] for r in prefixes),
+            "by_family_rung_kind": collections.Counter(
+                f"{r['family']}/{r['rung']}/{r['row_kind']}" for r in prefixes
+            ),
+            "in_full_tasks": sum(r["rung"] == "full" for r in prefixes),
+            "kept_after_budget": collections.Counter(
+                r["row_kind"] for r in rows if r.get("row_kind", "").endswith("_prefix")
+            ),
+        }
+        rep["negative_share_before_prefixes"] = _neg_total(episode_rows)
+        rep["negative_share_with_prefixes"] = _neg_total(before["action"])
+        rep["negative_share_with_prefixes_by_family_rung"] = _neg_by(before["action"], by_id)
+        rep["negative_share_final_set"] = _neg_total(rows)
+        rep["before_budget"] = {
+            "rows": len(before["action"]) + len(before["perception"]) + len(before["wrist"]),
+            "tokens": sum(
+                r["tokens_exact"] for k in ("action", "perception", "wrist") for r in before[k]
+            ),
+        }
+    if budget is not None:
+        rep["budget"] = {
+            **budget,
+            "tokens_final": sum(r["tokens_exact"] for r in rows + perception + wrist_q),
+        }
     (out / "data").mkdir(parents=True, exist_ok=True)
     (out / "data/report.json").write_text(json.dumps(rep, indent=1))
     return rep

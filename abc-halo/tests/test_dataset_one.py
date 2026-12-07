@@ -113,3 +113,104 @@ def test_the_content_scan_refuses_asserts_one_sided_checks_and_unchecked_claims(
     assert content_problems(["done('Holding the cube.')"]) == ["claim without a live check"]
     good = "w = getattr(robot.state(), ARM).gripper_width_m\nif w > 0.005:\n    done('Holding it.')\nelse:\n    done('x')"
     assert content_problems([good]) == []
+
+
+def _turn(cell="", stdout="", wrist=(), readings=()):
+    return {
+        "input_cell": cell,
+        "cell": {"status": "ok", "stdout": stdout},
+        "policy_output": {"teacher": {"wrist": list(wrist), "readings": list(readings)}},
+    }
+
+
+def test_a_negative_call_then_a_fresh_reading_is_a_prefix_and_a_misjudged_reading_is_not():
+    from dataset.prefixes import cut_point
+
+    neg = {"moment": "pre_close", "state": "seen"}
+    target = {"name": "target", "kind": "object", "value": [500, 400], "truth": [500, 400]}
+    doc = {
+        "turns": [
+            _turn(readings=[target]),
+            _turn("go()"),
+            _turn("rise()", wrist=[neg]),
+            _turn("check()", wrist=[neg], readings=[target]),
+            _turn("done('Not completed: x')"),
+        ]
+    }
+    assert cut_point(doc, {"reread_shifts": [0.002]}, 0.01) == ("negative_prefix", 4)
+    assert (
+        cut_point(doc, {"reread_shifts": [0.02]}, 0.01) is None
+    )  # the object had moved before the re-read
+    wrong = {**target, "value": [530, 400]}
+    doc["turns"][0] = _turn(readings=[wrong])
+    assert cut_point(doc, {}, 0.01) is None
+
+
+def test_an_empty_close_then_reopen_and_look_is_a_prefix():
+    from dataset.prefixes import cut_point
+
+    close = _turn("robot.gripper(**{ARM: 0.0})", "finger gap (mm): 1.2")
+    reopen = _turn("robot.gripper(**{ARM: 1.0})\nshow(robot.look(ARM + '_wrist'), 'wrist')")
+    doc = {"turns": [_turn(), close, reopen, _turn("x")]}
+    assert cut_point(doc, {}, 0.01) == ("empty_close_prefix", 3)
+
+
+def test_prefixes_are_added_until_the_negative_share_is_reached_full_tasks_first():
+    from dataset.prefixes import pick_prefixes
+
+    found = [
+        {
+            "id": f"n{i}",
+            "kind": "negative_prefix",
+            "rung": "full" if i < 2 else "grasp_lift",
+            "family": "abcde"[i % 5],
+            "decisions": 1,
+            "negatives": 1,
+        }
+        for i in range(30)
+    ]
+    found += [
+        {
+            "id": f"e{i}",
+            "kind": "empty_close_prefix",
+            "rung": "grasp_lift",
+            "family": "a",
+            "decisions": 1,
+            "negatives": 0,
+        }
+        for i in range(10)
+    ]
+    picked = pick_prefixes(
+        found, decisions=100, negatives=5, target=0.25, empty_per_negative=0.5, seed=0
+    )
+    d = 100 + sum(p["decisions"] for p in picked)
+    n = 5 + sum(p["negatives"] for p in picked)
+    assert n / d >= 0.25 and picked[0]["rung"] == "full" and picked[1]["rung"] == "full"
+    assert any(p["kind"] == "empty_close_prefix" for p in picked)
+
+
+def test_the_budget_keeps_tiers_in_priority_order():
+    from dataset.budget import apply_budget
+
+    def row(rung, kind="episode", tok=100):
+        return {"rung": rung, "row_kind": kind, "tokens_exact": tok, "messages": "[]"}
+
+    rows = (
+        [row("full")] * 3
+        + [row("grasp_lift")] * 3
+        + [row("reach")] * 10
+        + [row("x", "perception")] * 10
+    )
+    wq = [{"tokens_exact": 10, "negative": i % 2 == 0} for i in range(10)]
+    kept, kept_wq, cut = apply_budget(
+        rows, wq, budget=1000, wrist_share=0.15, negative_share=0.5, seed=0
+    )
+    assert (
+        sum(r["rung"] == "full" for r in kept) == 3
+        and sum(r["rung"] == "grasp_lift" for r in kept) == 3
+    )
+    assert sum(r["tokens_exact"] for r in kept) + sum(q["tokens_exact"] for q in kept_wq) <= 1000
+    assert (
+        cut["subsampled_tier"] == 4
+        and abs(sum(q["negative"] for q in kept_wq) - len(kept_wq) / 2) <= 1
+    )

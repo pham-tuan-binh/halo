@@ -25,9 +25,11 @@ from typing import Any
 
 import yaml
 
+from .budget import apply_budget
 from .draw import draw_specs
 from .play import play_episodes
-from .report import write_report
+from .prefixes import make_prefix_dirs, pick_prefixes
+from .report import wrist_counts, write_report
 from .rows import count_tokens, make_perception, make_rows, split_by_seed
 from .select import outcome, select_episodes
 from .wrist_questions import make_wrist_questions
@@ -85,17 +87,46 @@ def stage_select(cfg: dict, out: Path) -> None:
 
 
 def stage_rows(cfg: dict, out: Path, workers: int) -> None:
+    """Rows of the kept episodes, prefix rows, perception and wrist questions, the token budget, the split."""
     records = _read(out / "episodes.jsonl")
     verdicts = _read(out / "selected.jsonl")
     kept = [v["id"] for v in verdicts if v["keep"]]
-    rows, dropped = make_rows(kept, cfg, out, workers)
-    sp, sw = (
-        float(cfg["perception"]["share_of_rows"]),
-        float(cfg["wrist_questions"]["share_of_rows"]),
-    )
-    total = len(rows) / max(1e-9, 1 - sp - sw)
-    perception = make_perception(kept, round(sp * total), cfg, out, workers)
     played = [r for r in records if outcome(r) != "not_played"]
+    rows, dropped = make_rows([out / "episodes" / e for e in kept], out / "rows", cfg, workers)
+    for r in rows:
+        r["row_kind"] = "episode"
+
+    # Prefix rows: the reaction to a miss, from episodes whose later grasp failed physically.
+    pcfg = cfg["prefixes"]
+    prefix_rows: list[dict] = []
+    if pcfg["enabled"]:
+        found = make_prefix_dirs(played, set(kept), out, float(pcfg["max_object_move_m"]))
+        d = n = 0
+        for r in rows:
+            p_, n_, _ = wrist_counts(r)
+            d, n = d + p_ + n_, n + n_
+        picked = pick_prefixes(
+            found,
+            d,
+            n,
+            float(pcfg["target_negative_share"]),
+            float(pcfg["empty_close_per_negative"]),
+            int(cfg["generator_seed"]),
+        )
+        kinds = {p["id"]: p["kind"] for p in picked}
+        _write(out / "prefixes.jsonl", found)
+        prefix_rows, pdrop = make_rows(
+            [out / "prefixes" / p["id"] for p in picked], out / "rows_prefix", cfg, workers
+        )
+        for r in prefix_rows:
+            r["row_kind"] = kinds[r["episode"]]
+        dropped.update({f"prefix: {k}": v for k, v in pdrop.items()})
+    action = rows + prefix_rows
+
+    sp = float(cfg["perception"]["share_of_rows"])
+    sw = float(cfg["wrist_questions"]["share_of_rows"])
+    total = len(action) / max(1e-9, 1 - sp - sw)
+    perception = make_perception(kept, round(sp * total), cfg, out, workers)
     system = json.loads(rows[0]["messages"])[0]["content"] if rows else ""
     wrist_q = make_wrist_questions(
         played,
@@ -111,12 +142,37 @@ def stage_rows(cfg: dict, out: Path, workers: int) -> None:
         tokens = count_tokens(cfg, qfile, out / "wrist_questions" / "tokens.json")
         for q in wrist_q:
             q["tokens_exact"] = tokens[q["id"]]
-    split = split_by_seed(rows + perception + wrist_q, cfg, out / "data")
+
+    # Everything selected, before the budget (a larger training run can use it), then the budgeted set.
+    split_by_seed(action + perception + wrist_q, cfg, out / "data" / "all")
+    kept_rows, kept_wq, budget = apply_budget(
+        action + perception,
+        wrist_q,
+        int(cfg["budget_tokens"]),
+        sw,
+        float(cfg["wrist_questions"]["negative_share"]),
+        int(cfg["generator_seed"]),
+    )
+    split = split_by_seed(kept_rows + kept_wq, cfg, out / "data")
     checks = {
         p.stem: p.read_text().strip().splitlines()[-1:]
         for p in sorted((out / "checks").glob("*.log"))
     }
-    rep = write_report(out, records, verdicts, rows, perception, wrist_q, dropped, split, checks)
+    final_action = [r for r in kept_rows if r.get("row_kind") != "perception"]
+    final_perception = [r for r in kept_rows if r.get("row_kind") == "perception"]
+    rep = write_report(
+        out,
+        records,
+        verdicts,
+        final_action,
+        final_perception,
+        kept_wq,
+        dropped,
+        split,
+        checks,
+        before={"action": action, "perception": perception, "wrist": wrist_q},
+        budget=budget,
+    )
     print("report " + json.dumps(rep))
 
 
