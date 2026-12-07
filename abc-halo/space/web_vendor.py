@@ -1,5 +1,6 @@
-"""Fetch the browser viewer's two libraries at pinned versions into ``<out>/vendor``: MuJoCo's WebAssembly build
-(the same release as the simulator, so a compiled model saved here loads there) and three.js.
+"""Fetch the browser viewer's libraries at pinned versions into ``<out>/vendor``: MuJoCo's WebAssembly build
+(the same release as the simulator, so a compiled model saved here loads there), three.js, and marked (the
+writeup page's Markdown).
 
     python abc-halo/space/web_vendor.py <out>     # standard library only; checks npm's sha512 of each tarball
 """
@@ -34,6 +35,14 @@ PACKAGES = (
             "package/LICENSE": "three/LICENSE",
         },
     ),
+    (
+        "https://registry.npmjs.org/marked/-/marked-15.0.12.tgz",
+        "sha512-8dD6FusOQSrpv9Z1rdNMdlSgQOIP880DHqnohobOmYLElGEqAL/JvxvuxZO16r4HtjTlfPRDC1hbvxC9dPN2nA==",
+        {
+            "package/lib/marked.esm.js": "marked/marked.esm.js",
+            "package/LICENSE.md": "marked/LICENSE.md",
+        },
+    ),
 )
 
 
@@ -47,7 +56,7 @@ def fetch(out: Path) -> None:
             names = set(tar.getnames())
             for src, dst in files.items():
                 if src not in names:
-                    if src.endswith("LICENSE"):
+                    if "LICENSE" in src:
                         continue  # the package names its licence in package.json only
                     raise SystemExit(f"{url}: no {src}")
                 target = out / "vendor" / dst

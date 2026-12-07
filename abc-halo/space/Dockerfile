@@ -1,5 +1,5 @@
-# The Space image (Docker SDK). Built from the folder build.py stages, never from the monorepo.
-#   docker build -t abc-space . && docker run --rm -p 7860:7860 abc-space
+# The Space image (Docker SDK), built from the folder build.py stages, never from the monorepo:
+#   docker build -t abc-space . && docker run --rm -p 7860:7860 -v <recordings>:/data:ro abc-space
 FROM python:3.12.12-slim-bookworm
 
 # OSMesa renders MuJoCo on the CPU: a CPU Space has no GPU and no EGL driver.
@@ -23,11 +23,13 @@ ENV HOME=/home/user \
     ABC_ROOT=/opt/abc \
     MUJOCO_GL=osmesa \
     PYOPENGL_PLATFORM=osmesa \
-    GRADIO_ANALYTICS_ENABLED=False \
     HF_HUB_DISABLE_TELEMETRY=1 \
     HALO_TORCH_NUM_THREADS=1 \
+    ABC_SPACE_DATA=/data \
     ABC_SPACE_WORKDIR=/tmp/abc-space
 WORKDIR /home/user/app
 COPY --chown=user . .
+# The viewer's libraries at pinned versions (MuJoCo 3.8.1 WebAssembly, three.js 0.170.0), sha512-checked.
+RUN python web_vendor.py web
 EXPOSE 7860
-CMD ["python", "app.py"]
+CMD ["python", "-m", "abc_space.server"]

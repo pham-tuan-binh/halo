@@ -71,6 +71,8 @@ const time = new TimePanel($("tp-labels"), $("tp-tracks"), { onSeekTime: (t) => 
 
 // --------------------------------------------------------------------------- recordings
 async function loadIndex() {
+  // The Space's server says where recorded frames live (the Hub, for the public Space); a static copy has no API.
+  state.config = await fetch("./api/config").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   try {
     const res = await fetch(`${DATA}/index.json`);
     if (!res.ok) throw new Error(`index.json: HTTP ${res.status}`);
@@ -175,7 +177,7 @@ async function open(id) {
     const timeline = await state.cache.timelines.get(tlUrl);
     if (state.loading !== token) return;  // another recording was picked meanwhile
     state.loading = null;
-    show({ rec, ep, scene, timeline, base });
+    show({ rec, ep, scene, timeline, base: state.config.data_url ? `${state.config.data_url}/${rec.path}` : base });
     history.replaceState(null, "", `?${new URLSearchParams({ ...(params.get("data") ? { data: params.get("data") } : {}), r: id })}`);
   } catch (e) {
     if (state.loading !== token) return;
@@ -301,7 +303,9 @@ function renderCameras() {
     if (!live && !recorded) { cam.tag.textContent = "model input"; cam.what.textContent = "the model has not looked through this camera yet"; continue; }
     cam.what.textContent = live
       ? (recorded ? "drawn from the recorded state" : "the model has not looked through this camera yet")
-      : `${recorded.label} · ${recorded.time_s.toFixed(2)} s · seen at turn ${recorded.seenAt}`;
+      : `${recorded.source === "re-executed" ? "re-rendered by the re-run · " : ""}${recorded.label} · ${recorded.time_s.toFixed(2)} s · seen at turn ${recorded.seenAt}`;
+    cam.what.title = recorded && recorded.source === "re-executed"
+      ? "This recording kept no images; the re-run rendered the same moment (its text matched the recording)" : "";
   }
 }
 
@@ -345,11 +349,13 @@ function renderTurn() {
     return;
   }
   if (turnChanged) $("plan").textContent = t.plan || (t.by === "you" ? "(you wrote this cell directly, with no plan)" : "(no plan text)");
-  const lines = motionLines(t.cell, motions.length);
+  // The recorded line of each motion (the harness reports it); older recordings: the cell's own calls, if they match.
+  const exact = t.motion_lines && t.motion_lines.length === motions.length;
+  const lines = exact ? t.motion_lines.map((l) => (l ? l - 1 : -1)) : motionLines(t.cell, motions.length);
   const run = lines && motion >= 0 ? lines[motion] : -1;
   $("cell").innerHTML = t.cell.split("\n").map((l, i) => `<span class="l ${i === run ? "run" : ""}"><span>${highlight(l) || " "}</span></span>`).join("");
   $("cell-note").innerHTML = motions.length
-    ? `<span class="chip" title="${lines ? "The highlighted line issued the running motion" : "This cell moves through helpers or loops, so the running motion is marked in the result instead"}">${motion >= 0 ? `motion ${motion + 1}/${motions.length}` : `${motions.length} motion${motions.length > 1 ? "s" : ""}`}</span>` : "";
+    ? `<span class="chip" title="${run >= 0 || (lines && motion < 0) ? "The highlighted line issued the running motion" : "The running motion is marked in the result"}">${motion >= 0 ? `motion ${motion + 1}/${motions.length}` : `${motions.length} motion${motions.length > 1 ? "s" : ""}`}</span>` : "";
   let k = -1;
   $("result").innerHTML = (t.recorded || "").split("\n").map((l) => {
     const m = /^\s+(\d+)\. /.exec(l);
@@ -459,6 +465,7 @@ function renderSelection() {
     el.innerHTML = `<div class="kind"><span class="chip ok">model input</span></div><h3>${esc(im.camera)} · ${esc(im.label)}</h3>
       <img class="bigimg" src="${esc(im.url || `${state.base}/${im.path}`)}" alt="${esc(im.camera)} ${esc(im.label)}">
       ${kv([["taken", `${im.time_s.toFixed(2)} s, ${im.taken ? `by cell ${im.taken}` : "at reset"}`], ["seen by the model", `at turn ${im.seenAt}`], ["size", "640 × 480"],
+        ["source", im.source === "re-executed" ? "rendered by the re-run (the recording kept no images)" : im.source === "live" ? "rendered in this live session" : "the recorded frame"],
         ["re-execution", im.matches_replay ? "took the same picture at this moment" : "took a different picture here"]])}`;
   } else if (sel.kind === "stream") {
     const s = STREAMS.find((x) => x.key === sel.key);

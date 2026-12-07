@@ -205,6 +205,7 @@ class Session:
                     "compared_on": "live",
                     "comparison": {"verdict": "live"},
                     "frames": done["frames"],
+                    "motion_lines": done["motion_lines"],
                     "images": self._save_images(done["images"], f"t{i + 1:02d}"),
                     "events": [
                         {"kind": e.kind, "start": e.start, "end": e.end, **e.detail}
@@ -253,7 +254,8 @@ class SessionPool:
         self.assets = workdir / "assets"
         self.sessions: dict[str, Session] = {}
         self.lock = threading.Lock()
-        self.pending_gb = 0.0
+        self.pending_gb = 0.0  # scenes starting or still closing
+        self.starting = 0
         self.executor = ThreadPoolExecutor(
             max_workers=max(2, limits.max_sessions + 1), thread_name_prefix="abc-session"
         )
@@ -279,7 +281,7 @@ class SessionPool:
         """Start a session, or raise ``SessionLimit`` when the Space is full."""
         need = self._memory_gb(spec.task)
         with self.lock:
-            if len(self.sessions) + (self.pending_gb > 0) >= self.limits.max_sessions:
+            if len(self.sessions) + self.starting >= self.limits.max_sessions:
                 raise SessionLimit(
                     f"all {self.limits.max_sessions} simulator slots are in use; try again in a few minutes"
                 )
@@ -289,6 +291,7 @@ class SessionPool:
                     f"{self.limits.memory_budget_gb - self._used_gb():.1f} GB of the Space's budget is free"
                 )
             self.pending_gb += need
+            self.starting += 1
         sid = uuid.uuid4().hex[:12]
         try:
             session = self._run(
@@ -297,6 +300,7 @@ class SessionPool:
         finally:
             with self.lock:
                 self.pending_gb -= need
+                self.starting -= 1
         with self.lock:
             self.sessions[sid] = session
         return session
@@ -339,7 +343,8 @@ class SessionPool:
             return future.result(timeout=self.limits.cell_wall_s if session else 120.0)
         except FutureTimeout:
             if session is not None:
-                self.close(session.id)
+                # The harness ends the runaway cell at its own compute cap; close behind it, off this request.
+                self._close_later(session.id)
             raise SessionLimit(
                 f"the step took longer than {self.limits.cell_wall_s:.0f} s, so the session was ended"
             ) from None
@@ -349,6 +354,24 @@ class SessionPool:
             session = self.sessions.pop(sid, None)
         if session is not None:
             session.close()
+
+    def _close_later(self, sid: str) -> None:
+        """Free the slot now; keep the scene's memory counted until the session has really closed."""
+        with self.lock:
+            session = self.sessions.pop(sid, None)
+            if session is None:
+                return
+            gb = self._memory_gb(session.spec.task)
+            self.pending_gb += gb
+
+        def close() -> None:
+            try:
+                session.close()
+            finally:
+                with self.lock:
+                    self.pending_gb -= gb
+
+        threading.Thread(target=close, name=f"abc-close-{sid}", daemon=True).start()
 
     def reap(self) -> list[str]:
         """End sessions idle past the timeout or older than the maximum; returns their ids."""

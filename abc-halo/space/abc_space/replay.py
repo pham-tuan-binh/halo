@@ -12,6 +12,7 @@ come from the re-execution, which takes the same pictures at the same moments. O
 
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import shutil
@@ -20,12 +21,26 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from .episodes import EpisodeSource
 from .scene import export_scene
 from .timeline import TimelineRecorder
 
-#: The contract every live episode and every teacher replay runs under (v3, silent 20-turn cap).
-DEFAULT_CONTRACT = Path(__file__).resolve().parents[2] / "configs" / "signal-v3-cap20.yaml"
+_SPACE = Path(__file__).resolve().parents[1]
+#: The contract every live episode and every teacher replay runs under (v3, silent 20-turn cap): the Space's
+#: own copy, or the monorepo's when run from the checkout.
+DEFAULT_CONTRACT = next(
+    (
+        p
+        for p in (
+            _SPACE / "contracts" / "signal-v3-cap20.yaml",
+            _SPACE.parent / "configs" / "signal-v3-cap20.yaml",
+        )
+        if p.is_file()
+    ),
+    _SPACE / "contracts" / "signal-v3-cap20.yaml",
+)
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 _FENCE = re.compile(r"```(?:python)?\s*\n")
 
@@ -113,10 +128,11 @@ def build_environment(
                 recorder.turn += 1
                 start = recorder.frame()
                 out = step(code)
-                o = out[0]
+                o, info = out[0], out[4]
                 self.last_obs = o
                 self.results.append(
                     {
+                        "motion_lines": list((info.get("cell") or {}).get("motion_lines") or []),
                         "feedback": o.feedback,
                         "status": o.cell_status,
                         "images": _image_meta(o.images),
@@ -191,6 +207,24 @@ def _write_images(
     return out
 
 
+def _check_stored_timeline(
+    source: EpisodeSource, recorder: TimelineRecorder
+) -> dict[str, Any] | None:
+    """The re-executed timeline against the one the generator stored, when it stored one."""
+    if source.stored_timeline is None:
+        return None
+    raw = gzip.decompress(source.stored_timeline.read_bytes())
+    nq = len(recorder.qpos[0])
+    stored = np.frombuffer(raw, dtype="<f4")
+    n = stored.size // (nq + 1)
+    stored_qpos = stored[n:].reshape(n, nq)
+    replayed = np.stack(recorder.qpos).astype("<f4")
+    if stored_qpos.shape != replayed.shape:
+        return {"identical": False, "frames": [int(n), len(replayed)]}
+    gap = float(np.abs(stored_qpos - replayed).max())
+    return {"identical": gap == 0.0, "max_abs_qpos_gap": gap, "frames": int(n)}
+
+
 def _token_counter() -> Any:
     """Exact Gemma 4 text token counts (the tokenizer at the revision the dataset is counted with), or None."""
     try:
@@ -253,6 +287,7 @@ def replay_episode(
         shutil.rmtree(directory)
     directory.mkdir(parents=True)
     (directory / "timeline.bin.gz").write_bytes(recorder.to_bytes())
+    timeline_check = _check_stored_timeline(source, recorder)
     count = _token_counter()
     turns = []
     for i, turn in enumerate(source.turns):
@@ -282,8 +317,9 @@ def replay_episode(
                 if replayed is not None
                 else {"verdict": "not re-executed"},
                 "frames": done["frames"] if done else None,
+                "motion_lines": done["motion_lines"] if done else [],
                 "images": _write_images(
-                    turn["images"],
+                    turn["images"] if source.images_recorded else None,
                     done["images"] if done else [],
                     directory / "images",
                     f"t{i + 1:02d}",
@@ -334,6 +370,7 @@ def replay_episode(
             },
         },
         "replay": {
+            "timeline_vs_generator": timeline_check,
             "contract": Path(contract).name,
             "reset_s": round(reset_s, 2),
             "wall_s": round(wall_s, 2),

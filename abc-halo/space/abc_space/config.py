@@ -3,7 +3,8 @@
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | ``ABC_SPACE_DATA`` | folder of the curated recordings (``index.json``, ``episodes/``, ``scenes/``, ``assets/``) | ``data`` next to the app |
-| ``ABC_SPACE_DATA_URL`` | where the browser fetches recordings from, when not from this server (an HF dataset ``resolve`` URL) | served here at ``/data`` |
+| ``ABC_SPACE_DATA_REPO`` | an HF dataset repo (``owner/name`` or ``owner/name@revision``) holding the recordings: everything but the frames is downloaded at start; the browser loads the frames from the Hub | none |
+| ``ABC_SPACE_DATA_URL`` | where the browser loads recorded frames from instead of this server (set from ``ABC_SPACE_DATA_REPO``) | served here at ``/data`` |
 | ``ABC_SPACE_WEB`` | the viewer's static files | ``web`` next to the app |
 | ``ABC_SPACE_CONTRACT`` | the rollout contract live sessions run under | ``contracts/signal-v3-cap20.yaml`` |
 | ``ABC_SPACE_WORKDIR`` | live sessions' scenes, frames and state | ``/tmp/abc-space`` |
@@ -23,22 +24,19 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .replay import DEFAULT_CONTRACT
 from .session import Limits
 
 HERE = Path(__file__).resolve().parent.parent
-
-
-def _default_contract() -> Path:
-    built = HERE / "contracts" / "signal-v3-cap20.yaml"
-    return built if built.is_file() else HERE.parent / "configs" / "signal-v3-cap20.yaml"
 
 
 @dataclass(frozen=True)
 class SpaceConfig:
     data: Path = HERE / "data"
     data_url: str = ""
+    data_repo: str = ""
     web: Path = HERE / "web"
-    contract: Path = field(default_factory=_default_contract)
+    contract: Path = DEFAULT_CONTRACT
     workdir: Path = Path("/tmp/abc-space")
     limits: Limits = Limits()
     live: bool = True
@@ -63,10 +61,9 @@ class SpaceConfig:
         return cls(
             data=Path(e.get("ABC_SPACE_DATA", HERE / "data")),
             data_url=e.get("ABC_SPACE_DATA_URL", ""),
+            data_repo=e.get("ABC_SPACE_DATA_REPO", ""),
             web=Path(e.get("ABC_SPACE_WEB", HERE / "web")),
-            contract=Path(e["ABC_SPACE_CONTRACT"])
-            if e.get("ABC_SPACE_CONTRACT")
-            else _default_contract(),
+            contract=Path(e.get("ABC_SPACE_CONTRACT", DEFAULT_CONTRACT)),
             workdir=Path(e.get("ABC_SPACE_WORKDIR", "/tmp/abc-space")),
             limits=limits,
             live=e.get("ABC_SPACE_LIVE", "1") != "0",

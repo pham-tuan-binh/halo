@@ -11,6 +11,7 @@ turn), ``POST /api/sessions/<id>/{cell,teacher,model}`` runs the next turn and r
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import logging
 import os
@@ -99,8 +100,42 @@ def _encode(delta: dict[str, Any], session: Any) -> dict[str, Any]:
     return out
 
 
+def fetch_recordings(cfg: SpaceConfig) -> SpaceConfig:
+    """With ``data_repo`` set, download the recordings without their frames; the browser loads those from the Hub."""
+    if not cfg.data_repo:
+        return cfg
+    from huggingface_hub import snapshot_download  # noqa: PLC0415
+
+    repo, _, revision = cfg.data_repo.partition("@")
+    local = cfg.workdir / "data"
+    frames_here = (
+        os.environ.get("ABC_SPACE_DATA_FRAMES") == "server"
+    )  # a private repo: browsers cannot read it
+    patterns = [
+        "index.json",
+        "episodes/*/episode.json",
+        "episodes/*/*.bin.gz",
+        "scenes/**",
+        "assets/**",
+    ]
+    snapshot_download(
+        repo,
+        repo_type="dataset",
+        revision=revision or None,
+        local_dir=local,
+        allow_patterns=None if frames_here else patterns,
+        token=os.environ.get("HF_TOKEN") or None,
+    )
+    url = (
+        ""
+        if frames_here
+        else f"https://huggingface.co/datasets/{repo}/resolve/{revision or 'main'}"
+    )
+    return dataclasses.replace(cfg, data=local, data_url=cfg.data_url or url)
+
+
 def build_app(cfg: SpaceConfig | None = None) -> FastAPI:
-    cfg = cfg or SpaceConfig.from_env()
+    cfg = fetch_recordings(cfg or SpaceConfig.from_env())
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     pool = SessionPool(cfg.limits, cfg.contract, cfg.workdir) if cfg.live else None
     model = ModelEndpoint(cfg.base_url, cfg.model, cfg.api_key, cfg.contract)
@@ -238,6 +273,12 @@ def build_app(cfg: SpaceConfig | None = None) -> FastAPI:
     @app.get("/")
     def index() -> FileResponse:
         return FileResponse(cfg.web / "index.html")
+
+    @app.get("/WRITEUP.md")
+    def writeup() -> FileResponse:
+        return FileResponse(
+            cfg.web.parent / "WRITEUP.md", media_type="text/markdown; charset=utf-8"
+        )
 
     app.mount("/", StaticFiles(directory=cfg.web), name="web")
     return app

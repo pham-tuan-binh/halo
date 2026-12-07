@@ -46,6 +46,8 @@ class EpisodeSource:
     tags: dict[str, Any] = field(default_factory=dict)
     #: False when the source kept no images: the bundle then holds the frames the re-execution rendered
     images_recorded: bool = True
+    #: the generator's own state timeline (``state_timeline.bin.gz``), when it stored one
+    stored_timeline: Path | None = None
 
 
 def read_episode(source: dict[str, Any]) -> EpisodeSource:
@@ -122,6 +124,9 @@ def _read_trace(directory: Path) -> EpisodeSource:
             "turns": len(turns),
         },
         tags={"interface": teacher.get("interface"), "arm": teacher.get("arm")},
+        stored_timeline=directory / "state_timeline.bin.gz"
+        if (directory / "state_timeline.bin.gz").is_file()
+        else None,
     )
 
 

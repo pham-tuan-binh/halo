@@ -1,6 +1,6 @@
-# Every package the Space image installs, pinned (the CPU torch wheel from PyTorch's index).
-# Generated from a working venv: `uv pip freeze` minus test tools. Halo's own versions where it
-# pins them (halo-private/uv.lock), abc-halo's for the simulator (abc-halo/uv.lock).
+# Every package the Space image installs, pinned (the CPU torch wheel from PyTorch's index): Halo's own
+# versions where it pins them (halo-private/uv.lock), abc-halo's for the simulator (abc-halo/uv.lock), and
+# FastAPI/uvicorn for the server. No UI framework: the viewer is static HTML and JavaScript.
 # Halo is imported, not installed: build.py vendors it, so its heavy optional stack (CUDA kernels,
 # flash-attention, deepspeed) never enters the image. ray, mcp, ddgs, trl and triton are here only
 # because importing halo.environments imports them.
@@ -12,7 +12,6 @@ annotated-types==0.8.0
 anyio==4.16.0
 attrs==26.1.0
 backoff==2.2.1
-brotli==1.2.1
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
@@ -30,13 +29,9 @@ fastapi==0.165.1
 filelock==4.2.4
 fsspec==2026.9.0
 glfw==2.11.0
-gradio==6.32.0
-gradio-client==2.7.2
-groovy==0.1.2
 gymnasium==1.4.0
 h11==0.16.0
 h2==4.4.1
-hf-gradio==0.4.1
 hf-xet==1.8.0
 hpack==4.2.0
 httpcore==1.0.9
@@ -46,7 +41,6 @@ huggingface-hub==1.33.0
 hyperframe==6.1.0
 idna==3.21
 imageio==2.38.2
-imageio-ffmpeg==0.8.2
 jinja2==3.1.6
 jiter==0.19.0
 jsonschema==4.26.0
@@ -64,7 +58,6 @@ networkx==3.7
 numpy==2.4.6
 openai==1.109.1
 opentelemetry-api==1.46.1
-orjson==3.13.0
 packaging==26.4
 pandas==3.1.2
 peft==0.22.0
@@ -77,13 +70,11 @@ pycparser==3.12
 pydantic==2.12.3
 pydantic-core==2.41.4
 pydantic-settings==2.16.4
-pydub==0.25.1
 pygments==2.21.0
 pyjwt==2.15.1
 pyopengl==3.1.10
 python-dateutil==4.0.0
 python-dotenv==1.2.4
-python-multipart==0.0.34
 pytz==2026.6
 pyyaml==6.0.3
 ray==2.58.0
@@ -93,10 +84,8 @@ requests==2.34.2
 rich==15.0.0
 rpds-py==2026.9.1
 ruamel-yaml==0.19.1
-safehttpx==0.1.7
 safetensors==0.8.0
 scipy==1.17.1
-semantic-version==2.10.0
 setuptools==78.1.0
 shellingham==1.5.4
 sniffio==1.3.1
@@ -105,7 +94,6 @@ sse-starlette==3.7.1
 starlette==1.10.0
 sympy==1.14.0
 tokenizers==0.23.1
-tomlkit==0.14.0
 torch==2.11.0+cpu
 tqdm==4.70.1
 transformers==5.24.1

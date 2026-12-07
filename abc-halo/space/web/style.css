@@ -84,7 +84,7 @@ a.btn { text-decoration: none; color: inherit; }
 .tag { font-size: var(--fs-label); letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
 
 /* ------------------------------------------------------------------ top bar */
-.topbar { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3); background: var(--bg-panel); border-bottom: 1px solid var(--line); min-width: 0; }
+.topbar { height: var(--top-h); display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3); background: var(--bg-panel); border-bottom: 1px solid var(--line); min-width: 0; }
 .brand { display: flex; align-items: center; gap: var(--s2); font-weight: 600; color: var(--fg-strong); white-space: nowrap; }
 .brand .dot { width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, var(--left), var(--right)); }
 .brand .muted { font-weight: 400; }

@@ -1,13 +1,14 @@
-"""Stage the Space repository: a self-contained folder that becomes the Space with one upload.
+"""Stage the Space: a self-contained folder that is the Space repository and the Docker build context.
 
     python abc-halo/space/build.py --out ~/abc-space-build     # from the checkout, any Python >= 3.11
 
-A Space is its own git repo with no access to this monorepo, so the packages go in as a vendored
-copy of this checkout's sources: ``vendor/halo`` (Halo's package, Apache-2.0, with its licence),
-``vendor/abc_harness``, ``vendor/abc_rl``, ``vendor/abc_halo`` and ``vendor/fetch_abc.py`` (the
-Docker build fetches ABC at its pinned commit with it). Contracts are copied into ``contracts/``.
-``BUILD.json`` records the commit the copy came from. The folder is checked before it is written:
-no symlink, no nested ``.git``, no file over 200 KB, no data or image file, nothing that looks like a
+A Space is its own repository with no access to this monorepo, so the packages go in as a copy of this
+checkout's sources, pinned by the commit in ``BUILD.json``: ``vendor/halo`` (Halo's package, Apache-2.0, with
+its licence), ``vendor/abc_harness``, ``vendor/abc_rl``, ``vendor/abc_halo`` and ``vendor/fetch_abc.py``
+(the Docker build fetches ABC at its pinned commit with it). The Docker build also fetches the viewer's two
+libraries at pinned versions (``web_vendor.py``). Recordings are not part of the Space: they are a dataset,
+mounted locally or downloaded from a HuggingFace dataset repo at start. The folder is checked before it is
+written: no symlink, no nested ``.git``, no file over 200 KB, no data or image file, nothing that looks like a
 credential. Standard library only.
 """
 
@@ -27,47 +28,33 @@ ABC_HALO = SPACE.parent
 CHECKOUT = ABC_HALO.parent
 PACKAGES = ABC_HALO / "packages"
 #: (source, destination inside the Space).
-VENDORED = (
+TREES = (
+    (SPACE / "abc_space", "abc_space"),
+    (SPACE / "web", "web"),
+    (SPACE / "tests", "tests"),
     (CHECKOUT / "halo", "vendor/halo"),
     (PACKAGES / "abc-harness/src/abc_harness", "vendor/abc_harness"),
     (PACKAGES / "abc-rl/src/abc_rl", "vendor/abc_rl"),
     (PACKAGES / "abc-halo-env/src/abc_halo", "vendor/abc_halo"),
 )
 FILES = (
-    (SPACE / "app.py", "app.py"),
     (SPACE / "README.md", "README.md"),
+    (SPACE / "WRITEUP.md", "WRITEUP.md"),
     (SPACE / "Dockerfile", "Dockerfile"),
     (SPACE / "requirements.txt", "requirements.txt"),
+    (SPACE / "web_vendor.py", "web_vendor.py"),
+    (SPACE / "curated.yaml", "curated.yaml"),
+    (ABC_HALO / "configs/signal-v3-cap20.yaml", "contracts/signal-v3-cap20.yaml"),
     (ABC_HALO / "pipeline/fetch_abc.py", "vendor/fetch_abc.py"),
     (CHECKOUT / "LICENSE", "vendor/halo-LICENSE"),
     (CHECKOUT / "APACHE-2.0.txt", "vendor/halo-APACHE-2.0.txt"),
 )
-#: name -> contract YAML. The first is the default in the UI; ABC_SPACE_CONTRACTS overrides.
-CONTRACTS = {
-    "signal-v3": ABC_HALO / "baseline-sample/signal/configs/signal-v3.yaml",
-    "signal-v2-frozen": ABC_HALO / "baseline-sample/signal/configs/signal-v2-frozen.yaml",
-    "grpo-pilot-9b-reach": ABC_HALO / "configs/grpo-pilot-9b-reach.yaml",
-}
 MAX_BYTES = 200 * 1024
-_SKIP_DIRS = {"__pycache__", "tests", ".pytest_cache", ".ruff_cache"}
+_SKIP_DIRS = {"__pycache__", ".pytest_cache", ".ruff_cache", "vendor"}
 _DATA_SUFFIXES = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-    ".mp4",
-    ".jsonl",
-    ".parquet",
-    ".npz",
-    ".npy",
-    ".pt",
-    ".safetensors",
-    ".bin",
-    ".tar",
-    ".gz",
-    ".zip",
-    ".pkl",
-}
+    ".png", ".jpg", ".jpeg", ".webp", ".mp4", ".jsonl", ".parquet", ".npz", ".npy", ".pt",
+    ".safetensors", ".bin", ".mjb", ".tar", ".gz", ".zip", ".pkl", ".wasm",
+}  # fmt: skip
 _SECRET = re.compile(
     r"(hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
@@ -80,7 +67,7 @@ def _copy_tree(src: Path, dst: Path) -> None:
         if any(part in _SKIP_DIRS for part in rel.parts) or path.suffix == ".pyc":
             continue
         if path.is_symlink():
-            raise SystemExit(f"symlink in a vendored package: {path}")
+            raise SystemExit(f"symlink in a copied tree: {path}")
         target = dst / rel
         if path.is_dir():
             target.mkdir(parents=True, exist_ok=True)
@@ -103,11 +90,10 @@ def check(root: Path) -> list[str]:
             if size > MAX_BYTES:
                 problems.append(f"over 200 KB ({size:,} B): {rel}")
             if path.suffix.lower() in _DATA_SUFFIXES:
-                problems.append(f"data or image file: {rel}")
+                problems.append(f"data or binary file: {rel}")
             if path.name.startswith(".env"):
                 problems.append(f"env file: {rel}")
-            text = path.read_bytes().decode("utf-8", errors="ignore")
-            if _SECRET.search(text):
+            if _SECRET.search(path.read_bytes().decode("utf-8", errors="ignore")):
                 problems.append(f"looks like a credential: {rel}")
     return problems
 
@@ -124,15 +110,11 @@ def build(out: Path) -> dict:
             raise SystemExit(f"{out} exists and is not an earlier build; refusing to overwrite it")
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    _copy_tree(SPACE / "abc_space", out / "abc_space")
-    for src, dst in VENDORED:
+    for src, dst in TREES:
         _copy_tree(src, out / dst)
     for src, dst in FILES:
         (out / dst).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, out / dst)
-    (out / "contracts").mkdir()
-    for name, src in CONTRACTS.items():
-        shutil.copy2(src, out / "contracts" / f"{name}.yaml")
     dirty = _git("status", "--porcelain", "--", "halo", "abc-halo/packages", "abc-halo/space")
     files = sorted(p for p in out.rglob("*") if p.is_file())
     record = {
@@ -143,7 +125,6 @@ def build(out: Path) -> dict:
         "sha256": hashlib.sha256(
             b"".join(p.relative_to(out).as_posix().encode() + p.read_bytes() for p in files)
         ).hexdigest(),
-        "contracts": list(CONTRACTS),
     }
     (out / "BUILD.json").write_text(json.dumps(record, indent=1) + "\n")
     problems = check(out)
@@ -162,11 +143,9 @@ def main() -> None:
     if CHECKOUT in out.parents or out == CHECKOUT:
         raise SystemExit("--out must be outside the repository (the Space is its own repo)")
     record = build(out)
-    print(json.dumps(record), file=sys.stdout)
+    print(json.dumps(record))
     if record["dirty"]:
-        print(
-            "note: the checkout has uncommitted changes under the vendored paths", file=sys.stderr
-        )
+        print("note: the checkout has uncommitted changes under the copied paths", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,10 @@ def client(tmp_path: Path):
     from abc_space.stub_server import serve  # noqa: PLC0415
     from fastapi.testclient import TestClient  # noqa: PLC0415
 
-    stub = serve(["Look first.\n\n```python\nprint(robot.state())\n```"], 18011)
+    # The stub answers with the reply for the turn the request is at; the model plays turn 2 here.
+    stub = serve(
+        ["(turn 1 is the visitor's)", "Look first.\n\n```python\nprint(robot.state())\n```"], 18011
+    )
     web = tmp_path / "web"
     web.mkdir()
     (web / "index.html").write_text("<!doctype html><title>t</title>")
