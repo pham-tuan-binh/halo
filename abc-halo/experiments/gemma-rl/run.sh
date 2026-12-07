@@ -141,7 +141,8 @@ variance() {  # the start policy on the probe rows under the training sampling, 
     # the table is saved per start in the bucket and restored from it
     local shard pids=() res="$OUT/variance-$START" n="${VAR_GPUS:-4}" saved="$RLCKPT/state/variance-$START.json"
     if [ -s "$saved" ]; then cp "$saved" "$OUT/variance-$START.json"; log "variance: $START restored"; return 0; fi
-    python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell 6 --out "$OUT/probe.jsonl" | tee -a "$OUT/run.log"
+    python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell "${VAR_PER_CELL:-6}" --out "$OUT/probe.jsonl" \
+        | tee -a "$OUT/run.log"
     split -n "l/$n" -a 1 -d --additional-suffix=.jsonl "$OUT/probe.jsonl" "$OUT/probe-shard"
     for ((shard = 0; shard < n; shard++)); do serve "$shard" $((8000 + shard)) & pids+=($!); done
     for p in "${pids[@]}"; do wait "$p"; done
@@ -157,7 +158,8 @@ variance() {  # the start policy on the probe rows under the training sampling, 
 
 mix() {  # mix NAME CELLS: NAME's train rows from the pool by cell weights (variance.py), contamination-checked
     local name="$1" cells="$2"
-    [ -s "$OUT/probe.jsonl" ] || python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell 6 --out "$OUT/probe.jsonl"
+    [ -s "$OUT/probe.jsonl" ] || python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell "${VAR_PER_CELL:-6}" \
+        --out "$OUT/probe.jsonl"
     python3 "$HERE/variance.py" mix "$OUT/pool/train.jsonl" --cells "$cells" --exclude "$OUT/probe.jsonl" \
         --n "${MIX_ROWS:-800}" --out "$OUT/mix/$name/train.jsonl" | tee -a "$OUT/run.log"
     record "contamination-$name" "${EXEC[@]}" python "$HERE/contamination.py" "$OUT/mix/$name/train.jsonl" \
@@ -165,7 +167,7 @@ mix() {  # mix NAME CELLS: NAME's train rows from the pool by cell weights (vari
 }
 
 evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoint's adapter as a LoRA on the start)
-    local name="$1" s model lora="" port="${PORT:-8000}" gpu="${GPU:-0}" contract="$CONTRACT" kwargs="{}" tag
+    local name="$1" s model lora="" port="${PORT:-8000}" gpu="${GPU:-0}" contract="${EVAL_CONTRACT:-$CONTRACT}" kwargs="{}" tag
     shift
     data
     model="$MERGED"
@@ -187,13 +189,15 @@ evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoin
     fi
     [ "${DEPLOY:-0}" = 1 ] && kwargs='{"end_on_success": false}'
     serve "$gpu" "$port" "$lora"
+    local rows dir
     for s in "$@"; do
-        case "$s" in
-        main) rollouts "$model" "$OUT/data/eval/eval.jsonl" "$OUT/eval/$tag/main" "$contract" "$kwargs" "$port" ;;
-        rungs2) rollouts "$model" "$OUT/data/rungs2/eval.jsonl" "$OUT/eval/$tag/rungs2" "$contract" "$kwargs" "$port" ;;
-        full) rollouts "$model" "$OUT/data/full/eval.jsonl" "$OUT/eval/$tag/full" "$contract" "$kwargs" "$port" ;;
-        *) echo "unknown suite $s"; exit 2 ;;
-        esac
+        case "$s" in main) dir=eval ;; rungs2|full) dir="$s" ;; *) echo "unknown suite $s"; exit 2 ;; esac
+        rows="$OUT/data/$dir/eval.jsonl"
+        if [ -n "${EVAL_ROWS:-}" ]; then  # a slice (smoke tests): the suite's first EVAL_ROWS rows
+            head -n "$EVAL_ROWS" "$rows" > "$OUT/data/$dir/head$EVAL_ROWS.jsonl"
+            rows="$OUT/data/$dir/head$EVAL_ROWS.jsonl"
+        fi
+        rollouts "$model" "$rows" "$OUT/eval/$tag/$s" "$contract" "$kwargs" "$port"
     done
 }
 
@@ -214,7 +218,7 @@ judged() {  # judged NAME GPU PORT: the manifest's eval command (run.py judged-e
     MAXLEN=65536 serve "$gpu" "$port" "$lora"
     log "$tag: judged-eval ${args[*]}"
     record "$tag" env HALO_SCRATCH="$S" HF_HOME="$S/hf" ABC_DOCKER="sudo -E docker" \
-        "$HOME/.local/bin/uv" run --no-project --python 3.12 python abc-halo/run.py judged-eval "${args[@]}" \
+        "$HOME/.local/bin/uv" run --no-project --python 3.12 python abc-halo/run.py judged-eval "${args[@]}" ${JUDGED_ARGS:-} \
         > "$OUT/$tag.log" 2>&1 || true
     log "$tag: $(grep '^result' "$OUT/$tag.log" | tail -1)"
     stop_server "$port"
@@ -336,6 +340,21 @@ mix) mix "$2" "$3" ;;
 data) data ;;
 eval) shift; evaluate "$@" ;;
 final) start; final "$2" "$3" ;;
+smoke8)  # the long run's untested parts on 8x, small: variance (1 row a task, 8 servers) and auto mix weights, 3 steps
+    # on 6 ranks, a side eval and final on 2-row slices (judged on 2 items a split), under their own bucket prefix; beside
+    # final, the control's start and step 40 on the same rungs2 rows at the training sampling (T 1.0), 16 samples
+    start & a=$!; rows & b=$!; wait "$a"; wait "$b"
+    ( export RLCKPT="$S/rlckpt/smoke8" VAR_PER_CELL=1 VAR_GPUS=8 START=w1-2678
+      variance && cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START.json") && log "smoke8 cells: $cells" \
+      && MIX_ROWS=48 mix smoke8 "$cells" \
+      && TRAINERS=6 SERVER_GPU=6 EVAL_GPU=7 GROUPS=12 STEPS=3 EVAL_STEPS=3 EVAL_SUITES=rungs2 EVAL_ROWS=2 SAMPLES=2 \
+         TRAIN_ARGS="--save_steps=1 --rollout_actor_budget=96" train smoke8 "$OUT/mix/smoke8/train.jsonl" ) || log "smoke8: train part failed"
+    for port in 8000 8001 8002 8003 8004 8005 8006 8007; do stop_server "$port"; done   # every GPU free first
+    ( export RLCKPT="$S/rlckpt/smoke8" EVAL_ROWS=2 SAMPLES=2 JUDGED_ARGS="--rows 2"; final smoke8 3 ) & c=$!
+    ( GPU=6 PORT=8006 EVAL_CONTRACT="$CONFIG" TAG=-t1s16 SAMPLES=16 evaluate start rungs2 ) & d=$!
+    ( GPU=7 PORT=8007 EVAL_CONTRACT="$CONFIG" TAG=-t1s16 SAMPLES=16 evaluate ctl:step40 rungs2 ) & e=$!
+    wait "$c" || true; wait "$d" || true; wait "$e" || true
+    log "smoke8: done" ;;
 train) train "$2" "$3" ;;
 stop) stop_server "${2:-8000}" ;;
 *) echo "unknown step $1"; exit 2 ;;
