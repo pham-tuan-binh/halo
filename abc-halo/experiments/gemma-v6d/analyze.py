@@ -45,20 +45,21 @@ def runs(v6d_step: int, v6c_step: int) -> dict:
                     "dep20": {s: d / f"step{v6d_step}-deploy20" / s for s in SUITES}}}
 
 
-def compare(data: dict, metric, rng: random.Random) -> dict:
-    names = [n for n in NAMES if data.get(n)]
+def compare(data: dict, metric, rng: random.Random, order=NAMES, pairs=PAIRS) -> dict:
+    """Each adapter's value and interval, and the paired differences ``pairs``, over the keys all adapters share."""
+    names = [n for n in order if data.get(n)]
     keys = sorted(set.intersection(*(set(data[n]) for n in names))) if names else []
     if not keys:
         return {}
     flat = {n: metric([r for k in keys for r in data[n][k]]) for n in names}
     draws = {n: [] for n in names}
-    diffs = {f"{a}-{b}": [] for a, b in PAIRS if a in names and b in names}
+    diffs = {f"{a}-{b}": [] for a, b in pairs if a in names and b in names}
     for _ in range(BOOT):
         pick = rng.choices(keys, k=len(keys))
         vals = {n: metric([r for k in pick for r in data[n][k]]) for n in names}
         for n in names:
             draws[n].append(vals[n])
-        for a, b in PAIRS:
+        for a, b in pairs:
             if f"{a}-{b}" in diffs:
                 diffs[f"{a}-{b}"].append(vals[a] - vals[b])
     ci = lambda v: [float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5))]  # noqa: E731
@@ -108,16 +109,13 @@ def assert_turns(trs: list[dict]) -> dict:
             "share": asserts / turns if turns else float("nan"), "next_turn": dict(after)}
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--v6d-step", type=int, required=True)
-    p.add_argument("--v6c-step", type=int, default=2675)
-    p.add_argument("--json", type=Path)
-    a = p.parse_args()
+def report(rr: dict, judged: dict, names=NAMES, pairs=PAIRS) -> dict:
+    """Print the paired tables for adapters ``names`` (runs ``rr``; judged roots ``judged``, cap-20 contract) and
+    return them as a dict."""
     rng = random.Random(0)
-    rr = runs(a.v6d_step, a.v6c_step)
     out, rows = {}, []
     modes = (("dep20", "cap 20 deploy"), ("dep7", "cap 7 deploy"), ("std", "cap 7 standard"))
+    diff_keys = [f"{a}-{b}" for a, b in pairs]
 
     def add(label, res, unit):
         out[label] = res
@@ -125,28 +123,27 @@ def main() -> None:
                        if res and n in res["value"] else "-")
         d = lambda k: (f"{res['diff'][k]['delta']:+.3f} [{res['diff'][k]['ci'][0]:+.3f}, {res['diff'][k]['ci'][1]:+.3f}]"  # noqa: E731
                        if res and k in res["diff"] else "-")
-        rows.append(f"| {label} | {res.get('keys', '-') if res else '-'} {unit} | {f('w1')} | {f('v6c')} | {f('v6d')} | "
-                    f"{d('v6d-v6c')} | {d('v6d-w1')} |")
+        rows.append(f"| {label} | {res.get('keys', '-') if res else '-'} {unit} | " + " | ".join(f(n) for n in names)
+                    + " | " + " | ".join(d(k) for k in diff_keys) + " |")
+
+    def cmp_(data, metric):
+        return compare(data, metric, rng, names, pairs)
 
     for s_ in SUITES:
         for mode, ml in modes:
-            add(f"{cmp.SUITE_NAME[s_]}: final pass, {ml}", compare({n: cmp.by_row(cmp.episodes(rr[n][mode][s_]))
-                                                                   for n in rr}, cmp.m_pass, rng), "rows")
+            add(f"{cmp.SUITE_NAME[s_]}: final pass, {ml}", cmp_({n: cmp.by_row(cmp.episodes(rr[n][mode][s_]))
+                                                                for n in names}, cmp.m_pass), "rows")
         for mode, ml in modes[:2]:
-            add(f"{cmp.SUITE_NAME[s_]}: claim precision, {ml}", compare({n: cmp.by_row(cmp.episodes(rr[n][mode][s_]))
-                                                                        for n in rr}, cmp.m_claim, rng), "rows")
-    # Judged eval, seed 1, 200 items, on the cap-20 default contract (configs/signal-v3-cap20.yaml). v6c was judged
-    # only on the pilot contract, so it has no entry here.
-    judged = {"w1": R / "gemma-v6c/judged-cap20/judged/step2678-merged",
-              "v6d": R / f"gemma-v6d/abc-gv6d/judged/step{a.v6d_step}-merged"}
+            add(f"{cmp.SUITE_NAME[s_]}: claim precision, {ml}", cmp_({n: cmp.by_row(cmp.episodes(rr[n][mode][s_]))
+                                                                     for n in names}, cmp.m_claim), "rows")
     items = {n: cmp.judged_items(p) for n, p in judged.items() if p.exists()}
     for label, part in (("judged eval (cap-20 contract), all 200 items", None),
                         ("judged eval (cap-20 contract), held-out items", "fresh-heldout")):
-        add(label, compare({n: {k: [v] for k, v in its.items() if part is None or v["part"] == part}
-                            for n, its in items.items()}, cmp.m_pass, rng), "items")
+        add(label, cmp_({n: {k: [v] for k, v in its.items() if part is None or v["part"] == part}
+                         for n, its in items.items()}, cmp.m_pass), "items")
     tasks = sorted({e["task"] for s_ in SUITES for e in cmp.episodes(rr["w1"]["std"][s_])})
-    print("| metric | paired on | w1 (step 2678) | v6c | v6d | v6d − v6c | v6d − w1 |")
-    print("|---|---|---|---|---|---|---|")
+    print("| metric | paired on | " + " | ".join(names) + " | " + " | ".join(k.replace("-", " − ") for k in diff_keys) + " |")
+    print("|---|---|" + "---|" * (len(names) + len(diff_keys)))
     print("\n".join(rows))
 
     print("\n| deploy cap 20, by task | adapter | episodes | settled pass | done() claims | false claims | "
@@ -154,7 +151,7 @@ def main() -> None:
     print("|---|---|---|---|---|---|---|---|")
     by_task = {}
     for task in tasks:
-        for n in rr:
+        for n in names:
             eps = [e for s_ in SUITES for e in cmp.episodes(rr[n]["dep20"][s_]) if e["task"] == task and not e.get("invalid")]
             if not eps:
                 continue
@@ -174,7 +171,7 @@ def main() -> None:
     print("|---|---|---|---|---|---|")
     asserts = {}
     for mode, ml in modes[:2]:
-        for n in rr:
+        for n in names:
             trs = [t for s_ in SUITES for t in trajectories(rr[n][mode][s_])]
             if not trs:
                 continue
@@ -183,6 +180,20 @@ def main() -> None:
             nxt = ", ".join(f"{k} {v}" for k, v in sorted(r["next_turn"].items(), key=lambda x: -x[1])) or "-"
             print(f"| {ml} | {n} | {r['trajectories']} | {r['turns']} | {r['assert_error_turns']} ({r['share']:.3f}) | {nxt} |")
     out["assert_errors"] = asserts
+    return out
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--v6d-step", type=int, required=True)
+    p.add_argument("--v6c-step", type=int, default=2675)
+    p.add_argument("--json", type=Path)
+    a = p.parse_args()
+    # Judged eval, seed 1, 200 items, on the cap-20 default contract (configs/signal-v3-cap20.yaml). v6c was judged
+    # only on the pilot contract, so it has no entry here.
+    judged = {"w1": R / "gemma-v6c/judged-cap20/judged/step2678-merged",
+              "v6d": R / f"gemma-v6d/abc-gv6d/judged/step{a.v6d_step}-merged"}
+    out = report(runs(a.v6d_step, a.v6c_step), judged)
     if a.json:
         a.json.write_text(json.dumps(out, indent=1))
 
