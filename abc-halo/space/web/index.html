@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ABC code-as-policy</title>
+<title>ABC Code-as-Policy</title>
 <meta name="description" content="A vision-language model drives two robot arms in MuJoCo by writing Python. Scrub its recorded episodes in your browser, or take the controls.">
 <script type="importmap">{"imports": {"three": "./vendor/three/three.module.min.js", "three/OrbitControls.js": "./vendor/three/OrbitControls.js"}}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%235b9cf6%27/%3E%3C/svg%3E">
@@ -13,13 +13,13 @@
 </head>
 <body>
 <header class="bar">
-  <div class="name">ABC</div>
+  <div class="name">ABC Code-as-Policy</div>
   <button class="picker" id="picker" aria-haspopup="listbox" aria-expanded="false" title="Choose an episode">
     <span class="mark" id="pick-mark"></span><span class="t" id="pick-title"></span><span class="who" id="pick-who"></span><span class="caret" data-icon="down"></span>
   </button>
   <span class="grow"></span>
   <button class="primary" id="take" disabled data-icon="code" data-label="Take the controls: write the next cell yourself, in the real simulator"><span>Try it</span></button>
-  <button class="ib" id="about-btn" data-icon="help" data-label="About this page"></button>
+  <button class="ib end-glyph" id="about-btn" data-icon="help" data-label="About this page"></button>
 </header>
 
 <main>
@@ -39,7 +39,7 @@
   <button class="play" id="play" data-icon="play" data-label="Play (space)"></button>
   <span class="time" id="t-now">0.0 s</span>
   <div class="track" id="track" role="slider" tabindex="0" aria-label="Simulator time"></div>
-  <button class="ib" id="more-btn" data-icon="more" data-label="More" aria-haspopup="menu" aria-expanded="false"></button>
+  <button class="ib end-glyph" id="more-btn" data-icon="more" data-label="More" aria-haspopup="menu" aria-expanded="false"></button>
 </footer>
 
 <div class="expand" id="expand" hidden><div class="tp-body"><div class="tp-labels" id="tp-labels"></div><div class="tp-tracks" id="tp-tracks"></div></div></div>
@@ -84,7 +84,7 @@
 
 <div class="dialog" id="about" hidden role="dialog" aria-label="About this page">
   <button class="ib x" id="about-close" data-icon="close" data-label="Close"></button>
-  <h3>ABC code-as-policy</h3>
+  <h3>ABC Code-as-Policy</h3>
   <p>A vision-language model (Gemma 4 26B-A4B with a LoRA, post-trained with Halo) drives two robot arms in a MuJoCo simulator by writing one Python cell per turn. Each episode here is a real one, run again in the simulator.</p>
   <p>The large view is drawn in your browser from the recorded simulator state; it is not what the model saw. The frames under <span class="inline" data-icon="eye"></span> are the model's own input, and the timeline ticks mark when they were taken.</p>
   <ul class="legend">

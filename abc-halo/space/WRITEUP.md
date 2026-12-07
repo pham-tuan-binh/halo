@@ -1,5 +1,5 @@
 <!-- The writeup's text comes from the team; the viewer renders this file at /writeup.html. -->
-# ABC code-as-policy
+# ABC Code-as-Policy
 
 ## What and why
 
