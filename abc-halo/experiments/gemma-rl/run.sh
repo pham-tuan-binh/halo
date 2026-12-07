@@ -119,7 +119,7 @@ serve() {  # serve GPU PORT [LORA "name=dir ..."]: the merged start on GPU, adap
 
 rollouts() {  # rollouts MODEL ROWS RES CONTRACT KWARGS PORT
     local model="$1" rows="$2" res="$3" contract="$4" kwargs="$5" port="$6"
-    local saved="$RLCKPT/eval/${res#"$OUT"/eval/}"
+    local saved="$RLCKPT/${EVAL_PREFIX:-eval}/${res#"$OUT"/eval/}"
     if [ ! -f "$res.log" ] && grep -q run_done "$saved.log" 2>/dev/null; then
         sudo mkdir -p "$(dirname "$res")" && sudo cp -r "$saved" "$saved.log" "$(dirname "$res")/"
     fi
@@ -207,7 +207,8 @@ judged() {  # judged NAME GPU PORT: the manifest's eval command (run.py judged-e
     local name="$1" gpu="$2" port="$3" lora="" args tag
     tag="judged-$(echo "$name" | tr ':' '-')"
     [ "$name" = start ] && tag="judged-$START"
-    if [ -f "$RLCKPT/judged/$tag.done" ]; then log "$tag: done already"; return 0; fi
+    local jdir="$RLCKPT/${JUDGED_PREFIX:-judged}"
+    if [ -f "$jdir/$tag.done" ]; then log "$tag: done already"; return 0; fi
     args=(--model "$MERGED" --chat-template "$TEMPLATE" --reasoning-parser '' --seed 1
           "--base-url=http://127.0.0.1:$port/v1" --out "$OUT/judged/$tag")  # one token: the host wrapper drops --base-url tokens
     if [ "$name" != start ]; then
@@ -224,8 +225,7 @@ judged() {  # judged NAME GPU PORT: the manifest's eval command (run.py judged-e
     log "$tag: $(grep '^result' "$OUT/$tag.log" | tail -1)"
     stop_server "$port"
     if grep -q '^result' "$OUT/$tag.log"; then
-        sudo mkdir -p "$RLCKPT/judged" && sudo cp -r "$OUT/judged/$tag" "$OUT/$tag.log" "$RLCKPT/judged/" \
-            && sudo touch "$RLCKPT/judged/$tag.done"
+        sudo mkdir -p "$jdir" && sudo cp -r "$OUT/judged/$tag" "$OUT/$tag.log" "$jdir/" && sudo touch "$jdir/$tag.done"
     fi
 }
 
@@ -235,6 +235,16 @@ final() {  # final RUN STEP: the start against RUN's checkpoint STEP on the fixe
     # suites on a 4-GPU node
     local name="$1:step$2" pids=()
     data
+    if [ "$(nvidia-smi -L | wc -l)" -lt 4 ]; then  # one GPU: everything in turn on GPU 0
+        GPU=0 PORT=8000 evaluate start main rungs2 full
+        GPU=0 PORT=8000 evaluate "$name" main rungs2 full
+        GPU=0 PORT=8000 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate start main rungs2 full
+        GPU=0 PORT=8000 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$name" main rungs2 full
+        stop_server 8000
+        judged start 0 8004; judged "$name" 0 8005
+        log "final $name: done"
+        return 0
+    fi
     ( GPU=0 PORT=8000 evaluate start main rungs2 full ) & pids+=($!)
     ( GPU=1 PORT=8001 evaluate "$name" main rungs2 full ) & pids+=($!)
     ( GPU=2 PORT=8002 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate start main rungs2 full ) & pids+=($!)
@@ -348,6 +358,11 @@ mix) mix "$2" "$3" ;;
 data) data ;;
 eval) shift; evaluate "$@" ;;
 final) start; final "$2" "$3" ;;
+dryfinal)  # final on the control's step 40, 2-row slices and 2 judged items a split, under dryrun/ prefixes in the bucket
+    start
+    EVAL_ROWS=2 SAMPLES=2 JUDGED_ARGS="--rows 2" EVAL_PREFIX=dryrun/eval JUDGED_PREFIX=dryrun/judged final ctl 40
+    for d in "$OUT"/eval/*/; do log "dryfinal $(basename "$d"): $(for f in "$d"*.log; do printf '%s ' "$(basename "$f" .log)=$(grep -c run_done "$f")"; done)"; done
+    for f in "$OUT"/judged-*.log; do log "dryfinal $(basename "$f" .log): $(grep '^result' "$f" | tail -1)"; done ;;
 smoke8)  # the long run's untested parts on 8x, small: variance (1 row a task, 8 servers) and auto mix weights, 3 steps
     # on 6 ranks, a side eval and final on 2-row slices (judged on 2 items a split), under their own bucket prefix; beside
     # final, the control's start and step 40 on the same rungs2 rows at the training sampling (T 1.0), 16 samples

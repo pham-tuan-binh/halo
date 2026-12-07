@@ -35,6 +35,11 @@ file_mounts:
     store: gcs
     mode: MOUNT_CACHED
     persistent: true
+  ~/scratch/v6eckpt:              # smoke27's v6e SFT checkpoints (read only): START_CKPT=.../v6eckpt/stage2b/checkpoint-N
+    name: abc-gv6e-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
 
 envs:
   STEP: none
