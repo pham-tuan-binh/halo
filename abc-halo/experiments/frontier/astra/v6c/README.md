@@ -1,5 +1,7 @@
 # Corrected unaided robot training mix
 
+The first published wrist-recovery stage has a separate audited candidate. [Stage 1 results](STAGE-1.md)
+
 The held base restores all original goal-start records. The third review measures the camera prior under perturbation and compares every retained cell and observation with its source. [Third review and held base](REVIEW-3.md)
 
 The second review produced a separate, expanded candidate. Its report includes per-source restoration decisions, executed miss and recovery counts, and the outstanding teacher-data dependency. [Second review](REVIEW-2.md)

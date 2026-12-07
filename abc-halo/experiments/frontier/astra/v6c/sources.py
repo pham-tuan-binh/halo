@@ -11,4 +11,5 @@ SOURCES = {
     "v7-student": "teacher-v7/student",
     "v7-bottle": "teacher-v7/bottle",
     "v7-scratch": "teacher-v7/scratch",
+    "v7w-scratch": "teacher-v7w/scratch",
 }

@@ -21,12 +21,19 @@ MISS = re.compile(
 GAP_PRINT = re.compile(r"(?mi)^(?:finger gap(?: after lifting)?|receiver gap) \(mm\): ([\d.]+)$")
 
 
-def records(root, v7):
+OK_MOTION = re.compile(r"(?m)^\s*\d+\. ok \|")
+OK_CELL = re.compile(r"(?m)^Cell \d+ status: ok$")
+BRANCH = re.compile(r"(?m)^(?:correcting|close enough)$")
+
+
+def records(root, v7, v7w=None):
     data = {}
     src = [
         (p.stem if p.stem.startswith("v6b-") else "v6-" + p.stem, p) for p in root.glob("*.jsonl")
     ]
     src += [(p.name.removesuffix("-records.xz"), p) for p in v7.glob("v7-*-records.xz")]
+    if v7w is not None:
+        src.append(("v7w-scratch", v7w))
     for stage, path in src:
         with lzma.open(path, "rt") if path.suffix == ".xz" else path.open() as f:
             for line in f:
@@ -46,7 +53,7 @@ def current_observation(msg):
     return user_text(msg), cams
 
 
-def audit_episode(row, record):
+def audit_episode(row, record, witnesses=None):
     ms = json.loads(row["messages"])
     phases, arm, passed = record
     replies = [m["content"] for m in ms if m["role"] == "assistant"]
@@ -72,30 +79,70 @@ def audit_episode(row, record):
     hand_z = []
     held = set()
     receiver_failures = set()
+    rises = set()
+    descents = set()
+    entered_closes = set()
+    checked_closes = set()
+    shifts = set()
+    probes = set()
     for i, (reply, phase, (text, cams)) in enumerate(zip(replies, phases, obs, strict=True)):
         prose, _, code = reply.partition("```python")
         code = code.rsplit("```", 1)[0]
         hand = state(text, arm) if arm else None
         hand_z.append(hand[0][2] if hand else None)
-        if phase == "wrist_grasp":
-            assert "wrist" in cams, row["id"]
+        feedback = obs[i + 1][0] if i + 1 < len(obs) else ""
+        next_hand = state(feedback, arm) if arm else None
+        moved = bool(OK_CELL.search(feedback) and OK_MOTION.search(feedback))
+        if phase == "wrist_grasp" and "wrist" not in cams:
+            c["wrist_preclose_observation_missing"] += 1
+        if phase == "wrist_grasp" and "wrist" in cams:
             c["wrist_preclose_turns"] += 1
             if DIRECT_CLOSE.search(code):
                 c["wrist_preclose_positive"] += 1
+                gap = GAP_PRINT.search(feedback)
+                if moved and gap:
+                    entered_closes.add(i)
+                    if float(gap[1]) > 4 and next_hand and next_hand[1] > 4:
+                        checked_closes.add(i)
             else:
                 assert (
                     "closing now would miss" in prose
                     or "Not lined up: the wrist" in prose
                     or "Three times the wrist view" in reply
+                    or "not centred between the fingertips" in prose
                 ), (row["id"], reply)
                 negatives.add(i)
+                if "Three times the wrist view" in prose:
+                    c["negative_terminal_honest_stop"] += 1
                 if "does not show" in prose and "at all" in prose:
                     c["negative_explicitly_absent"] += 1
-                elif "not between the fingers" in prose:
+                elif (
+                    "not between the fingers" in prose
+                    or "not centred between the fingertips" in prose
+                ):
                     c["negative_explicitly_offcentre"] += 1
-                if i + 1 < len(obs):
+                if "wpose = [" in code and "wrist frame poses:" in code:
+                    if moved and "wrist frame poses:" in feedback:
+                        probes.add(i)
+                elif i + 1 < len(obs):
                     assert re.search(r"\(p\[0\], p\[1\], \w+\)", code), row["id"]
                     c["negative_commanded_rise_at_same_xy"] += 1
+        if (
+            phase in {"wrist_grasp", "wrist_fix"}
+            and re.search(r"\(p\[0\], p\[1\], \w+\)", code)
+            and moved
+            and hand
+            and next_hand
+            and next_hand[0][2] > hand[0][2]
+        ):
+            rises.add(i)
+        if phase == "wrist_fix" and "np.linalg.solve(Jw," in code and moved:
+            if "wrist map:" in feedback and "shift (m):" in feedback and hand and next_hand:
+                if hand[0][:2] != next_hand[0][:2]:
+                    shifts.add(i)
+        if phase in PICKUP and moved and BRANCH.search(feedback) and hand and next_hand:
+            if next_hand[0][2] < hand[0][2]:
+                descents.add(i)
         if i:
             lastcode = replies[i - 1].partition("```python")[2]
             previous_closed = bool(DIRECT_CLOSE.search(lastcode)) and (
@@ -115,7 +162,16 @@ def audit_episode(row, record):
                 text,
             ):
                 receiver_failures.add(i)
-            if MISS.search(prose):
+            standalone_empty_lift = (
+                phase == "lifted"
+                and phases[i - 1] == "grasp"
+                and hand
+                and hand[1] <= 4
+                and OK_CELL.search(text)
+                and OK_MOTION.search(text)
+                and not previous_closed
+            )
+            if MISS.search(prose) or standalone_empty_lift:
                 # A slip after a standalone lift is a later failure, not a failed close.
                 if previous_closed:
                     failed.add(i)
@@ -150,6 +206,34 @@ def audit_episode(row, record):
                         r"(?:go|goto|move_to|step_to)\(\([^\n]+err\[0\][^\n]+err\[1\]", selected
                     ):
                         xy_actions.add(i)
+    # A strict witness is a single pickup attempt. A new negative or another
+    # executed wrist close ends it. A top read may change its XY estimate by zero.
+    # Reapproach requires a successful map-check branch and an observed descent.
+    strict = []
+    for n in sorted(negatives):
+        end = min((k for k in negatives | entered_closes if k > n), default=len(replies))
+        for z in sorted(k for k in rises if n <= k < end):
+            for t in sorted(k for k in target_reads if z < k < end):
+                if hand_z[t] is None or hand_z[t] <= hand_z[z]:
+                    continue
+                d = next((k for k in sorted(descents) if t <= k < end), None)
+                if d is not None and end in checked_closes and hand_z[end] < hand_z[t]:
+                    strict.append((n, z, t, d, end))
+                    break
+            else:
+                continue
+            break
+    c["wrist_probe_turns"] = len(probes)
+    c["wrist_directed_lateral_shift_turns"] = len(shifts)
+    c["wrist_directed_lateral_shift_episodes"] = int(bool(shifts))
+    c["strict_completed_sequences_before_settled_filter"] = len(strict)
+    c["strict_settled_pass_sequences"] = len(strict) if passed else 0
+    c["strict_settled_pass_episodes"] = int(bool(strict) and passed)
+    c["strict_settled_pass_no_later_pickup_episodes"] = int(
+        passed and any(not any(k > seq[-1] for k in negatives | entered_closes) for seq in strict)
+    )
+    if witnesses is not None and passed:
+        witnesses.extend([[k + 1 for k in seq] for seq in strict])
     misses = failed | receiver_failures | negatives
     for label, indices in (
         ("empty_close", failed),
@@ -192,38 +276,76 @@ def main():
     ap.add_argument("directory", type=Path)
     ap.add_argument("--v6-records", type=Path, default=Path("data/teacher-v6b/records"))
     ap.add_argument("--v7-records", type=Path, default=Path("runs/frontier-astra/v6c/revised"))
+    ap.add_argument("--v7w-records", type=Path)
+    ap.add_argument("--source-rows", type=Path, help="Audit this raw v7w export as one layer.")
+    ap.add_argument("--output", type=Path)
     args = ap.parse_args()
-    rec = records(args.v6_records, args.v7_records)
+    rec = records(args.v6_records, args.v7_records, args.v7w_records)
     report = {}
-    for split in ("train", "validation"):
-        path = args.directory / (split + ".jsonl.xz")
+    files = (
+        [("source", args.source_rows)]
+        if args.source_rows
+        else [(s, args.directory / (s + ".jsonl.xz")) for s in ("train", "validation")]
+    )
+    for split, path in files:
         with path.open("rb") as fh:
             sha = hashlib.file_digest(fh, "sha256").hexdigest()
         all_counts = Counter()
         by_tag = {}
         by_rung = {}
+        by_task = {}
         examples = []
+        strict_examples = []
         with lzma.open(path, "rt") as f:
             for line in f:
                 r = json.loads(line)
                 if r["row_kind"] != "episode":
                     continue
-                tag = r["mix_tag"]
-                c = audit_episode(r, rec[tag, r["episode"]])
+                tag = r.get("mix_tag", "v7w-scratch")
+                witness = []
+                c = audit_episode(r, rec[tag, r.get("source_episode", r["episode"])], witness)
                 all_counts.update(c)
                 by_tag.setdefault(tag, Counter()).update(c)
                 by_rung.setdefault(r["rung"], Counter()).update(c)
+                by_task.setdefault(r["task"], Counter()).update(c)
                 if c["either_miss_then_raised_fresh_pick_read_and_pass"]:
                     examples.append(r["id"])
+                if witness:
+                    strict_examples.append(
+                        {
+                            "id": r["id"],
+                            "seed": r["seed"],
+                            "task": r["task"],
+                            "source": tag,
+                            "rung": r["rung"],
+                            "turns": witness,
+                        }
+                    )
+        for key, groups in [("source", by_tag), ("rung", by_rung), ("task", by_task)]:
+            for value, counter in groups.items():
+                counter["strict_settled_pass_unique_seeds"] = len(
+                    {x["seed"] for x in strict_examples if x[key] == value}
+                )
+        all_counts["strict_settled_pass_unique_seeds"] = len({x["seed"] for x in strict_examples})
         report[split] = {
             "sha256": sha,
             "total": all_counts,
             "by_source": by_tag,
             "by_rung": by_rung,
+            "by_task": by_task,
             "success_examples": examples,
+            "strict_examples": strict_examples,
+            "strict_witness_turn_order": [
+                "negative_wrist",
+                "executed_rise",
+                "fresh_top",
+                "executed_reapproach",
+                "positive_wrist_and_close",
+            ],
         }
         print(split, dict(all_counts), flush=True)
-    (args.directory / "recovery.json").write_text(json.dumps(report, indent=2) + "\n")
+    dest = args.output or (args.directory / "recovery.json")
+    dest.write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

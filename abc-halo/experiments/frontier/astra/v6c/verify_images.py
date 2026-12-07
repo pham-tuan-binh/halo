@@ -9,8 +9,10 @@ import struct
 import subprocess
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 
+from PIL import Image
 from sources import SOURCES
 
 REMOTE = {tag: f"gs://abc-teacher-v6-0/{root}/sft-c3" for tag, root in SOURCES.items()}
@@ -21,6 +23,18 @@ def png_size(header):
     if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
         raise ValueError("Invalid PNG header")
     return struct.unpack(">II", header[16:24])
+
+
+def sample_pixels(data):
+    with Image.open(BytesIO(data)) as image:
+        if image.format != "PNG" or image.size != SIZE:
+            raise ValueError(
+                f"Unexpected sample format or dimensions: {image.format}, {image.size}"
+            )
+        extrema = image.convert("RGB").getextrema()
+        if all(lo == hi for lo, hi in extrema):
+            raise ValueError("Uniform sample image")
+    return {"sha256": hashlib.sha256(data).hexdigest(), "rgb_extrema": extrema}
 
 
 def inventory(index_dir, tag, refresh):
@@ -106,7 +120,7 @@ def check_remote(tag, refs, index_dir, refresh):
     )
     if tuple(reversed(manifest["environment_kwargs"]["image_size"])) != SIZE:
         raise ValueError(f"Unexpected image geometry in {tag} renderer manifest")
-    # Check actual PNG headers for each delivered camera represented in this root.
+    # Decode a complete PNG from each camera represented in this source.
     samples = {}
     for name in sorted(refs):
         camera = (
@@ -118,12 +132,12 @@ def check_remote(tag, refs, index_dir, refresh):
         )
         if camera not in samples:
             samples[camera] = name
-    for name in samples.values():
-        header = subprocess.check_output(
-            ["gcloud", "storage", "cat", "--range=0-23", stage + "/images/" + name]
+    pixels = {
+        camera: sample_pixels(
+            subprocess.check_output(["gcloud", "storage", "cat", stage + "/images/" + name])
         )
-        if png_size(header) != SIZE:
-            raise ValueError(f"Unexpected image dimensions in {tag}/{name}")
+        for camera, name in samples.items()
+    }
 
     return {
         "references": sum(refs.values()),
@@ -131,6 +145,7 @@ def check_remote(tag, refs, index_dir, refresh):
         "distinct_bytes": total_bytes,
         "renderer_dimensions": SIZE,
         "sampled_headers": samples,
+        "decoded_samples": pixels,
         "inventory_sha256": hashlib.sha256(index.read_bytes()).hexdigest(),
     }
 
@@ -144,12 +159,14 @@ def check_local(refs, root):
         if size != SIZE or path.stat().st_size <= 24:
             raise ValueError(f"Invalid image {path}: {size}")
         total += path.stat().st_size
+    sample = min(refs)
     return {
         "references": sum(refs.values()),
         "distinct": len(refs),
         "distinct_bytes": total,
         "individual_headers_checked": len(refs),
         "dimensions": SIZE,
+        "decoded_sample": {"name": sample, **sample_pixels((root / sample).read_bytes())},
     }
 
 

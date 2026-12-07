@@ -6,9 +6,12 @@ import hashlib
 import json
 import lzma
 from collections import Counter, defaultdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 BASE = Path("runs/frontier-astra/v6c")
+WRIST_TAG = "v7w-scratch"
+WRIST_ROWS = BASE / "v7w-inputs/v7w-rows.xz"
+WRIST_IMAGES = PurePosixPath("/home/gcpuser/abc-runs/teacher-v7w/scratch/sft/images")
 
 
 def rows(path):
@@ -26,7 +29,7 @@ def key(row, tag=None):
     # The additional perception rows are read from the full pre-selection gwarm file.
     if row.get("mix_source") == "gemma-warm/additional-perception":
         stage = "additional/gwarm"
-    return stage, row["id"]
+    return stage, row.get("source_id", row["id"]) if stage == WRIST_TAG else row["id"]
 
 
 def pieces(text):
@@ -60,6 +63,37 @@ def normalized_input(m, tag):
         else:
             parts.append(part)
     return {**m, "content": parts}
+
+
+def check_wrist_images(original, delivered, episode):
+    if isinstance(original["content"], str):
+        return 0
+    n = 0
+    for a, b in zip(original["content"], delivered["content"], strict=True):
+        if a["type"] != "image":
+            continue
+        relative = PurePosixPath(a["image"]).relative_to(WRIST_IMAGES)
+        if (
+            len(relative.parts) != 3
+            or relative.parts[:2] != (episode, "images")
+            or relative.suffix != ".png"
+            or b["image"] != f"/MIX/images/{WRIST_TAG}/{relative}"
+        ):
+            raise ValueError(f"Invalid v7w source image mapping {a} -> {b}")
+        n += 1
+    return n
+
+
+def trace_observations(ms):
+    """Extract recorded post-cell robot-state text; camera root or policy prose cannot affect it."""
+    states = []
+    for turn in ms[3::2]:
+        text = "\n".join(p["text"] for p in turn["content"] if p["type"] == "text")
+        _, sep, tail = text.partition("# Robot state\n")
+        if not sep:
+            raise ValueError("Source cell lacks recorded robot state")
+        states.append(tail.partition("\n\n")[0])
+    return states
 
 
 def correction_path(code):
@@ -96,6 +130,12 @@ def count_row(original, delivered, totals, strict_goals=False):
     stage = delivered["mix_tag"]
     if stage == "v6-goal" and delivered != original and strict_goals:
         raise ValueError(f"Original goal row changed: {delivered['id']}")
+    if stage == WRIST_TAG:
+        if delivered.get("source_episode", delivered["episode"]) != original["episode"]:
+            raise ValueError(f"Wrong v7w source episode for {delivered['id']}")
+        for field in ("row_kind", "task", "seed", "family", "rung", "sdk_profile"):
+            if delivered[field] != original[field]:
+                raise ValueError(f"Changed source {field} for {delivered['id']}")
     old = json.loads(original["messages"])
     new = json.loads(delivered["messages"])
     counts = Counter(rows=1)
@@ -118,6 +158,10 @@ def count_row(original, delivered, totals, strict_goals=False):
         if a["role"] != "assistant":
             if normalized_input(a, stage) != normalized_input(b, stage):
                 raise ValueError(f"Changed {a['role']} input at {delivered['id']}/{i}")
+            if stage == WRIST_TAG:
+                counts["source_image_paths_exactly_mapped"] += check_wrist_images(
+                    a, b, original["episode"]
+                )
             counts["matched_" + a["role"] + "_inputs"] += 1
             continue
         if original["row_kind"] != "episode":
@@ -187,7 +231,14 @@ def audit(out, strict):
 
     inputs = [(BASE / "source.jsonl", None), (BASE / "fixed/v7-scratch.jsonl.xz", "v7-scratch")]
     inputs += [(BASE / f"revised/v7-{s}.jsonl.xz", f"v7-{s}") for s in ("student", "bottle")]
-    inputs += [(Path("data/gemma-warm/train.jsonl"), "additional/gwarm")]
+    inputs += [(Path("data/gemma-warm/train.jsonl"), "additional/gwarm"), (WRIST_ROWS, WRIST_TAG)]
+    wrist_episodes = {
+        r.get("source_episode", r["episode"])
+        for (tag, _), (_, r) in dest.items()
+        if tag == WRIST_TAG
+    }
+    held_observations = defaultdict(list)
+    wrist_input_sha = digest(WRIST_ROWS) if wrist_episodes else None
     by_split = {s: defaultdict(Counter) for s in ("train", "validation")}
     for path, tag in inputs:
         if tag and not any(k[0] == tag for k in dest):
@@ -198,7 +249,27 @@ def audit(out, strict):
                 raise ValueError(f"Original goal row missing: {original['id']}")
             if target:
                 split, row = target
-                count_row(original, row, by_split[split][row["mix_tag"]], strict_goals=strict)
+                counts = by_split[split][row["mix_tag"]]
+                count_row(original, row, counts, strict_goals=strict)
+                if (
+                    original.get("row_kind") != "episode"
+                    or original["episode"] not in wrist_episodes
+                ):
+                    continue
+                if tag != WRIST_TAG:
+                    held_observations[original["episode"]].append(
+                        trace_observations(json.loads(original["messages"]))
+                    )
+                    continue
+                prior = held_observations.get(original["episode"], [])
+                if prior:
+                    states = trace_observations(json.loads(row["messages"]))
+                    for previous in prior:
+                        if not any(a != b for a, b in zip(previous, states, strict=False)):
+                            raise ValueError(
+                                f"No distinct recorded post-cell state in overlapping v7w source: {row['id']}"
+                            )
+                    counts["source_episode_collisions_with_distinct_recorded_state"] += 1
     if dest:
         raise ValueError(f"Missing {len(dest)} original rows, e.g. {next(iter(dest))}")
 
@@ -215,6 +286,10 @@ def audit(out, strict):
         "modified_cells_with_new_execution_record": 0,
         "comparison": "UTF-8 bytes inside each Python fence, original source transcript. Input comparison allows image-root relocation only. Static branch equivalence is not a rerun.",
     }
+    if wrist_input_sha:
+        if digest(WRIST_ROWS) != wrist_input_sha:
+            raise ValueError("Wrist source changed during audit")
+        report["v7w_source_sha256"] = wrist_input_sha
     if any(digest(out / name) != value for name, value in sums.items()):
         raise ValueError("Splits changed during audit")
     (out / "provenance.json").write_text(json.dumps(report, indent=2) + "\n")
