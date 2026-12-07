@@ -11,6 +11,7 @@
 #   bash abc-halo/experiments/gemma-rl/run.sh mix NAME CELLS     # NAME's train rows: CELLS "task_glob=weight,..." (variance.py)
 #   bash abc-halo/experiments/gemma-rl/run.sh eval NAME SUITE... # NAME start | RUN:stepN (adapter served as LoRA on the start)
 #   bash abc-halo/experiments/gemma-rl/run.sh train RUN ROWS     # 2 trainers + the server on GPU 3; EVAL_STEPS evaluated on GPU 2
+#   bash abc-halo/experiments/gemma-rl/run.sh final RUN STEP     # start vs RUN:stepSTEP: standard + deployment cap 20 suites, judged
 #
 # Environment: START (name, default w1-2678), START_CKPT (its SFT checkpoint dir, default the first warm start's
 # step 2678 in the bucket mount), OUT (<scratch>/abc-runs/gemma-rl), CONFIG (configs/grpo-gemma4-rl.yaml), STEPS
@@ -196,6 +197,47 @@ evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoin
     done
 }
 
+judged() {  # judged NAME GPU PORT: the manifest's eval command (run.py judged-eval, seed 1) on NAME (start, or RUN:stepN
+    # as the LoRA "tuned" on the start), through our own server on GPU/PORT; per-item files saved to the bucket
+    local name="$1" gpu="$2" port="$3" lora="" args tag
+    tag="judged-$(echo "$name" | tr ':' '-')"
+    [ "$name" = start ] && tag="judged-$START"
+    if [ -f "$RLCKPT/judged/$tag.done" ]; then log "$tag: done already"; return 0; fi
+    args=(--model "$MERGED" --chat-template "$TEMPLATE" --reasoning-parser '' --seed 1
+          --base-url "http://127.0.0.1:$port/v1" --out "$OUT/judged/$tag")
+    if [ "$name" != start ]; then
+        local run="${name%%:*}" step="${name##*:step}"
+        sudo mkdir -p "$S/adapters/$run-$step" && sudo cp "$RLCKPT/$run/checkpoint-$step"/adapter_* "$S/adapters/$run-$step/"
+        lora="tuned=$S/adapters/$run-$step"
+        args+=(--adapter "$S/adapters/$run-$step")
+    fi
+    MAXLEN=65536 serve "$gpu" "$port" "$lora"
+    log "$tag: judged-eval ${args[*]}"
+    record "$tag" env HALO_SCRATCH="$S" HF_HOME="$S/hf" ABC_DOCKER="sudo -E docker" \
+        "$HOME/.local/bin/uv" run --no-project --python 3.12 python abc-halo/run.py judged-eval "${args[@]}" \
+        > "$OUT/$tag.log" 2>&1 || true
+    log "$tag: $(grep '^result' "$OUT/$tag.log" | tail -1)"
+    stop_server "$port"
+    if grep -q '^result' "$OUT/$tag.log"; then
+        sudo mkdir -p "$RLCKPT/judged" && sudo cp -r "$OUT/judged/$tag" "$OUT/$tag.log" "$RLCKPT/judged/" \
+            && sudo touch "$RLCKPT/judged/$tag.done"
+    fi
+}
+
+final() {  # final RUN STEP: the start against RUN's checkpoint STEP on the fixed rows, standard (detector on, cap 7) and
+    # deployment cap 20 (cap 7 comes from the side evals), then the judged eval of both; GPUs 0-3 for the suites, 4-5
+    # for the judged evals (one after the other: they share the throwaway episode containers' names)
+    local name="$1:step$2" pids=()
+    data
+    ( GPU=0 PORT=8000 evaluate start main rungs2 full ) & pids+=($!)
+    ( GPU=1 PORT=8001 evaluate "$name" main rungs2 full ) & pids+=($!)
+    ( GPU=2 PORT=8002 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate start main rungs2 full ) & pids+=($!)
+    ( GPU=3 PORT=8003 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$name" main rungs2 full ) & pids+=($!)
+    ( judged start 4 8004; judged "$name" 5 8005 ) & pids+=($!)
+    for p in "${pids[@]}"; do wait "$p" || true; done
+    log "final $name: done"
+}
+
 newest() {  # newest complete checkpoint (trainer_state.json is written last) under $1
     local d
     for d in "$1"/checkpoint-*; do if [ -f "$d/trainer_state.json" ]; then echo "$d"; fi; done | sort -t- -k2 -n | tail -1
@@ -293,6 +335,7 @@ variance) variance ;;
 mix) mix "$2" "$3" ;;
 data) data ;;
 eval) shift; evaluate "$@" ;;
+final) start; final "$2" "$3" ;;
 train) train "$2" "$3" ;;
 stop) stop_server "${2:-8000}" ;;
 *) echo "unknown step $1"; exit 2 ;;
