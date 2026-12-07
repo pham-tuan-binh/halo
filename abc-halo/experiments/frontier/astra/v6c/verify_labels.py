@@ -28,7 +28,7 @@ MARKER = "<|turn>model\n"
 PREFIX = MARKER + "<|channel>thought\n<channel|>"
 
 
-def check(row, real=False, image_root=None):
+def check(row, real=False, image_root=None, receipt=None):
     messages = json.loads(row["messages"])
     replies = [m["content"].strip() for m in messages if m["role"] == "assistant"]
     history = []
@@ -89,6 +89,22 @@ def check(row, real=False, image_root=None):
     for (a, b), reply in zip(spans, replies, strict=True):
         body = tokenizer.backend_tokenizer.decode(expanded[a:b], skip_special_tokens=False)
         assert body == PREFIX + reply + "<turn|>", (row["id"], a, b, body[:95])
+    if receipt is not None:
+        assert real and len(paths) == len(example["images"])
+        end = int(spans[-1][1])
+        receipt.update(
+            row=row["id"],
+            images=len(paths),
+            canonical_tokens=row["tokens_exact"],
+            actual_tokens=len(expanded),
+            remaining_tokens=24576 - len(expanded),
+            assistant_spans=len(spans),
+            trained_tokens=int(trained.sum()),
+            final_label_end_exclusive=end,
+            final_label_token=tokenizer.decode([expanded[end - 1]], skip_special_tokens=False),
+            untrained_trailing_text=tokenizer.decode(expanded[end:], skip_special_tokens=False),
+            real_input_ids_and_labels_match=True,
+        )
     return len(spans), len(expanded), int(trained.sum()), row["tokens_exact"]
 
 
@@ -125,6 +141,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("directory", type=Path)
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--real-row", help="Check only this exact row ID using its original images.")
     args = p.parse_args()
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
     torch.set_num_threads(1)
@@ -147,6 +164,22 @@ if __name__ == "__main__":
     )["input_ids"][0].tolist()
     paths = [args.directory / (name + ".jsonl.xz") for name in ("train", "validation")]
     digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+    if args.real_row:
+        matches = []
+        for path in paths:
+            with lzma.open(path, "rt") as f:
+                for row in map(json.loads, f):
+                    if row["id"] == args.real_row:
+                        matches.append((path, row))
+        if len(matches) != 1:
+            raise ValueError(f"Expected one row with ID {args.real_row!r}, found {len(matches)}")
+        path, row = matches[0]
+        receipt = {"split": path.name, "sha256": digests[path.name]}
+        check(row, True, args.directory, receipt)
+        assert digests[path.name] == hashlib.sha256(path.read_bytes()).hexdigest()
+        (args.directory / "real-row-audit.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        print(json.dumps(receipt))
+        sys.exit(0)
     report = {
         "sha256": digests,
         "splits": {},
