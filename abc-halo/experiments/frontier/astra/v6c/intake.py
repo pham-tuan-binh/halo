@@ -49,9 +49,56 @@ def rank(row):
     return hashlib.sha256(row["id"].encode()).digest()
 
 
+def write_mixed_splits(out, added, held_counts, held_ids):
+    pool = defaultdict(list)
+    for r in rows(Path("data/gemma-warm/train.jsonl")):
+        if (
+            r["row_kind"] == "perception"
+            and r["sdk_profile"] == "minimal_v2_unaided"
+            and not r.get("redacted")
+            and not r.get("unseen_image_readings")
+            and r["id"] not in held_ids
+            and 0 <= r["seed"] < 10000
+            and r["tokens_exact"] + 1 <= 24576
+        ):
+            pool["validation" if is_validation(r["seed"]) else "train"].append(r)
+    by_split = {}
+    hashes = {}
+    for split in HELD:
+        new_rows = sorted(added[split], key=lambda r: r["id"])
+        qa = (
+            round((held_counts[split]["episode"] + len(new_rows)) * 0.35 / 0.65)
+            - held_counts[split]["perception"]
+        )
+        questions = sorted(pool[split], key=rank)[:qa]
+        assert len(questions) == qa and qa >= 0
+        counts = Counter(r["family"] + "/" + r["rung"] for r in new_rows)
+        for r in questions:
+            r.update(mix_tag="gwarm", mix_source="gemma-warm/additional-perception")
+            normalize_images(r, "gwarm", "abc-halo/data/gemma-warm/images")
+        dest = out / (split + ".jsonl.xz")
+        temp = dest.with_suffix(".tmp")
+        # Concatenated XZ streams preserve every original base row and its order.
+        shutil.copyfile(BASE / "executed" / dest.name, temp)
+        with lzma.open(temp, "at", preset=2) as f:
+            for r in new_rows + questions:
+                assert r["id"] not in held_ids
+                held_ids.add(r["id"])
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        temp.replace(dest)
+        by_split[split] = {
+            "stage_rows": len(new_rows),
+            "additional_perception": qa,
+            "stage_by_family_rung": counts,
+            "base_rows": sum(held_counts[split].values()),
+        }
+        hashes[dest.name] = digest(dest)
+    return by_split, hashes
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--stage", choices=("v7w", "v7w2"), default="v7w")
+    ap.add_argument("--stage", choices=("v7w", "v7w2", "v7w2b"), default="v7w")
     ap.add_argument(
         "--provisional",
         action="store_true",
@@ -59,6 +106,10 @@ def main():
     )
     args = ap.parse_args()
     stage = args.stage
+    if stage == "v7w2b":
+        from intake_recovery import intake_stage2b  # noqa: PLC0415
+
+        return intake_stage2b(args.provisional)
     tag = stage + "-scratch"
     inputs = BASE / (stage + "-inputs")
     second_stage = stage == "v7w2"
@@ -179,49 +230,7 @@ def main():
         temp.replace(candidate)
         print(f"{len(source_ids)} native rows eligible for the displacement audit")
         return
-    pool = defaultdict(list)
-    for r in rows(Path("data/gemma-warm/train.jsonl")):
-        if (
-            r["row_kind"] == "perception"
-            and r["sdk_profile"] == "minimal_v2_unaided"
-            and not r.get("redacted")
-            and not r.get("unseen_image_readings")
-            and r["id"] not in held_ids
-            and 0 <= r["seed"] < 10000
-            and r["tokens_exact"] + 1 <= 24576
-        ):
-            pool["validation" if is_validation(r["seed"]) else "train"].append(r)
-    by_split = {}
-    hashes = {}
-    for split in HELD:
-        new_rows = sorted(added[split], key=lambda r: r["id"])
-        qa = (
-            round((held_counts[split]["episode"] + len(new_rows)) * 0.35 / 0.65)
-            - held_counts[split]["perception"]
-        )
-        questions = sorted(pool[split], key=rank)[:qa]
-        assert len(questions) == qa and qa >= 0
-        counts = Counter(r["family"] + "/" + r["rung"] for r in new_rows)
-        for r in questions:
-            r.update(mix_tag="gwarm", mix_source="gemma-warm/additional-perception")
-            normalize_images(r, "gwarm", "abc-halo/data/gemma-warm/images")
-        dest = out / (split + ".jsonl.xz")
-        temp = dest.with_suffix(".tmp")
-        # Concatenated XZ streams preserve every original base row and its order.
-        shutil.copyfile(BASE / "executed" / dest.name, temp)
-        with lzma.open(temp, "at", preset=2) as f:
-            for r in new_rows + questions:
-                assert r["id"] not in held_ids
-                held_ids.add(r["id"])
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        temp.replace(dest)
-        by_split[split] = {
-            "stage_rows": len(new_rows),
-            "additional_perception": qa,
-            "stage_by_family_rung": counts,
-            "base_rows": sum(held_counts[split].values()),
-        }
-        hashes[dest.name] = digest(dest)
+    by_split, hashes = write_mixed_splits(out, added, held_counts, held_ids)
     result = {
         "base": HELD,
         "sha256": hashes,

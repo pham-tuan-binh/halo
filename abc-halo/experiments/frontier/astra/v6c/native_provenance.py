@@ -26,7 +26,7 @@ def rgb_digest(url, token):
         return rgb.size, hashlib.sha256(rgb.tobytes()).digest()
 
 
-def compare(row, token, pieces):
+def compare(row, token, pieces, require_settled_stop=False):
     stage = row["mix_tag"].removesuffix("-scratch")
     episode = row["source_episode"]
     store = f"https://storage.googleapis.com/abc-teacher-v6-0/teacher-{stage}/scratch/"
@@ -45,6 +45,19 @@ def compare(row, token, pieces):
     )
     assert messages[0] == {"role": "system", "content": expected_system}
     counts = Counter(complete_native_episodes=1, native_system_prompts=1)
+    if require_settled_stop:
+        stop = turns[-1]["cell"]
+        if not (
+            native["final"]["settled_success"] is True
+            and native["terminal_reason"] == "agent_done"
+            and stop["done_requested"]
+            and stop["done_message"]
+            and not stop["done_message"].startswith("Not completed")
+        ):
+            raise ValueError(
+                f"Stage 2b native run lacks a settled pass and executed success stop: {episode}"
+            )
+        counts["native_settled_pass_and_executed_success_stop"] += 1
     obs = native["reset"]["observation"]
     dt = native["scene_config"]["physics_dt_s"]
     prefix = PurePosixPath("/MIX/images") / row["mix_tag"] / episode
@@ -106,7 +119,8 @@ def audit_native(out, new_rows, workers, pieces):
     totals = {"train": Counter(), "validation": Counter()}
     with ThreadPoolExecutor(workers) as pool:
         jobs = {
-            pool.submit(compare, row, token, pieces): (split, row["id"]) for split, row in new_rows
+            pool.submit(compare, row, token, pieces, out.name == "stage2b"): (split, row["id"])
+            for split, row in new_rows
         }
         for i, job in enumerate(as_completed(jobs), 1):
             split, row_id = jobs[job]

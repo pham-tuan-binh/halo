@@ -123,7 +123,7 @@ def measure(job, token):
         assert native["input_cell"].strip() == cell.strip(), (episode, native["turn"])
     wrist = new_wrist_positives(e)
     checks = []
-    for turn in sorted({w[2] for w in witness["turns"]}):
+    for turn in sorted(set(witness.get("fresh_turns", [w[2] for w in witness["turns"]]))):
         action = e["turns"][turn - 1]
         prior = e["turns"][turn - 2]
         assert (
@@ -212,7 +212,17 @@ def main():
     ap.add_argument("--recovery", type=Path)
     ap.add_argument("--source-rows", type=Path)
     ap.add_argument("--candidate-ids", type=Path)
+    ap.add_argument(
+        "--broad",
+        action="store_true",
+        help="Measure all current-view pickup target reads following any negative wrist in settled-pass episodes.",
+    )
     ap.add_argument("--exclude-ids", type=Path)
+    ap.add_argument(
+        "--require-within-1cm",
+        action="store_true",
+        help="Exit nonzero if any measured native body displacement exceeds 1 cm.",
+    )
     ap.add_argument("--output", type=Path)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument(
@@ -231,7 +241,8 @@ def main():
         accepted = set(args.candidate_ids.read_text().splitlines()) if args.candidate_ids else None
         jobs = []
         for split, stats in rec.items():
-            witnesses = {w["id"]: w for w in stats["strict_examples"]}
+            cohort = "negative_pass_examples" if args.broad else "strict_examples"
+            witnesses = {w["id"]: w for w in stats[cohort]}
             if accepted is not None:
                 witnesses = {k: w for k, w in witnesses.items() if k in accepted}
             path = args.source_rows or args.directory / (split + ".jsonl.xz")
@@ -258,8 +269,12 @@ def main():
     if args.wrist_rule:
         summary = summarize_wrist_rule(result, args.directory, args.wrist_tag)
         dest.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    if args.exclude_ids:
+    if args.require_within_1cm or args.exclude_ids:
+        assert not args.wrist_rule
         bad = sorted(r["id"] for r in result if any(v["xyz_m"] > 0.01 for v in r["reads"]))
+        if args.require_within_1cm and bad:
+            raise ValueError(f"{len(bad)} native rows exceed 1 cm, including {bad[0]}")
+    if args.exclude_ids:
         temp = args.exclude_ids.with_suffix(".tmp")
         temp.write_text("".join(f"{k}\n" for k in bad))
         temp.replace(args.exclude_ids)

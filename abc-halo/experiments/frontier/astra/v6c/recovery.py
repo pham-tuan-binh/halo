@@ -26,7 +26,7 @@ OK_CELL = re.compile(r"(?m)^Cell \d+ status: ok$")
 BRANCH = re.compile(r"(?m)^(?:correcting|close enough)$")
 
 
-def records(root, v7, v7w=None, wrist_tag="v7w-scratch"):
+def records(root, v7, v7w=None, wrist_tag="v7w-scratch", additional=()):
     data = {}
     src = [
         (p.stem if p.stem.startswith("v6b-") else "v6-" + p.stem, p) for p in root.glob("*.jsonl")
@@ -34,6 +34,7 @@ def records(root, v7, v7w=None, wrist_tag="v7w-scratch"):
     src += [(p.name.removesuffix("-records.xz"), p) for p in v7.glob("v7-*-records.xz")]
     if v7w is not None:
         src.append((wrist_tag, v7w))
+    src.extend(additional)
     for stage, path in src:
         with lzma.open(path, "rt") if path.suffix == ".xz" else path.open() as f:
             for line in f:
@@ -53,7 +54,7 @@ def current_observation(msg):
     return user_text(msg), cams
 
 
-def audit_episode(row, record, witnesses=None):
+def audit_episode(row, record, witnesses=None, broad_reads=None):
     ms = json.loads(row["messages"])
     phases, arm, passed = record
     replies = [m["content"] for m in ms if m["role"] == "assistant"]
@@ -234,6 +235,8 @@ def audit_episode(row, record, witnesses=None):
     )
     if witnesses is not None and passed:
         witnesses.extend([[k + 1 for k in seq] for seq in strict])
+    if broad_reads is not None and negatives and passed:
+        broad_reads.extend(i + 1 for i in sorted(target_reads) if i > min(negatives))
     misses = failed | receiver_failures | negatives
     for label, indices in (
         ("empty_close", failed),
@@ -271,6 +274,17 @@ def audit_episode(row, record, witnesses=None):
     return c
 
 
+def recovery_coverage(counts, broad, strict):
+    """An episode ID, physical task/seed pair, and bare RNG seed are different denominators."""
+    for label, examples in (("negative_wrist_pass", broad), ("strict_settled_pass", strict)):
+        counts[label + "_unique_seeds"] = len({x["seed"] for x in examples})
+        counts[label + "_unique_task_seeds"] = len({(x["task"], x["seed"]) for x in examples})
+    counts["negative_wrist_pass_without_post_negative_reread"] = sum(
+        not x["fresh_turns"] for x in broad
+    )
+    counts["negative_wrist_pass_post_negative_rereads"] = sum(len(x["fresh_turns"]) for x in broad)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("directory", type=Path)
@@ -278,10 +292,19 @@ def main():
     ap.add_argument("--v7-records", type=Path, default=Path("runs/frontier-astra/v6c/revised"))
     ap.add_argument("--v7w-records", type=Path)
     ap.add_argument("--wrist-tag", default="v7w-scratch")
+    ap.add_argument(
+        "--also-wrist-records", action="append", nargs=2, metavar=("TAG", "PATH"), default=[]
+    )
     ap.add_argument("--source-rows", type=Path, help="Audit this raw v7w export as one layer.")
     ap.add_argument("--output", type=Path)
     args = ap.parse_args()
-    rec = records(args.v6_records, args.v7_records, args.v7w_records, args.wrist_tag)
+    rec = records(
+        args.v6_records,
+        args.v7_records,
+        args.v7w_records,
+        args.wrist_tag,
+        [(tag, Path(path)) for tag, path in args.also_wrist_records],
+    )
     report = {}
     files = (
         [("source", args.source_rows)]
@@ -297,6 +320,7 @@ def main():
         by_task = {}
         examples = []
         strict_examples = []
+        negative_pass_examples = []
         with lzma.open(path, "rt") as f:
             for line in f:
                 r = json.loads(line)
@@ -304,7 +328,22 @@ def main():
                     continue
                 tag = r.get("mix_tag", args.wrist_tag)
                 witness = []
-                c = audit_episode(r, rec[tag, r.get("source_episode", r["episode"])], witness)
+                broad_reads = []
+                c = audit_episode(
+                    r, rec[tag, r.get("source_episode", r["episode"])], witness, broad_reads
+                )
+                if c["negative_wrist_native_pass"]:
+                    negative_pass_examples.append(
+                        {
+                            "id": r["id"],
+                            "seed": r["seed"],
+                            "task": r["task"],
+                            "source": tag,
+                            "rung": r["rung"],
+                            "fresh_turns": broad_reads,
+                            "turns": witness,
+                        }
+                    )
                 all_counts.update(c)
                 by_tag.setdefault(tag, Counter()).update(c)
                 by_rung.setdefault(r["rung"], Counter()).update(c)
@@ -324,10 +363,12 @@ def main():
                     )
         for key, groups in [("source", by_tag), ("rung", by_rung), ("task", by_task)]:
             for value, counter in groups.items():
-                counter["strict_settled_pass_unique_seeds"] = len(
-                    {x["seed"] for x in strict_examples if x[key] == value}
+                recovery_coverage(
+                    counter,
+                    [x for x in negative_pass_examples if x[key] == value],
+                    [x for x in strict_examples if x[key] == value],
                 )
-        all_counts["strict_settled_pass_unique_seeds"] = len({x["seed"] for x in strict_examples})
+        recovery_coverage(all_counts, negative_pass_examples, strict_examples)
         report[split] = {
             "sha256": sha,
             "total": all_counts,
@@ -336,6 +377,7 @@ def main():
             "by_task": by_task,
             "success_examples": examples,
             "strict_examples": strict_examples,
+            "negative_pass_examples": negative_pass_examples,
             "strict_witness_turn_order": [
                 "negative_wrist",
                 "executed_rise",

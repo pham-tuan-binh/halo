@@ -208,7 +208,7 @@ judged() {  # judged NAME GPU PORT: the manifest's eval command (run.py judged-e
     [ "$name" = start ] && tag="judged-$START"
     if [ -f "$RLCKPT/judged/$tag.done" ]; then log "$tag: done already"; return 0; fi
     args=(--model "$MERGED" --chat-template "$TEMPLATE" --reasoning-parser '' --seed 1
-          --base-url "http://127.0.0.1:$port/v1" --out "$OUT/judged/$tag")
+          "--base-url=http://127.0.0.1:$port/v1" --out "$OUT/judged/$tag")  # one token: the host wrapper drops --base-url tokens
     if [ "$name" != start ]; then
         local run="${name%%:*}" step="${name##*:step}"
         sudo mkdir -p "$S/adapters/$run-$step" && sudo cp "$RLCKPT/$run/checkpoint-$step"/adapter_* "$S/adapters/$run-$step/"

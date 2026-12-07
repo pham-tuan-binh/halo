@@ -1,5 +1,7 @@
 # Corrected unaided robot training mix
 
+Stage 2b adds verified recoveries from both teacher wrist exports. The report reconciles every one of the revised teacher’s 735 negative-then-pass episodes and measures the full-task ceiling. [Stage 2b results](STAGE-2B.md)
+
 The second stage uses teacher-v7w2 with native checks for every added episode. The lead retained Stage 1 for v6e after reviewing recovery coverage. [Stage 2 results](STAGE-2.md)
 
 The first published wrist-recovery stage has a separate audited candidate. [Stage 1 results](STAGE-1.md)

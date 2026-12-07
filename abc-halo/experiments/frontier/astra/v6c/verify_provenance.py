@@ -256,7 +256,7 @@ def audit(out, strict, native_workers=0):
     held_observations = defaultdict(list)
     wrist_tags = {tag for tag, _ in dest if tag in WRIST_STAGES}
     held_prefix_sha = {}
-    if out.name in {"stage1", "stage2"}:
+    if out.name in {"stage1", "stage2", "stage2b"}:
         for file in sums:
             base = BASE / "executed" / file
             held_prefix_sha[file] = digest(base)
@@ -273,6 +273,28 @@ def audit(out, strict, native_workers=0):
             exclude_ids = {s.strip() for s in excluded.read_text().splitlines() if s.strip()}
             if retained := {i for t, i in dest if t == "v7w2-scratch"} & exclude_ids:
                 raise ValueError(f"Excluded wrist row retained: {min(retained)}")
+    if out.name == "stage2b":
+        manifest = json.loads((out / "build.json").read_text())
+        for relative, expected_sha in manifest["sources"].items():
+            if digest(BASE / relative) != expected_sha:
+                raise ValueError(f"Stage 2b source changed after selection: {relative}")
+        approved = set((out / "approved-v7w.txt").read_text().splitlines())
+        excluded = {
+            tag: set((out / ("exclude-" + stage + ".txt")).read_text().splitlines())
+            for tag, stage in WRIST_STAGES.items()
+        }
+        pairs = set()
+        for (tag, rid), (split, r) in dest.items():
+            if tag not in WRIST_STAGES:
+                continue
+            pair = r["task"], r["seed"]
+            if (
+                pair in pairs
+                or rid in excluded[tag]
+                or (tag == "v7w-scratch" and rid not in approved)
+            ):
+                raise ValueError(f"Duplicate scene or excluded wrist source {r['id']} in {split}")
+            pairs.add(pair)
     wrist_input_sha = {tag: digest(WRIST_ROWS[tag]) for tag in wrist_tags}
     expected = {"stage1": "v7w-scratch", "stage2": "v7w2-scratch"}.get(out.name)
     if expected and wrist_tags != {expected}:

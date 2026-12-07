@@ -141,7 +141,15 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("directory", type=Path)
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--real-row", help="Check only this exact row ID using its original images.")
+    targets = p.add_mutually_exclusive_group()
+    targets.add_argument(
+        "--real-row", help="Check only this exact row ID using its original images."
+    )
+    targets.add_argument(
+        "--real-near-limit",
+        action="store_true",
+        help="Collate every row in either split for which canonical length plus eight exceeds 24,576.",
+    )
     args = p.parse_args()
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
     torch.set_num_threads(1)
@@ -164,21 +172,36 @@ if __name__ == "__main__":
     )["input_ids"][0].tolist()
     paths = [args.directory / (name + ".jsonl.xz") for name in ("train", "validation")]
     digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
-    if args.real_row:
+    if args.real_row or args.real_near_limit:
         matches = []
         for path in paths:
             with lzma.open(path, "rt") as f:
                 for row in map(json.loads, f):
-                    if row["id"] == args.real_row:
+                    if row["id"] == args.real_row or (
+                        args.real_near_limit and row["tokens_exact"] + 8 > 24576
+                    ):
                         matches.append((path, row))
-        if len(matches) != 1:
+        if args.real_row and len(matches) != 1:
             raise ValueError(f"Expected one row with ID {args.real_row!r}, found {len(matches)}")
-        path, row = matches[0]
-        receipt = {"split": path.name, "sha256": digests[path.name]}
-        check(row, True, args.directory, receipt)
-        assert digests[path.name] == hashlib.sha256(path.read_bytes()).hexdigest()
-        (args.directory / "real-row-audit.json").write_text(json.dumps(receipt, indent=2) + "\n")
-        print(json.dumps(receipt))
+        receipts = []
+        for path, row in matches:
+            receipt = {"split": path.name, "sha256": digests[path.name]}
+            check(row, True, args.directory, receipt)
+            receipts.append(receipt)
+        assert digests == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+        if args.real_row:
+            result = receipts[0]
+            report_name = "real-row-audit.json"
+        else:
+            subdir = args.directory / "near-limit"
+            subdir.mkdir(exist_ok=True)
+            for receipt in receipts:
+                rid = hashlib.sha256(receipt["row"].encode()).hexdigest()
+                (subdir / (rid + ".json")).write_text(json.dumps(receipt, indent=2) + "\n")
+            result = {"sha256": digests, "rows": receipts}
+            report_name = "near-limit-audit.json"
+        (args.directory / report_name).write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result))
         sys.exit(0)
     report = {
         "sha256": digests,
