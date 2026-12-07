@@ -194,8 +194,9 @@ evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoin
         case "$s" in main) dir=eval ;; rungs2|full) dir="$s" ;; *) echo "unknown suite $s"; exit 2 ;; esac
         rows="$OUT/data/$dir/eval.jsonl"
         if [ -n "${EVAL_ROWS:-}" ]; then  # a slice (smoke tests): the suite's first EVAL_ROWS rows
-            head -n "$EVAL_ROWS" "$rows" > "$OUT/data/$dir/head$EVAL_ROWS.jsonl"
-            rows="$OUT/data/$dir/head$EVAL_ROWS.jsonl"
+            mkdir -p "$OUT/slices"   # ours: the data directories are the container's (root)
+            head -n "$EVAL_ROWS" "$rows" > "$OUT/slices/$dir-head$EVAL_ROWS.jsonl"
+            rows="$OUT/slices/$dir-head$EVAL_ROWS.jsonl"
         fi
         rollouts "$model" "$rows" "$OUT/eval/$tag/$s" "$contract" "$kwargs" "$port"
     done
