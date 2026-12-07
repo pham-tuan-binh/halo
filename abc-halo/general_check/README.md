@@ -46,3 +46,21 @@ template (`HUB_TEMPLATE=1`, the default for this stage: the template saved besid
 writes `$OUT/general/<name>-hub/{replies.jsonl,scores.json}` (or `-ours` with `HUB_TEMPLATE=0`). `compare` prints each
 category's accuracy with a 95 % interval and the paired difference to the first run (2,000 item resamples), and the
 worst drop.
+
+## Results, Dec 7 (`results/2026-12-07.md`; replies in `abc-halo/runs/general-check/`, git-ignored)
+
+Base `google/gemma-4-26B-A4B-it` @4d7ae498 against merged step 2678 (w1) and merged v6e step 3462 (stage 2b), each
+served by Halo's vLLM image on one H100, greedy. Paired differences to base, 95 % intervals over the 100 items:
+
+| category | base | w1 (2678) | v6e (3462) | w1 − base | v6e − base |
+|---|---|---|---|---|---|
+| instruction | 0.88 | 0.88 | 0.89 | +0.00 [−0.05, +0.05] | +0.01 [−0.04, +0.06] |
+| knowledge | 0.82 | 0.80 | 0.82 | −0.02 [−0.06, +0.02] | +0.00 [−0.05, +0.05] |
+| math | 0.93 | 0.93 | 0.94 | +0.00 [−0.03, +0.03] | +0.01 [+0.00, +0.03] |
+| tool | 0.94 | 0.93 | 0.93 | −0.01 [−0.03, +0.00] | −0.01 [−0.03, +0.00] |
+
+Published (hub) chat template. Worst drop: w1 knowledge −0.02 [−0.06, +0.02], v6e tool −0.01 [−0.03, +0.00]: no
+category drops beyond noise. With our robot template (`gemma4-image-nothink.jinja`, `HUB_TEMPLATE=0`) on the same
+weights the numbers are within a point of these (base 0.89 / 0.82 / 0.93 / 0.94, w1 0.91 / 0.81 / 0.93 / 0.93, v6e
+0.89 / 0.83 / 0.94 / 0.93), so on text-only prompts the template we publish does not change the general check. Wall
+time about 40 s to 4 min per model after the server is up (400 items, 32 concurrent requests).
