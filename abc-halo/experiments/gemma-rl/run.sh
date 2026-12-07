@@ -37,7 +37,9 @@ SAMPLES="${SAMPLES:-8}" PROCS="${PROCS:-8}" CONC="${CONC:-6}"
 TRAINERS="${TRAINERS:-2}" SERVER_GPU="${SERVER_GPU:-3}" EVAL_GPU="${EVAL_GPU:-2}"
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
-log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
+# The file first, stdout best-effort: a closed log stream (SIGPIPE, exit 141 under pipefail) must not end a run.
+trap '' PIPE
+log() { local m; m="[$(date -u +%H:%M:%S)] $*"; echo "$m" >> "$OUT/run.log"; echo "$m" 2>/dev/null || true; }
 
 record() {  # record STEP CMD...: run a command and append its record
     local step="$1" t0 rc=0
