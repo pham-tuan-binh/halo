@@ -6,6 +6,7 @@ import pickle
 
 import numpy as np
 import pytest
+from abc_rl.rung_scene import RungInstruction
 from abc_rl.rungs import (
     THRESHOLDS,
     ObjectBox,
@@ -19,7 +20,6 @@ from abc_rl.rungs import (
     is_reachable_target,
     segment_distance,
 )
-from abc_rl.rung_scene import RungInstruction
 from abc_rl.tasks import RUNG_LADDERS, RUNG_TASKS, TASKS, get_task, rung_tasks, tasks_in
 
 HOME = {"left": (0.20, 0.31, 0.34), "right": (0.16, -0.29, 0.36)}

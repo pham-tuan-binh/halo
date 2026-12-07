@@ -45,6 +45,12 @@ def test_wrist_cells_show_the_acting_arms_wrist_camera():
     ):
         assert WRIST_SHOW in cell
     assert WRIST_SHOW not in w.lift(0.1)
+    reopen = w.open_and_look()  # an empty close: reopen where it is and look again, never lift
+    assert (
+        "robot.gripper(**{ARM: 1.0})" in reopen and WRIST_SHOW in reopen and "p[2] +" not in reopen
+    )
+    lifting = w.close_here(0.1)  # a close lifts only when the gap shows something held
+    assert lifting.index("if w > 0.005:") < lifting.index("p[2] + 0.1")
     assert "robot.gripper(**{ARM: 0.0})" in w.close_here(None)
     assert "robot.gripper(**{ARM: 1.0})" in w.release_here("0.12")
     assert WRIST_SHOW in w.lower_and_look("0.05") and "gripper" not in w.lower_and_look("0.05")

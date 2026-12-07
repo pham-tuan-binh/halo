@@ -620,6 +620,13 @@ class CellWriter:
         lines.append(self._print_log())
         return "\n".join(lines) + "\n"
 
+    def open_and_look(self) -> str:
+        """An empty close: open where the gripper is and show a fresh wrist frame."""
+        lines = ["robot.gripper(**{ARM: 1.0})", WRIST_SHOW]
+        lines += self._log_view(None)
+        lines.append(self._print_log())
+        return "\n".join(lines) + "\n"
+
     def rise_and_look(self, z_expr: str) -> str:
         """Not lined up in the wrist view: back up to the check height for a top-view correction."""
         lines = [f"p = {self._where()}"]
