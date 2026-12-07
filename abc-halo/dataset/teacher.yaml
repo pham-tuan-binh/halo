@@ -23,7 +23,7 @@ perturbations: {mild: 0.5, strong: 0.5}
 max_turns: 20
 landing_offset_m:           # training-only execution offset (sigma, m) per episode: where a move really lands
   reach: {0: 0.2, 0.005: 0.3, 0.01: 0.35, 0.015: 0.15}
-  grasp: {0.01: 0.3, 0.015: 0.4, 0.02: 0.3}   # larger: the wrist view is off-centre for real, readings stay true
+  grasp: {0: 0.2, 0.005: 0.3, 0.01: 0.35, 0.015: 0.15}   # 1-2 cm here gave fewer passing recoveries (trial n500d)
 carried_share: 0.5          # checks carry a static target's earlier clear reading (re-read when it moved)
 stale_first_read:           # a misjudged first target reading, carried until a fresh look catches it
   beside: true              # across an elongated object's long axis: the approach lands beside it
@@ -49,7 +49,7 @@ perception:
   kinds: [target, object, grippers, half, angle, held, moved, absent]
 
 wrist_questions:            # single wrist frames: "is <object> centred between the open fingertips?" (step 8)
-  share_of_rows: 0.10       # of all rows, beside the top-view perception share
+  share_of_rows: 0.15       # of all rows, beside the top-view perception share
   negative_share: 0.5       # answered no: off to a side (said which way) or not in view
 
 contract: baseline-sample/signal/configs/signal-v3.yaml   # rows rendered under contract v3 (24-image cap)
