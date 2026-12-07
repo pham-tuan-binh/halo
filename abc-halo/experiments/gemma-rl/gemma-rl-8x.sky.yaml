@@ -41,7 +41,7 @@ envs:
   TRAINERS: 6
   SERVER_GPU: 6
   EVAL_GPU: 7
-  GROUPS: 12                      # 12 groups of 8 = 96 episodes a step (the reference), 16 per rank
+  STEP_GROUPS: 12                      # 12 groups of 8 = 96 episodes a step (the reference), 16 per rank
   VAR_GPUS: 8
   STEPS: 120                      # cosine horizon = run length (lead's option B length)
   MIX_CELLS: auto                 # weights from this start's measured variance

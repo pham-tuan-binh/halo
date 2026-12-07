@@ -26,14 +26,14 @@ OK_CELL = re.compile(r"(?m)^Cell \d+ status: ok$")
 BRANCH = re.compile(r"(?m)^(?:correcting|close enough)$")
 
 
-def records(root, v7, v7w=None):
+def records(root, v7, v7w=None, wrist_tag="v7w-scratch"):
     data = {}
     src = [
         (p.stem if p.stem.startswith("v6b-") else "v6-" + p.stem, p) for p in root.glob("*.jsonl")
     ]
     src += [(p.name.removesuffix("-records.xz"), p) for p in v7.glob("v7-*-records.xz")]
     if v7w is not None:
-        src.append(("v7w-scratch", v7w))
+        src.append((wrist_tag, v7w))
     for stage, path in src:
         with lzma.open(path, "rt") if path.suffix == ".xz" else path.open() as f:
             for line in f:
@@ -277,10 +277,11 @@ def main():
     ap.add_argument("--v6-records", type=Path, default=Path("data/teacher-v6b/records"))
     ap.add_argument("--v7-records", type=Path, default=Path("runs/frontier-astra/v6c/revised"))
     ap.add_argument("--v7w-records", type=Path)
+    ap.add_argument("--wrist-tag", default="v7w-scratch")
     ap.add_argument("--source-rows", type=Path, help="Audit this raw v7w export as one layer.")
     ap.add_argument("--output", type=Path)
     args = ap.parse_args()
-    rec = records(args.v6_records, args.v7_records, args.v7w_records)
+    rec = records(args.v6_records, args.v7_records, args.v7w_records, args.wrist_tag)
     report = {}
     files = (
         [("source", args.source_rows)]
@@ -301,7 +302,7 @@ def main():
                 r = json.loads(line)
                 if r["row_kind"] != "episode":
                     continue
-                tag = r.get("mix_tag", "v7w-scratch")
+                tag = r.get("mix_tag", args.wrist_tag)
                 witness = []
                 c = audit_episode(r, rec[tag, r.get("source_episode", r["episode"])], witness)
                 all_counts.update(c)

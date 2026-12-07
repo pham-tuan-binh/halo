@@ -9,9 +9,10 @@ from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
 BASE = Path("runs/frontier-astra/v6c")
-WRIST_TAG = "v7w-scratch"
-WRIST_ROWS = BASE / "v7w-inputs/v7w-rows.xz"
-WRIST_IMAGES = PurePosixPath("/home/gcpuser/abc-runs/teacher-v7w/scratch/sft/images")
+WRIST_STAGES = {tag + "-scratch": tag for tag in ("v7w", "v7w2")}
+WRIST_ROWS = {
+    tag: BASE / (stage + "-inputs") / (stage + "-rows.xz") for tag, stage in WRIST_STAGES.items()
+}
 
 
 def rows(path):
@@ -29,7 +30,7 @@ def key(row, tag=None):
     # The additional perception rows are read from the full pre-selection gwarm file.
     if row.get("mix_source") == "gemma-warm/additional-perception":
         stage = "additional/gwarm"
-    return stage, row.get("source_id", row["id"]) if stage == WRIST_TAG else row["id"]
+    return stage, row.get("source_id", row["id"]) if stage in WRIST_STAGES else row["id"]
 
 
 def pieces(text):
@@ -65,21 +66,26 @@ def normalized_input(m, tag):
     return {**m, "content": parts}
 
 
-def check_wrist_images(original, delivered, episode):
+def check_wrist_images(original, delivered, episode, tag):
+    root = (
+        PurePosixPath("/home/gcpuser/abc-runs")
+        / ("teacher-" + WRIST_STAGES[tag])
+        / "scratch/sft/images"
+    )
     if isinstance(original["content"], str):
         return 0
     n = 0
     for a, b in zip(original["content"], delivered["content"], strict=True):
         if a["type"] != "image":
             continue
-        relative = PurePosixPath(a["image"]).relative_to(WRIST_IMAGES)
+        relative = PurePosixPath(a["image"]).relative_to(root)
         if (
             len(relative.parts) != 3
             or relative.parts[:2] != (episode, "images")
             or relative.suffix != ".png"
-            or b["image"] != f"/MIX/images/{WRIST_TAG}/{relative}"
+            or b["image"] != f"/MIX/images/{tag}/{relative}"
         ):
-            raise ValueError(f"Invalid v7w source image mapping {a} -> {b}")
+            raise ValueError(f"Invalid {tag} source image mapping {a} -> {b}")
         n += 1
     return n
 
@@ -130,15 +136,17 @@ def count_row(original, delivered, totals, strict_goals=False):
     stage = delivered["mix_tag"]
     if stage == "v6-goal" and delivered != original and strict_goals:
         raise ValueError(f"Original goal row changed: {delivered['id']}")
-    if stage == WRIST_TAG:
+    if stage in WRIST_STAGES:
         if delivered.get("source_episode", delivered["episode"]) != original["episode"]:
-            raise ValueError(f"Wrong v7w source episode for {delivered['id']}")
+            raise ValueError(f"Wrong {stage} source episode for {delivered['id']}")
         for field in ("row_kind", "task", "seed", "family", "rung", "sdk_profile"):
             if delivered[field] != original[field]:
                 raise ValueError(f"Changed source {field} for {delivered['id']}")
     old = json.loads(original["messages"])
     new = json.loads(delivered["messages"])
     counts = Counter(rows=1)
+    if stage in WRIST_STAGES and len(new) != len(old):
+        raise ValueError(f"Incomplete {stage} transcript: {delivered['id']}")
     if len(new) > len(old):
         raise ValueError(f"New turns lack source evidence: {delivered['id']}")
     if len(new) < len(old):
@@ -158,12 +166,14 @@ def count_row(original, delivered, totals, strict_goals=False):
         if a["role"] != "assistant":
             if normalized_input(a, stage) != normalized_input(b, stage):
                 raise ValueError(f"Changed {a['role']} input at {delivered['id']}/{i}")
-            if stage == WRIST_TAG:
+            if stage in WRIST_STAGES:
                 counts["source_image_paths_exactly_mapped"] += check_wrist_images(
-                    a, b, original["episode"]
+                    a, b, original["episode"], stage
                 )
             counts["matched_" + a["role"] + "_inputs"] += 1
             continue
+        if stage in WRIST_STAGES and a != b:
+            raise ValueError(f"Changed original {stage} assistant reply at {delivered['id']}/{i}")
         if original["row_kind"] != "episode":
             if a != b:
                 raise ValueError(f"Changed perception target: {delivered['id']}")
@@ -217,7 +227,7 @@ def count_row(original, delivered, totals, strict_goals=False):
     totals.update(counts)
 
 
-def audit(out, strict):
+def audit(out, strict, native_workers=0):
     dest = {}
     sums = {}
     for split in ("train", "validation"):
@@ -231,14 +241,42 @@ def audit(out, strict):
 
     inputs = [(BASE / "source.jsonl", None), (BASE / "fixed/v7-scratch.jsonl.xz", "v7-scratch")]
     inputs += [(BASE / f"revised/v7-{s}.jsonl.xz", f"v7-{s}") for s in ("student", "bottle")]
-    inputs += [(Path("data/gemma-warm/train.jsonl"), "additional/gwarm"), (WRIST_ROWS, WRIST_TAG)]
+    inputs += [(Path("data/gemma-warm/train.jsonl"), "additional/gwarm")]
+    inputs += [(path, tag) for tag, path in WRIST_ROWS.items()]
     wrist_episodes = {
         r.get("source_episode", r["episode"])
         for (tag, _), (_, r) in dest.items()
-        if tag == WRIST_TAG
+        if tag in WRIST_STAGES
     }
+    native_rows = [
+        (split, r)
+        for (tag, _), (split, r) in dest.items()
+        if tag in WRIST_STAGES and native_workers
+    ]
     held_observations = defaultdict(list)
-    wrist_input_sha = digest(WRIST_ROWS) if wrist_episodes else None
+    wrist_tags = {tag for tag, _ in dest if tag in WRIST_STAGES}
+    held_prefix_sha = {}
+    if out.name in {"stage1", "stage2"}:
+        for file in sums:
+            base = BASE / "executed" / file
+            held_prefix_sha[file] = digest(base)
+            with base.open("rb") as original, (out / file).open("rb") as candidate:
+                for chunk in iter(lambda: original.read(1 << 20), b""):
+                    if candidate.read(len(chunk)) != chunk:
+                        raise ValueError(f"Missing byte-identical executed-base prefix: {file}")
+    if out.name == "stage2":
+        manifest = json.loads((out / "build.json").read_text())
+        if not manifest["provisional"]:
+            excluded = BASE / "v7w2-inputs/exclude-strict.txt"
+            if digest(excluded) != manifest["sources"][excluded.name]:
+                raise ValueError("Strict-displacement exclusions changed since intake")
+            exclude_ids = {s.strip() for s in excluded.read_text().splitlines() if s.strip()}
+            if retained := {i for t, i in dest if t == "v7w2-scratch"} & exclude_ids:
+                raise ValueError(f"Excluded wrist row retained: {min(retained)}")
+    wrist_input_sha = {tag: digest(WRIST_ROWS[tag]) for tag in wrist_tags}
+    expected = {"stage1": "v7w-scratch", "stage2": "v7w2-scratch"}.get(out.name)
+    if expected and wrist_tags != {expected}:
+        raise ValueError(f"Expected only {expected} additions, found {wrist_tags}")
     by_split = {s: defaultdict(Counter) for s in ("train", "validation")}
     for path, tag in inputs:
         if tag and not any(k[0] == tag for k in dest):
@@ -256,7 +294,7 @@ def audit(out, strict):
                     or original["episode"] not in wrist_episodes
                 ):
                     continue
-                if tag != WRIST_TAG:
+                if tag not in WRIST_STAGES:
                     held_observations[original["episode"]].append(
                         trace_observations(json.loads(original["messages"]))
                     )
@@ -267,7 +305,7 @@ def audit(out, strict):
                     for previous in prior:
                         if not any(a != b for a, b in zip(previous, states, strict=False)):
                             raise ValueError(
-                                f"No distinct recorded post-cell state in overlapping v7w source: {row['id']}"
+                                f"No distinct recorded post-cell state in overlapping {tag} source: {row['id']}"
                             )
                     counts["source_episode_collisions_with_distinct_recorded_state"] += 1
     if dest:
@@ -286,10 +324,18 @@ def audit(out, strict):
         "modified_cells_with_new_execution_record": 0,
         "comparison": "UTF-8 bytes inside each Python fence, original source transcript. Input comparison allows image-root relocation only. Static branch equivalence is not a rerun.",
     }
-    if wrist_input_sha:
-        if digest(WRIST_ROWS) != wrist_input_sha:
-            raise ValueError("Wrist source changed during audit")
-        report["v7w_source_sha256"] = wrist_input_sha
+    if native_workers:
+        if not native_rows:
+            raise ValueError("Native wrist audit requested for a build without wrist additions")
+        from native_provenance import audit_native  # noqa: PLC0415
+
+        report["native_wrist"] = audit_native(out, native_rows, native_workers, pieces)
+    if held_prefix_sha:
+        report["byte_identical_executed_base_prefix_sha256"] = held_prefix_sha
+    for tag, sha in wrist_input_sha.items():
+        if digest(WRIST_ROWS[tag]) != sha:
+            raise ValueError(f"{tag} source changed during audit")
+        report[WRIST_STAGES[tag] + "_source_sha256"] = sha
     if any(digest(out / name) != value for name, value in sums.items()):
         raise ValueError("Splits changed during audit")
     (out / "provenance.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -302,5 +348,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("directory", type=Path)
     p.add_argument("--require-source-code", action="store_true")
+    p.add_argument(
+        "--native-workers",
+        type=int,
+        default=0,
+        help="Also stream native wrist episode records using this many local workers",
+    )
     args = p.parse_args()
-    audit(args.directory, args.require_source_code)
+    audit(args.directory, args.require_source_code, args.native_workers)

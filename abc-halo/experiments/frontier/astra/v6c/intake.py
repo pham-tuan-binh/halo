@@ -51,12 +51,30 @@ def rank(row):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--stage", choices=("v7w",), default="v7w")
+    ap.add_argument("--stage", choices=("v7w", "v7w2"), default="v7w")
+    ap.add_argument(
+        "--provisional",
+        action="store_true",
+        help="Measure v7w2 before applying its strict displacement exclusions.",
+    )
     args = ap.parse_args()
     stage = args.stage
     tag = stage + "-scratch"
     inputs = BASE / (stage + "-inputs")
-    out = BASE / "stage1"
+    second_stage = stage == "v7w2"
+    if args.provisional and not second_stage:
+        ap.error("--provisional applies only to v7w2")
+    out = BASE / ("stage2" if second_stage else "stage1")
+    families = {"spell", "relative", "clutter"}
+    if second_stage:
+        families.update(("handover", "bottles"))
+    exclusion_file = inputs / "exclude-strict.txt"
+    exclusions = set()
+    exclusion_digest = None
+    if second_stage and not args.provisional:
+        exclusion_bytes = exclusion_file.read_bytes()
+        exclusions = {s.strip() for s in exclusion_bytes.decode("utf-8").splitlines() if s.strip()}
+        exclusion_digest = hashlib.sha256(exclusion_bytes).hexdigest()
     out.mkdir(exist_ok=True)
     source_file = inputs / (stage + "-rows.xz")
     record_file = inputs / (stage + "-records.xz")
@@ -67,6 +85,8 @@ def main():
     incoming = list(rows(source_file))
     assert len(tokens) == len(incoming) == len({r["id"] for r in incoming})
     incoming_episodes = {r["episode"] for r in incoming}
+    if unknown := exclusions - {r["id"] for r in incoming}:
+        raise ValueError(f"Unknown native strict-displacement exclusion {min(unknown)!r}")
     known = defaultdict(list)
     held_ids = set()
     held_counts = defaultdict(Counter)
@@ -86,8 +106,13 @@ def main():
     for row in incoming:
         native = records[row["episode"]]
         assert (native["seed"], native["task"]) == (row["seed"], row["task"])
+        if row["id"] in exclusions:
+            dispositions["strict recovery excluded by native displacement audit"] += 1
+            continue
+        if not 0 <= row["seed"] < 10000:
+            raise ValueError(f"Unexpected input seed for {row['id']}")
         kind = outcome(native)
-        if row["family"] not in {"spell", "relative", "clutter"}:
+        if row["family"] not in families:
             dispositions["family deferred"] += 1
             continue
         if (
@@ -146,6 +171,14 @@ def main():
         dispositions["kept success"] += len(successes[group])
         dispositions["kept honest failure"] += keep
     assert sum(dispositions.values()) == len(incoming)
+    if args.provisional:
+        source_ids = sorted(r["source_id"] for part in added.values() for r in part)
+        candidate = out / "provisional-source-rows.txt"
+        temp = candidate.with_suffix(".tmp")
+        temp.write_text("".join(i + "\n" for i in source_ids))
+        temp.replace(candidate)
+        print(f"{len(source_ids)} native rows eligible for the displacement audit")
+        return
     pool = defaultdict(list)
     for r in rows(Path("data/gemma-warm/train.jsonl")):
         if (
@@ -197,6 +230,13 @@ def main():
         "content_findings_in_rejected_rows": flagged,
         "splits": by_split,
     }
+    if second_stage:
+        result["provisional"] = args.provisional
+        if not args.provisional:
+            if digest(exclusion_file) != exclusion_digest:
+                raise ValueError("Displacement exclusions changed while building")
+            result["sources"][exclusion_file.name] = exclusion_digest
+            result["excluded_native_rows"] = len(exclusions)
     (out / "build.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result), flush=True)
 

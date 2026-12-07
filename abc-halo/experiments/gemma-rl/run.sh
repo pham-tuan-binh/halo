@@ -33,7 +33,7 @@ MERGED="$S/merged/$START"
 RLCKPT="${RLCKPT:-$S/rlckpt}"
 SAMPLES="${SAMPLES:-8}" PROCS="${PROCS:-8}" CONC="${CONC:-6}"
 # GPU layout: trainer ranks on GPUs 0..TRAINERS-1, the rollout server on SERVER_GPU, evals beside training on EVAL_GPU.
-# GROUPS sets the step to GROUPS groups of 8 over the ranks (default: the config's per-rank accumulation).
+# STEP_GROUPS sets the step to STEP_GROUPS groups of 8 over the ranks (default: the config's per-rank accumulation).
 TRAINERS="${TRAINERS:-2}" SERVER_GPU="${SERVER_GPU:-3}" EVAL_GPU="${EVAL_GPU:-2}"
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
@@ -288,7 +288,7 @@ train() {  # train RUN ROWS
     last=$(newest "$dir")
     [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
     python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers "$TRAINERS" \
-        ${GROUPS:+--groups "$GROUPS"}
+        ${STEP_GROUPS:+--groups "$STEP_GROUPS"}
     serve "$SERVER_GPU" 8000
     sync_ckpts "$dir" "$RLCKPT/$run" > /dev/null 2>&1 &
     local syncer=$! sampler evaler
@@ -347,7 +347,7 @@ smoke8)  # the long run's untested parts on 8x, small: variance (1 row a task, 8
     ( export RLCKPT="$S/rlckpt/smoke8" VAR_PER_CELL=1 VAR_GPUS=8 START=w1-2678
       variance && cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START.json") && log "smoke8 cells: $cells" \
       && MIX_ROWS=48 mix smoke8 "$cells" \
-      && TRAINERS=6 SERVER_GPU=6 EVAL_GPU=7 GROUPS=12 STEPS=3 EVAL_STEPS=3 EVAL_SUITES=rungs2 EVAL_ROWS=2 SAMPLES=2 \
+      && TRAINERS=6 SERVER_GPU=6 EVAL_GPU=7 STEP_GROUPS=12 STEPS=3 EVAL_STEPS=3 EVAL_SUITES=rungs2 EVAL_ROWS=2 SAMPLES=2 \
          TRAIN_ARGS="--save_steps=1 --rollout_actor_budget=96" train smoke8 "$OUT/mix/smoke8/train.jsonl" ) || log "smoke8: train part failed"
     for port in 8000 8001 8002 8003 8004 8005 8006 8007; do stop_server "$port"; done   # every GPU free first
     ( export RLCKPT="$S/rlckpt/smoke8" EVAL_ROWS=2 SAMPLES=2 JUDGED_ARGS="--rows 2"; final smoke8 3 ) & c=$!
