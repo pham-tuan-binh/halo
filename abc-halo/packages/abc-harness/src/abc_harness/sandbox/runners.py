@@ -16,7 +16,7 @@ import numpy as np
 from .. import contract as C
 from ..errors import InfrastructureError, SandboxCrashed
 from ..sdk import RemoteRefusal
-from .executor import LOST_STATE, CellExecutor, InfraAbort
+from .executor import LOST_STATE, CellExecutor, InfraAbort, cell_line
 from .protocol import Channel, ProtocolError, roundtrip
 from .server import BackendServer, Refusal
 
@@ -50,7 +50,7 @@ class _InProcessTransport:
 
     def call(self, op: str, args: dict) -> Any:
         try:
-            value = self._server.handle(op, roundtrip(args))
+            value = self._server.handle(op, roundtrip(args), line=cell_line())
         except Refusal as r:
             raise RemoteRefusal(r.kind, r.message) from None
         except InfrastructureError:
@@ -309,7 +309,9 @@ class SubprocessRunner:
             t = msg.get("t")
             if t == "call":
                 try:
-                    value = self.server.handle(str(msg.get("op")), msg.get("args"))
+                    value = self.server.handle(
+                        str(msg.get("op")), msg.get("args"), line=msg.get("line")
+                    )
                     reply = {"t": "reply", "ok": True, "value": value}
                 except Refusal as r:
                     reply = {"t": "reply", "ok": False, "kind": r.kind, "message": r.message}

@@ -16,6 +16,19 @@ from . import guard
 from .source_check import SandboxViolation, check_and_transform
 
 
+def cell_line() -> int | None:
+    """The line of the running cell's own statement (its outermost ``<cell N>`` frame), or None outside a cell.
+
+    Recorded beside each motion for viewers of an episode; never part of what the cell or the model reads.
+    """
+    frame, line = sys._getframe(1), None
+    while frame is not None:
+        if frame.f_code.co_filename.startswith("<cell"):
+            line = frame.f_lineno
+        frame = frame.f_back
+    return line
+
+
 class CellTimeout(BaseException):
     """Raised in an inprocess cell by the watchdog once the time limit is exceeded.
 

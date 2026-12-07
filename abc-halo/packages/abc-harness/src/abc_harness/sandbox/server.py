@@ -143,6 +143,9 @@ class BackendServer:
         self.ended: str | None = None  # "budget_exhausted" | "episode_over"
         self.ended_message = ""
         self.motions: list[C.MotionResult] = []
+        #: the cell line that issued each motion (viewer metadata, parallel to ``motions``)
+        self.motion_lines: list[int | None] = []
+        self._line: int | None = None
         self.backend_time = 0.0
         self.calls = 0
         self.done_in_cell = False
@@ -157,13 +160,16 @@ class BackendServer:
 
     def begin_cell(self) -> None:
         self.motions = []
+        self.motion_lines = []
         self.backend_time = 0.0
         self.calls = 0
         self.done_in_cell = False
         self.infra_error = None
         self.interrupted = None
 
-    def handle(self, op: str, args: Any) -> Any:
+    def handle(self, op: str, args: Any, line: Any = None) -> Any:
+        """``line`` is the cell line making the call, kept beside the motion it starts (never shown)."""
+        self._line = line if isinstance(line, int) and not isinstance(line, bool) else None
         for latched in (self.infra_error, self.interrupted):
             if latched is not None:
                 raise latched  # the backend already failed or was interrupted in this cell
@@ -263,7 +269,7 @@ class BackendServer:
             self._check_can_move()
             resolved = self._resolve_orientations(wps, auto)
             if isinstance(resolved, C.MotionResult):
-                self.motions.append(resolved)
+                self._add_motion(resolved)
                 return resolved.to_dict()
             return self._execute(resolved)
         if op == "check":
@@ -286,7 +292,7 @@ class BackendServer:
             arm, q = self._arm(args), self._q(args)
             grip, dur = args.get("gripper"), args.get("duration")
             r = self._backend(self.backend.execute_joints, arm, q, grip, dur)
-            self.motions.append(r)
+            self._add_motion(r)
             if r.status in ("budget_exhausted", "episode_over"):
                 self.ended = r.status
                 self.ended_message = r.message
@@ -461,10 +467,14 @@ class BackendServer:
                 "episode_over", self.ended_message or "the episode is over; the robot cannot move"
             )
 
+    def _add_motion(self, r: C.MotionResult) -> None:
+        self.motions.append(r)
+        self.motion_lines.append(self._line)
+
     def _execute(self, waypoints: list) -> dict:
         self._check_can_move()
         r = self._backend(self.backend.execute, waypoints)
-        self.motions.append(r)
+        self._add_motion(r)
         if r.status in ("budget_exhausted", "episode_over"):
             self.ended = r.status
             self.ended_message = r.message

@@ -177,6 +177,7 @@ class HarnessSession:
             compute_time_s=max(0.0, time.monotonic() - t0 - self._server.backend_time),
             done_requested=self._server.done_in_cell,
             done_message=self._server.done_message if self._server.done_in_cell else "",
+            motion_lines=list(self._server.motion_lines),
         )
 
     def close(self) -> None:

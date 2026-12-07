@@ -192,7 +192,7 @@ def main(rfd: int, wfd: int, limits_json: str) -> None:
 
     for m in guard.PRELOAD_MODULES:
         importlib.import_module(m)
-    from abc_harness.sandbox.executor import CellExecutor
+    from abc_harness.sandbox.executor import CellExecutor, cell_line
     from abc_harness.sandbox.protocol import Channel
     from abc_harness.sdk import RemoteRefusal
 
@@ -202,7 +202,7 @@ def main(rfd: int, wfd: int, limits_json: str) -> None:
         __slots__ = ()
 
         def call(self, op: str, args: dict) -> object:
-            chan.send({"t": "call", "op": op, "args": args})
+            chan.send({"t": "call", "op": op, "args": args, "line": cell_line()})
             reply = chan.recv()
             if reply.get("t") != "reply":
                 os._exit(3)

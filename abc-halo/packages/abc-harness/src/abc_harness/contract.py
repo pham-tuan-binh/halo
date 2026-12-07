@@ -427,6 +427,8 @@ class CellResult:
     compute_time_s: float  # interpreter wall time excluding backend calls
     done_requested: bool = False  # cell called done()
     done_message: str = ""
+    #: the cell line that issued each motion, parallel to ``motions`` (for viewers; never model-visible)
+    motion_lines: list[int | None] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -439,6 +441,7 @@ class CellResult:
             "compute_time_s": float(self.compute_time_s),
             "done_requested": self.done_requested,
             "done_message": self.done_message,
+            "motion_lines": list(self.motion_lines),
         }
 
 
