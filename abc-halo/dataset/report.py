@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,11 @@ def rereads_after_turn_2(out: Path, episode: str) -> bool:
         if t.get("turn", 0) > 2 and any(r.get("name") == "target" for r in readings):
             return True
     return False
+
+
+def _cause(why: str) -> str:
+    """A failure message without its numbers and object names, for counting."""
+    return re.sub(r"\{.*\}", "{...}", re.sub(r"[0-9.]+", "N", why))[:100]
 
 
 def _quantiles(xs: list[int]) -> dict[str, int]:
@@ -83,6 +89,16 @@ def write_report(
             "errors": sum(1 for r in records if r.get("error")),
             "outcomes": collections.Counter(outcome(r) for r in records),
         },
+        "scene_redraws": collections.Counter(
+            _cause(a["cause"]) for r in records for a in r.get("seed_attempts") or []
+        ),
+        "specs_without_episode": collections.Counter(
+            _cause(r["seed_attempts"][-1]["cause"])
+            if r.get("seed_attempts") and outcome(r) == "not_played"
+            else outcome(r)
+            for r in records
+            if outcome(r) == "not_played"
+        ),
         "selection_left_out": collections.Counter(v["reason"] for v in verdicts if not v["keep"]),
         "rows_left_out": dropped,
         "rows": {"action": len(rows), "perception": len(perception), **split},

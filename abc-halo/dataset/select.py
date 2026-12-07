@@ -85,11 +85,15 @@ def select_episodes(
     """One verdict per record: ``{"id", "keep", "reason", "outcome"}``."""
     sel = cfg["selection"]
     verdicts, successes, give_ups = [], collections.Counter(), collections.defaultdict(list)
-    for rec in records:
+    seen: set[tuple[str, int]] = set()
+    for rec in sorted(records, key=lambda r: r.get("start_index_draw", 0)):
         kind = outcome(rec)
         reason = None
+        pair = (rec["task"], int(rec["seed"]))
         if kind not in ("success", "honest_give_up"):
             reason = kind
+        elif pair in seen:
+            reason = "task and seed already used by an earlier spec"
         elif kind == "honest_give_up" and not any(k in rec["done_message"] for k in REAL_ATTEMPT):
             reason = "give-up without a real attempt"
         elif checks_per_approach(rec.get("phases") or []) > int(sel["max_checks_per_approach"]):
@@ -102,6 +106,8 @@ def select_episodes(
         else:
             problems = content_problems(episode_cells(out, rec["id"]))
             reason = f"content: {problems[0]}" if problems else None
+        if kind != "not_played":
+            seen.add(pair)
         v = {"id": rec["id"], "keep": reason is None, "reason": reason, "outcome": kind}
         verdicts.append(v)
         if v["keep"] and kind == "success":

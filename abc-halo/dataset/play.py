@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import multiprocessing as mp
+import random
 import sys
 import time
 from pathlib import Path
@@ -29,6 +30,7 @@ def teacher_settings(spec: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any
         "perturbation": spec["perturbation"],
         "split": spec["split"],
         "start_kind_name": spec["start_kind"],
+        "start_index_draw": spec["index"],
         **(
             {
                 "start_kind": starts[spec["start"]],
@@ -66,14 +68,53 @@ def teacher_settings(spec: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any
     }
 
 
-def _play_one(job: tuple[dict[str, Any], str, int]) -> dict[str, Any]:
-    spec, out, max_turns = job
+#: Causes that belong to the drawn scene, not to the teacher: the spec gets another seed.
+SCENE_UNAVAILABLE = (
+    "RungUnavailable",
+    "Reset failed",
+    "placed bottles rest in the bin",
+    "unreachable",
+)
+#: Seeds tried per spec (the drawn one, then re-drawn ones) before it counts as not played.
+SEED_ATTEMPTS = 4
+
+
+def scene_unavailable(rec: dict[str, Any]) -> str | None:
+    """Why this record's scene or start state could not be made, or None if it was played."""
+    s = rec.get("summary") or {}
+    why = (
+        rec.get("skipped")
+        or rec.get("error")
+        or (s.get("error") if s.get("infrastructure_failure") else None)
+    )
+    return why if why and any(k in why for k in SCENE_UNAVAILABLE) else None
+
+
+def _play_one(job: tuple[dict[str, Any], str, int, dict[str, Any]]) -> dict[str, Any]:
+    """One spec: play it; when its scene cannot be made, re-draw the seed (from the spec's index alone)."""
+    spec, out, max_turns, seeds = job
     import make_teacher_dataset as runner
 
-    try:
-        return runner._run_one(dict(spec), out, 0.0, max_turns, False)
-    except Exception as e:  # one lost episode, not the run
-        return {**spec, "error": f"{type(e).__name__}: {e}"[:500]}
+    attempts, rec = [], {}
+    for k in range(SEED_ATTEMPTS):
+        s = dict(spec)
+        if k:
+            seed = random.Random(
+                f"{seeds['generator_seed']}:{spec['start_index_draw']}:{k}"
+            ).randrange(*seeds["train"])
+            s["id"] = spec["id"].replace(f"-s{spec['seed']}-", f"-s{seed}-")
+            s["seed"] = seed
+            s["split"] = "validation" if seed % int(seeds["validation_every"]) == 0 else "train"
+            s["tags"] = {**s["tags"], "split": s["split"]}
+        try:
+            rec = runner._run_one(dict(s), out, 0.0, max_turns, False)
+        except Exception as e:  # one lost episode, not the run
+            rec = {**s, "error": f"{type(e).__name__}: {e}"[:500]}
+        why = scene_unavailable(rec)
+        if why is None:
+            break
+        attempts.append({"seed": s["seed"], "cause": why[:200]})
+    return {**rec, "spec_id": spec["id"], "seed_attempts": attempts}
 
 
 def play_episodes(
@@ -82,9 +123,14 @@ def play_episodes(
     """Play every spec not yet in ``out/episodes.jsonl``."""
     out.mkdir(parents=True, exist_ok=True)
     results = out / "episodes.jsonl"
-    done = {json.loads(line)["id"] for line in results.open()} if results.exists() else set()
+    done = {json.loads(line)["spec_id"] for line in results.open()} if results.exists() else set()
+    seeds = {
+        "generator_seed": cfg["generator_seed"],
+        "train": cfg["seeds"]["train"],
+        "validation_every": cfg["seeds"]["validation_every"],
+    }
     jobs = [
-        (teacher_settings(s, cfg), str(out), int(cfg["max_turns"]))
+        (teacher_settings(s, cfg), str(out), int(cfg["max_turns"]), seeds)
         for s in specs
         if s["id"] not in done
     ]

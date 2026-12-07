@@ -9,11 +9,11 @@ seeds:
 # Share of episodes per start kind x rung. Families cycle evenly inside a cell; full = put_relative,
 # grab_from_clutter (scratch, approach); full_bottle = bottle_placement, bottle_throw from mid-task starts.
 mix:
-  scratch:    {reach_above: 0.07, reach: 0.08, touch: 0.06, grasp_lift: 0.14, carry_to: 0.10, full: 0.10}
+  scratch:    {reach_above: 0.04, reach: 0.08, touch: 0.06, grasp_lift: 0.18, carry_to: 0.10, full: 0.10}
   goal:       {reach: 0.07}                                   # at the goal (hold) or 3.5-7 cm off it (near)
   offnominal: {reach: 0.05, touch: 0.04, grasp_lift: 0.08, carry_to: 0.05}
-  approach:   {grasp_lift: 0.03, carry_to: 0.02, full: 0.02}   # hover over the object: recoveries that fit
-  midtask:    {full_bottle: 0.05}
+  approach:   {grasp_lift: 0.05, carry_to: 0.03, full: 0.02}   # hover over the object: recoveries that fit
+  midtask:    {full_bottle: 0.02}                              # 2/14 pass in the 500-episode run
 families: [bottles, clutter, handover, relative, spell]
 goal_kinds: {hold: 0.5, near: 0.5}
 offnominal_kinds: {far: 0.3, near: 0.35, half_closed: 0.15, hover: 0.2}
