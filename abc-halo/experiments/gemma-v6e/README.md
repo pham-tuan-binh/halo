@@ -46,7 +46,7 @@ Fixed rows (seeds 1602-1604 × 8 samples), paired, 95 % row bootstrap; deploymen
 | w1 / v6c (both groups) | | 0 | 0 | 0 | 0 |
 
 v6e learned to look through the wrist camera before closing, but not to say no: 1 negative call in 304 decisions
-(the training data has 237 of 2,009 on grasp_lift). Its positive calls are often wrong: on full tasks 144 of 241
+(on the v7w2 grasp_lift rows of its training data the same classifier finds 237 negative of 2,009). Its positive calls are often wrong: on full tasks 144 of 241
 closes after a positive call closed empty (97 held), about the same as closes without a look (109 held of 289); on
 grasp_lift 78 of 108 held after a positive call against 40 of 79 without a look. So the recovery branch (negative →
 rise → fresh top-view reading) is almost never exercised at eval; the full-task gain comes from put_relative and clutter.
@@ -56,3 +56,10 @@ rise → fresh top-view reading) is almost never exercised at eval; the full-tas
 **Submit v6e (step 3462)** in place of w1: best at the cap-20 headline on reach (+0.091) and full tasks (+0.080, 2.4x
 w1), tied on touch + grasp_lift, judged eval within noise of w1 (−0.03, held-out +0.04), no general-ability drop
 (`abc-halo/general_check/`, worst −0.01 [−0.03, +0.00]).
+
+## Cost
+
+`abc-gv6e` a3-highgpu-4g spot in asia-south2 ($16.80/h): 15 h 18 min, **$256.93**, over the $220 cap by $36.93. About
+3.5 h went before training: the stage-1 image copy into the region, the stage-1 → 2b switch, and two failed
+preprocessing attempts (the Arrow overflow); then 8 h 54 min of training, then evals, the judged run and the base / v6e
+general checks on the same VM. The w1 general check ran on its own 1x H100 spot VM: 38 min, $2.02.
