@@ -100,7 +100,13 @@ def stage_rows(cfg: dict, out: Path, workers: int) -> None:
     pcfg = cfg["prefixes"]
     prefix_rows: list[dict] = []
     if pcfg["enabled"]:
-        found = make_prefix_dirs(played, set(kept), out, float(pcfg["max_object_move_m"]))
+        found = make_prefix_dirs(
+            played,
+            set(kept),
+            out,
+            float(pcfg["max_object_move_m"]),
+            bool(pcfg.get("allow_stale_first_reading")),
+        )
         d = n = 0
         for r in rows:
             p_, n_, _ = wrist_counts(r)

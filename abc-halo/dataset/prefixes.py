@@ -30,7 +30,10 @@ def _teacher(turn: dict[str, Any]) -> dict[str, Any]:
 
 
 def cut_point(
-    doc: dict[str, Any], rec: dict[str, Any], max_object_move_m: float
+    doc: dict[str, Any],
+    rec: dict[str, Any],
+    max_object_move_m: float,
+    allow_stale_first_reading: bool = False,
 ) -> tuple[str, int] | None:
     """(kind, number of turns kept) for the first miss of an episode when the reaction to it is clean."""
     turns = doc.get("turns") or []
@@ -45,7 +48,11 @@ def cut_point(
             rereads = any(r.get("name") == "target" for r in _teacher(nxt).get("readings") or [])
             shifts = rec.get("reread_shifts") or []
             ok = rereads and (not shifts or shifts[0] <= max_object_move_m)
-            return ("negative_prefix", i + 2) if ok and _clean(turns[: i + 2]) else None
+            return (
+                ("negative_prefix", i + 2)
+                if ok and _clean(turns[: i + 2], allow_stale_first_reading)
+                else None
+            )
         if (
             "robot.gripper(**{ARM: 0.0})" in (t.get("input_cell") or "")
             and gap
@@ -53,17 +60,23 @@ def cut_point(
         ):
             code = nxt.get("input_cell") or ""
             ok = "robot.gripper(**{ARM: 1.0})" in code and "_wrist" in code
-            return ("empty_close_prefix", i + 2) if ok and _clean(turns[: i + 2]) else None
+            return (
+                ("empty_close_prefix", i + 2)
+                if ok and _clean(turns[: i + 2], allow_stale_first_reading)
+                else None
+            )
     return None
 
 
-def _clean(turns: list[dict[str, Any]]) -> bool:
-    for t in turns:
+def _clean(turns: list[dict[str, Any]], allow_stale_first_reading: bool = False) -> bool:
+    for k, t in enumerate(turns):
         if (t.get("cell") or {}).get("status") not in (None, "ok"):
             return False
         if "done(" in (t.get("input_cell") or ""):
             return False
         for r in _teacher(t).get("readings") or []:
+            if allow_stale_first_reading and k == 0 and r.get("name") == "target":
+                continue  # the deliberate misjudged first look, as the full rows also carry
             # image readings are whole grid units; heights are stated in metres to 1 mm
             tol = 0.002 if r.get("kind") == "height" else 0.5
             value, truth = list(r.get("value") or []), list(r.get("truth") or [])
@@ -75,7 +88,11 @@ def _clean(turns: list[dict[str, Any]]) -> bool:
 
 
 def make_prefix_dirs(
-    records: list[dict[str, Any]], kept: set[str], out: Path, max_object_move_m: float
+    records: list[dict[str, Any]],
+    kept: set[str],
+    out: Path,
+    max_object_move_m: float,
+    allow_stale_first_reading: bool = False,
 ) -> list[dict[str, Any]]:
     """Write ``out/prefixes/<id>/episode.json`` (the episode cut at its prefix; images linked) for every
     qualifying episode; return ``{"id", "kind", "turns", "family", "rung", "task", "seed"}`` per prefix."""
@@ -87,7 +104,7 @@ def make_prefix_dirs(
         if not (src / "episode.json").exists():
             continue
         doc = json.loads((src / "episode.json").read_text())
-        cut = cut_point(doc, rec, max_object_move_m)
+        cut = cut_point(doc, rec, max_object_move_m, allow_stale_first_reading)
         if cut is None:
             continue
         kind, n = cut
