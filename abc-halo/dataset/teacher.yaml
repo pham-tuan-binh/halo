@@ -1,0 +1,53 @@
+# The one-version training set: every count is a share of `episodes`; `generate.sh` reads only this file.
+# Episode i is drawn from (generator_seed, i) alone, so a run of N episodes is the first N of any longer run.
+episodes: 40000
+generator_seed: 1000
+seeds:
+  train: [0, 9000]          # inside the train split (dataset/make_dataset.py owns the eval / held-out bands)
+  validation_every: 20      # seed % 20 == 0 -> validation rows (5 %), never also in train
+
+# Share of episodes per start kind x rung. Families cycle evenly inside a cell; full = put_relative,
+# grab_from_clutter (scratch, approach); full_bottle = bottle_placement, bottle_throw from mid-task starts.
+mix:
+  scratch:    {reach_above: 0.07, reach: 0.08, touch: 0.06, grasp_lift: 0.14, carry_to: 0.10, full: 0.10}
+  goal:       {reach: 0.07}                                   # at the goal (hold) or 3.5-7 cm off it (near)
+  offnominal: {reach: 0.05, touch: 0.04, grasp_lift: 0.08, carry_to: 0.05}
+  approach:   {grasp_lift: 0.03, carry_to: 0.02, full: 0.02}   # hover over the object: recoveries that fit
+  midtask:    {full_bottle: 0.05}
+families: [bottles, clutter, handover, relative, spell]
+goal_kinds: {hold: 0.5, near: 0.5}
+offnominal_kinds: {far: 0.3, near: 0.35, half_closed: 0.15, hover: 0.2}
+perturbations: {mild: 0.5, strong: 0.5}
+
+# Teacher.
+max_turns: 20
+landing_offset_m: {0: 0.2, 0.005: 0.3, 0.01: 0.35, 0.015: 0.15}   # training-only execution offset, per episode
+carried_share: 0.5          # checks carry a static target's earlier clear reading (re-read when it moved)
+stale_first_read:           # a misjudged first target reading, carried until a fresh look catches it
+  reach: {share: 0.35, units: [40, 90]}
+  grasp: {share: 0.40, units: [10, 45]}
+wrist:
+  moments: true             # wrist frames before/after closing and around a release
+  recovery: rise_reread     # off-centre pre-close wrist view: rise, read the target afresh, re-approach
+goal_measured_map: true     # goal starts probe and fit a map (no NOMINAL_SCALE)
+
+# Selection (per episode, then per rung x family).
+selection:
+  give_up_share: 0.10       # honest give-ups after a real attempt, at most this share of the cell's successes
+  max_checks_per_approach: 5
+  max_tokens: 24576         # exact Gemma tokens per row
+  max_object_move_before_reread_m: 0.01
+
+perception:
+  share_of_rows: 0.35       # single-image questions from this run's own frames, true labels
+  per_turn: 2
+  kinds: [target, object, grippers, half, angle, held, moved, absent]
+
+contract: baseline-sample/signal/configs/signal-v3.yaml   # rows rendered under contract v3 (24-image cap)
+tokens:
+  model: google/gemma-4-26B-A4B-it
+  revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+  template: templates/gemma4-image-nothink.jinja
+  image_size: 640x480
+checks:
+  causal_sample: 60

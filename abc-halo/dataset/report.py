@@ -1,0 +1,131 @@
+"""The report: what the run produced and every count a reviewer asks for, as ``data/report.json``."""
+
+from __future__ import annotations
+
+import collections
+import json
+from pathlib import Path
+from typing import Any
+
+from .select import outcome, settled_success
+
+
+def wrist_counts(row: dict[str, Any]) -> tuple[int, int, bool]:
+    """Pre-close wrist verdicts stated in a row (lined up, not lined up), and whether it shows a wrist frame."""
+    pos = neg = 0
+    frame = False
+    for m in json.loads(row["messages"]):
+        c = m["content"]
+        if m["role"] == "assistant" and isinstance(c, str):
+            plan = c.split("```")[0]
+            pos += (
+                "centred between the two open fingertips" in plan
+                or "centred between the fingertips. I" in plan
+            )
+            neg += (
+                "closing now would miss" in plan
+                or plan.startswith("Not lined up")
+                or "closing now could miss" in plan
+            )
+        elif isinstance(c, list):
+            frame |= any("_wrist" in p.get("text", "") for p in c if p.get("type") == "text")
+    return pos, neg, frame
+
+
+def rereads_after_turn_2(out: Path, episode: str) -> bool:
+    """Did the teacher read the pickup target again after turn 2?"""
+    doc = json.loads((out / "episodes" / episode / "episode.json").read_text())
+    for t in doc.get("turns") or []:
+        readings = ((t.get("policy_output") or {}).get("teacher") or {}).get("readings") or []
+        if t.get("turn", 0) > 2 and any(r.get("name") == "target" for r in readings):
+            return True
+    return False
+
+
+def _quantiles(xs: list[int]) -> dict[str, int]:
+    xs = sorted(xs)
+    q = lambda f: xs[min(len(xs) - 1, int(f * len(xs)))] if xs else 0  # noqa: E731
+    return {"total": sum(xs), "median": q(0.5), "p95": q(0.95), "max": xs[-1] if xs else 0}
+
+
+def write_report(
+    out: Path,
+    records: list[dict],
+    verdicts: list[dict],
+    rows: list[dict],
+    perception: list[dict],
+    dropped: dict[str, int],
+    split: dict[str, int],
+    checks: dict[str, Any],
+) -> dict[str, Any]:
+    by_id = {r["id"]: r for r in records}
+    pos = neg = frames = 0
+    negpass: list[dict] = []
+    for row in rows:
+        p, n, f = wrist_counts(row)
+        pos, neg, frames = pos + p, neg + n, frames + f
+        r = by_id[row["episode"]]
+        if "wrist_not_lined_up" in (r.get("events") or []) and settled_success(r):
+            negpass.append(r)
+    played = [r for r in records if outcome(r) != "not_played"]
+    fam = collections.defaultdict(lambda: [0, 0, 0])
+    for r in played:
+        fam[r["family"]][0] += 1
+        fam[r["family"]][1] += settled_success(r)
+    for row in rows:
+        fam[row["family"]][2] += 1
+    kind = {r["id"]: r.get("start_kind_name") for r in records}
+    rep = {
+        "episodes": {
+            "drawn": len(records),
+            "played": len(played),
+            "start_not_made": sum(1 for r in records if r.get("skipped")),
+            "errors": sum(1 for r in records if r.get("error")),
+            "outcomes": collections.Counter(outcome(r) for r in records),
+        },
+        "selection_left_out": collections.Counter(v["reason"] for v in verdicts if not v["keep"]),
+        "rows_left_out": dropped,
+        "rows": {"action": len(rows), "perception": len(perception), **split},
+        "rows_by_family_rung_start": collections.Counter(
+            f"{r['family']}/{r['rung']}/{kind.get(r['episode'])}" for r in rows
+        ),
+        "give_up_share": round(
+            sum(1 for r in rows if not settled_success(by_id[r["episode"]])) / max(1, len(rows)), 4
+        ),
+        "wrist": {
+            "rows_with_wrist_frame": frames,
+            "share_of_action_rows": round(frames / max(1, len(rows)), 4),
+            "pre_close_lined_up": pos,
+            "pre_close_not_lined_up": neg,
+            "negative_share": round(neg / max(1, pos + neg), 4),
+            "negative_then_pass_rows": len(negpass),
+            "negative_then_pass_distinct_task_seeds": len(
+                {(r["task"], r["seed"]) for r in negpass}
+            ),
+            "negative_then_pass_full_tasks": sum(r["rung"] == "full" for r in negpass),
+        },
+        "rereads_after_turn_2": sum(
+            rereads_after_turn_2(out, r["episode"])
+            for r in rows
+            if r["rung"] in ("grasp_lift", "carry_to", "full")
+        ),
+        "tokens": {
+            "action": _quantiles([r["tokens_exact"] for r in rows]),
+            "perception": _quantiles([r["tokens_exact"] for r in perception]),
+        },
+        "teacher_by_family": {
+            f: {
+                "played": a,
+                "settled_success": b,
+                "rate": round(b / max(1, a), 3),
+                "rows": c,
+                "rows_per_episode": round(c / max(1, a), 3),
+            }
+            for f, (a, b, c) in sorted(fam.items())
+        },
+        "episode_seconds": round(sum(float(r.get("wall_s") or 0) for r in records)),
+        "checks": checks,
+    }
+    (out / "data").mkdir(parents=True, exist_ok=True)
+    (out / "data/report.json").write_text(json.dumps(rep, indent=1))
+    return rep
