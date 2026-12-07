@@ -65,3 +65,20 @@ reproduced on fixed rows at T 1.0, and the task mix explains −0.008 of it. Tab
 - 1,104 / 678 / 646 s for steps 1 / 2 / 3; log-ratio about −0.001; at most 1.3 % masked; 59-64 GB per trainer rank.
 - One rollout server needs ~440 s for 96 episodes against ~540 s of trainer work.
 - Projected over the $750 cap for 120 steps, so the long run uses 4x (option B).
+
+## Long run: GPU layout (8x H100, budget raised to $1,200 for the whole RL effort)
+
+- **Node:** GPUs 0-5 are 6 trainer ranks (ZeRO-3, 16 episodes each = the reference 96 a step); **GPUs 6 and 7 are two
+  rollout servers**, both weight-synced. 120 steps, cosine horizon 120, cap-7 rollouts at T 1.0.
+- **Why a second server instead of an eval server on GPU 7:** in the 8x smoke one server needed ~440 s to generate a
+  step's 96 episodes against ~540 s of trainer work, so steps took 646-678 s. Splitting the rollouts should bring a
+  step close to trainer time (~540-560 s): about 4 h less over 120 steps, ≈ $100-135 at 8x spot prices.
+  Two servers with weight sync ran on 4 trainer ranks (grpo-pilot, 9B); on 6 ranks with Gemma the first steps of
+  the real run are their test (fallback: relaunch with `SERVERS=1`, which resumes from the bucket).
+- **Mid-run evals** run beside training, without pausing it, as separate 1x H100 managed jobs
+  (`gemma-rl.sky.yaml` with `--instance-type a3-highgpu-1g --gpus H100:1`,
+  `STEP="evalpoint start"`, then `"evalpoint long:step40"` etc.). Each reads its checkpoint from the bucket, serves
+  it as a LoRA on the merged start and runs the three fixed suites (deployment cap 7, **T 0.7**, 8 samples), paired
+  against the start's own evalpoint. About $6 each (setup, merge, ~1.5 h of evals).
+- **Final** (`run.sh final long <step>`): the start and the chosen checkpoint, standard and deployment cap 20, plus
+  the judged eval (seed 1), all at **T 0.7**.

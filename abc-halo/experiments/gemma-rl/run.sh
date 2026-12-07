@@ -34,7 +34,8 @@ RLCKPT="${RLCKPT:-$S/rlckpt}"
 SAMPLES="${SAMPLES:-8}" PROCS="${PROCS:-8}" CONC="${CONC:-6}"
 # GPU layout: trainer ranks on GPUs 0..TRAINERS-1, the rollout server on SERVER_GPU, evals beside training on EVAL_GPU.
 # STEP_GROUPS sets the step to STEP_GROUPS groups of 8 over the ranks (default: the config's per-rank accumulation).
-TRAINERS="${TRAINERS:-2}" SERVER_GPU="${SERVER_GPU:-3}" EVAL_GPU="${EVAL_GPU:-2}"
+# SERVERS rollout servers on SERVER_GPU.. (ports 8000..); SIDE_EVALS=0 leaves evals to separate jobs (evalpoint).
+TRAINERS="${TRAINERS:-2}" SERVER_GPU="${SERVER_GPU:-3}" EVAL_GPU="${EVAL_GPU:-2}" SERVERS="${SERVERS:-1}"
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
 # The file first, stdout best-effort: a closed log stream (SIGPIPE, exit 141 under pipefail) must not end a run.
@@ -308,14 +309,15 @@ train() {  # train RUN ROWS
     last=$(newest "$dir")
     [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
     python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers "$TRAINERS" \
-        ${STEP_GROUPS:+--groups "$STEP_GROUPS"}
-    serve "$SERVER_GPU" 8000
+        ${STEP_GROUPS:+--groups "$STEP_GROUPS"} --servers "$SERVERS"
+    local i pids=()
+    for ((i = 0; i < SERVERS; i++)); do serve $((SERVER_GPU + i)) $((8000 + i)) & pids+=($!); done
+    for i in "${pids[@]}"; do wait "$i"; done
     sync_ckpts "$dir" "$RLCKPT/$run" > /dev/null 2>&1 &
     local syncer=$! sampler evaler
     nvidia-smi --query-gpu=timestamp,index,memory.used --format=csv,noheader -lms 5000 >> "$dir.gpu.csv" &
     sampler=$!
-    side_evals "$run" >> "$OUT/side-evals-$run.log" 2>&1 &
-    evaler=$!
+    if [ "${SIDE_EVALS:-1}" = 1 ]; then side_evals "$run" >> "$OUT/side-evals-$run.log" 2>&1 & evaler=$!; else evaler=""; fi
     if [ -n "${STOP_AT:-}" ]; then  # a prefix of the schedule: end the trainer once checkpoint STOP_AT is in the bucket
         ( until [ -f "$RLCKPT/$run/checkpoint-$STOP_AT/trainer_state.json" ]; do sleep 30; done
           log "train $run: checkpoint-$STOP_AT in the bucket, stopping (STOP_AT)"
@@ -336,7 +338,7 @@ train() {  # train RUN ROWS
     log "train $run: exit $rc; peak MiB per GPU $(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv")"
     sudo docker exec abc-halo pkill -f train_abc_grpo.py 2>/dev/null || true
     touch "$OUT/train/$run.trained"   # side_evals: no further checkpoint will come
-    wait "$evaler" 2>/dev/null || true
+    [ -z "$evaler" ] || wait "$evaler" 2>/dev/null || true
     return "$rc"
 }
 
@@ -360,6 +362,21 @@ mix) mix "$2" "$3" ;;
 data) data ;;
 eval) shift; evaluate "$@" ;;
 final) start; final "$2" "$3" ;;
+evalpoint)  # evalpoint NAME...: the mid-run paired evals on a separate 1-2 GPU job (start, or RUN:stepN once that
+    # checkpoint is in the bucket): deployment cap 7, T 0.7, the three fixed suites; with 2 GPUs main runs beside the rest
+    shift; start; data   # the rows once, before two evaluate streams could both build them
+    for name in "$@"; do
+        if [ "$name" != start ]; then
+            until [ -f "$RLCKPT/${name%%:*}/checkpoint-${name##*:step}/trainer_state.json" ]; do sleep 60; done
+        fi
+        if [ "$(nvidia-smi -L | wc -l)" -ge 2 ]; then
+            ( GPU=0 PORT=8000 DEPLOY=1 TAG=-deploy7 evaluate "$name" main ) & a=$!
+            ( GPU=1 PORT=8001 DEPLOY=1 TAG=-deploy7 evaluate "$name" rungs2 full ) & b=$!
+            wait "$a" || true; wait "$b" || true
+        else
+            GPU=0 PORT=8000 DEPLOY=1 TAG=-deploy7 evaluate "$name" main rungs2 full || true
+        fi
+    done ;;
 dryfinal)  # final on the control's step 40, 2-row slices and 2 judged items a split, under dryrun/ prefixes in the bucket
     start
     EVAL_ROWS=2 SAMPLES=2 JUDGED_ARGS="--rows 2" EVAL_PREFIX=dryrun/eval JUDGED_PREFIX=dryrun/judged final ctl 40

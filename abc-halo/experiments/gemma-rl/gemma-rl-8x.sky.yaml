@@ -1,5 +1,6 @@
 # Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo), the long run on 8x H100: 6 trainer ranks (ZeRO-3,
-# 16 episodes each = 96 a step), the rollout server on GPU 6, evals of saved checkpoints on GPU 7. As a managed spot job
+# 16 episodes each = 96 a step), rollout servers on GPUs 6 and 7; the mid-run evals run as separate 1x H100 jobs
+# (gemma-rl.sky.yaml, STEP="evalpoint start long:step40 ..."). As a managed spot job
 # (relaunched after a preemption; run.sh pipeline resumes from the checkpoint bucket). From the checkout root:
 #
 #   sky jobs launch -n abc-ggrpo-long abc-halo/experiments/gemma-rl/gemma-rl-8x.sky.yaml --use-spot -d \
@@ -45,15 +46,13 @@ envs:
   STEP: none
   TRAINERS: 6
   SERVER_GPU: 6
-  EVAL_GPU: 7
+  SERVERS: 2                      # rollout servers on GPUs 6 and 7: one alone needs ~440 s per 96 episodes
+  SIDE_EVALS: 0                   # the mid-run evals run as separate 1x H100 jobs (run.sh evalpoint)
   STEP_GROUPS: 12                      # 12 groups of 8 = 96 episodes a step (the reference), 16 per rank
   VAR_GPUS: 8
   STEPS: 120                      # cosine horizon = run length (lead's option B length)
   MIX_CELLS: auto                 # weights from this start's measured variance
   MIX_ROWS: 1440                  # 120 steps x 12 groups
-  EVAL_START: 1
-  EVAL_STEPS: "40 80 120"
-  EVAL_SUITES: "main rungs2 full"
   TRAIN_ARGS: "--save_steps=5 --rollout_actor_budget=96"
 
 setup: |
