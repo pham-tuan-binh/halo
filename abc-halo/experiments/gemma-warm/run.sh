@@ -18,6 +18,8 @@
 # Evals: the warm-start study's fixed rows (warmstart/run.sh data: reach seed 1602 x 100, touch/grasp_lift seed 1603
 # x 32, 42 full-task rows seed 1604; sha256 checked against bigbase/rows.sha256), 8 samples, unaided, contract v3
 # (signal-v3.yaml), served by Halo's vLLM image on one GPU (DP=N: data parallelism, failed for Gemma here).
+# SHUFFLE=1: shuffle each split's rows (seed 0) after membership is fixed, so image-heavy rows do not sit together in one
+# writer batch of Halo's VLM map (2 GB Arrow column cap; a source-ordered mix overflows it).
 # Environment: OUT (<scratch>/abc-runs/gemma-warm), DATA (<scratch>/gwdata: the data bucket), CKPT (<scratch>/gwckpt:
 # the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8); evals: GPU/PORT (0/8000), MAXLEN
 # (vLLM context, 32768), TAG, MAX_TURNS, DEPLOY (see rollouts()). Every step appends a line to
@@ -90,7 +92,7 @@ PY
     local rows_arg="$OUT/rows.jsonl"
     [ -n "$VAL_FILE" ] && rows_arg="$OUT/rows.jsonl=$OUT/val.jsonl"
     record prep "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$rows_arg" \
-        --out "$OUT/split" --seed 0 --val-frac 0.05
+        --out "$OUT/split" --seed 0 --val-frac 0.05 ${SHUFFLE:+--shuffle}
 }
 
 newest() {  # newest complete checkpoint (trainer_state.json is written last) under $1
