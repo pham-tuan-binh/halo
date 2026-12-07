@@ -21,7 +21,9 @@ perturbations: {mild: 0.5, strong: 0.5}
 
 # Teacher.
 max_turns: 20
-landing_offset_m: {0: 0.2, 0.005: 0.3, 0.01: 0.35, 0.015: 0.15}   # training-only execution offset, per episode
+landing_offset_m:           # training-only execution offset (sigma, m) per episode: where a move really lands
+  reach: {0: 0.2, 0.005: 0.3, 0.01: 0.35, 0.015: 0.15}
+  grasp: {0.01: 0.3, 0.015: 0.4, 0.02: 0.3}   # larger: the wrist view is off-centre for real, readings stay true
 carried_share: 0.5          # checks carry a static target's earlier clear reading (re-read when it moved)
 stale_first_read:           # a misjudged first target reading, carried until a fresh look catches it
   beside: true              # across an elongated object's long axis: the approach lands beside it

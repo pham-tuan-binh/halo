@@ -27,7 +27,7 @@ CFG = {
     "goal_kinds": {"hold": 0.5, "near": 0.5},
     "offnominal_kinds": {"far": 0.3, "near": 0.35, "half_closed": 0.15, "hover": 0.2},
     "perturbations": {"mild": 0.5, "strong": 0.5},
-    "landing_offset_m": {0: 0.2, 0.01: 0.8},
+    "landing_offset_m": {"reach": {0: 0.2, 0.01: 0.8}, "grasp": {0.02: 1.0}},
     "carried_share": 0.5,
     "stale_first_read": {
         "reach": {"share": 0.35, "units": [40, 90]},
@@ -61,6 +61,14 @@ def test_the_draw_covers_the_mix_and_keeps_to_the_train_band():
     assert stale and all(
         10 <= s["stale_read_units"] <= 45 and s["target_mode"] == "carried" for s in stale
     )
+
+
+def test_grasp_rungs_draw_their_own_landing_offset():
+    specs = draw_specs(CFG, 200)
+    assert {
+        s["landing_offset_m"] for s in specs if s["rung"] in ("grasp_lift", "carry_to", "full")
+    } == {0.02}
+    assert {s["landing_offset_m"] for s in specs if s["rung"] == "reach"} <= {0.0, 0.01}
 
 
 def test_switching_the_recovery_off_removes_injected_stale_readings_on_grasp_rungs():

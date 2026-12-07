@@ -81,7 +81,15 @@ def draw_specs(cfg: dict[str, Any], n: int) -> list[dict[str, Any]]:
             "start": _START[kind],
             "start_sub": None,
             "landing_offset_m": float(
-                _pick(rng, {float(k): v for k, v in cfg["landing_offset_m"].items()})
+                _pick(
+                    rng,
+                    {
+                        float(k): v
+                        for k, v in cfg["landing_offset_m"][
+                            "grasp" if rung in GRASP_RUNGS else "reach"
+                        ].items()
+                    },
+                )
             ),
             "target_mode": "carried" if rng.random() < float(cfg["carried_share"]) else "reread",
             "stale_read_units": 0.0,
