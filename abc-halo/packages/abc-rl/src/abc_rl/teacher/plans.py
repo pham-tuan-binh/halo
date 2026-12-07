@@ -425,7 +425,9 @@ class Phrases:
     def wrist_between(self, designator: str, arm: str, lift_m: float | None) -> str:
         """Before closing: the wrist image shows the object between the open fingers."""
         then = (
-            f"close the fingers and lift {lift_m * 100:.0f} cm" if lift_m else "close the fingers"
+            f"close the fingers and, if the gap shows something held, lift {lift_m * 100:.0f} cm"
+            if lift_m
+            else "close the fingers"
         )
         return self.pick(
             [

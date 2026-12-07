@@ -76,8 +76,9 @@ SCENE_UNAVAILABLE = (
     "placed bottles rest in the bin",
     "unreachable",
 )
-#: Seeds tried per spec (the drawn one, then re-drawn ones) before it counts as not played.
-SEED_ATTEMPTS = 4
+#: Seeds tried per spec (the drawn one, then re-drawn ones) before it counts as not played; handover
+#: scenes reset on about 43 % of seeds, so 8 tries leave about 1 % unplayed.
+SEED_ATTEMPTS = 8
 
 
 def scene_unavailable(rec: dict[str, Any]) -> str | None:

@@ -26,7 +26,8 @@ carried_share: 0.5          # checks carry a static target's earlier clear readi
 stale_first_read:           # a misjudged first target reading, carried until a fresh look catches it
   beside: true              # across an elongated object's long axis: the approach lands beside it
   reach: {share: 0.35, units: [40, 90]}
-  grasp: {share: 0.40, units: [10, 45]}   # share_by_family: {bottles: 0.1} lowers it for one family
+  grasp: {share: 0.40, units: [10, 45], share_by_family: {bottles: 0.10, handover: 0.15}}
+  # bottles and handover: the teacher recovers 3/18 and 7/26 of their wrist misses (300-episode trial)
 wrist:
   moments: true             # wrist frames before/after closing and around a release
   recovery: rise_reread     # off-centre pre-close wrist view: rise, read the target afresh, re-approach
@@ -43,6 +44,10 @@ perception:
   share_of_rows: 0.35       # single-image questions from this run's own frames, true labels
   per_turn: 2
   kinds: [target, object, grippers, half, angle, held, moved, absent]
+
+wrist_questions:            # single wrist frames: "is <object> centred between the open fingertips?" (step 8)
+  share_of_rows: 0.10       # of all rows, beside the top-view perception share
+  negative_share: 0.5       # answered no: off to a side (said which way) or not in view
 
 contract: baseline-sample/signal/configs/signal-v3.yaml   # rows rendered under contract v3 (24-image cap)
 tokens:

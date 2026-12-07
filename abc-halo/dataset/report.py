@@ -43,6 +43,36 @@ def rereads_after_turn_2(out: Path, episode: str) -> bool:
     return False
 
 
+_GAP = re.compile(r"finger gap \(mm\): ([0-9.]+)")
+_REOPEN = "robot.gripper(**{ARM: 1.0})"
+
+
+def closes(out: Path, episode: str) -> list[dict[str, Any]]:
+    """Every close of an episode: was the wrist call before it positive, did it come back empty, and does
+    the next cell reopen and look again (or lift and claim)."""
+    doc = json.loads((out / "episodes" / episode / "episode.json").read_text())
+    turns = doc.get("turns") or []
+    found, prev = [], 0
+    for i, t in enumerate(turns):
+        wrist = ((t.get("policy_output") or {}).get("teacher") or {}).get("wrist") or []
+        new, prev = wrist[prev:], len(wrist)
+        m = _GAP.search((t.get("cell") or {}).get("stdout") or "")
+        if "robot.gripper(**{ARM: 0.0})" not in (t.get("input_cell") or "") or not m:
+            continue
+        nxt = turns[i + 1].get("input_cell") or "" if i + 1 < len(turns) else ""
+        found.append(
+            {
+                "after_positive_call": any(
+                    w["moment"] == "pre_close" and w["state"] == "between" for w in new
+                ),
+                "empty": float(m.group(1)) <= 5.0,
+                "next_reopens_and_looks": _REOPEN in nxt and "_wrist" in nxt,
+                "next_claims": "done(" in nxt and "Not completed" not in nxt,
+            }
+        )
+    return found
+
+
 def _cause(why: str) -> str:
     """A failure message without its numbers and object names, for counting."""
     return re.sub(r"\{.*\}", "{...}", re.sub(r"[0-9.]+", "N", why))[:100]
@@ -54,12 +84,55 @@ def _quantiles(xs: list[int]) -> dict[str, int]:
     return {"total": sum(xs), "median": q(0.5), "p95": q(0.95), "max": xs[-1] if xs else 0}
 
 
+def _count_neg(qs: list[dict]) -> dict[str, list[int]]:
+    c: dict[str, list[int]] = collections.defaultdict(lambda: [0, 0])
+    for q in qs:
+        c[q["family"]][0] += 1
+        c[q["family"]][1] += bool(q["negative"])
+    return c
+
+
+def _neg_by(rows: list[dict], by_id: dict[str, dict]) -> dict[str, dict[str, int]]:
+    """Pre-close wrist verdicts stated in the action rows, by family / rung."""
+    c: dict[str, list[int]] = collections.defaultdict(lambda: [0, 0])
+    for r in rows:
+        p, n, _ = wrist_counts(r)
+        k = f"{r['family']}/{r['rung']}"
+        c[k][0] += p + n
+        c[k][1] += n
+    return {
+        k: {"decisions": d, "negative": n, "share": round(n / max(1, d), 3)}
+        for k, (d, n) in sorted(c.items())
+    }
+
+
+def _close_stats(out: Path, recs: list[dict]) -> dict[str, int]:
+    cs = [
+        c
+        for r in recs
+        if (out / "episodes" / r["id"] / "episode.json").exists()
+        for c in closes(out, r["id"])
+    ]
+    empty = [c for c in cs if c["empty"]]
+    return {
+        "closes": len(cs),
+        "closes_after_a_positive_wrist_call": sum(c["after_positive_call"] for c in cs),
+        "empty_after_a_positive_wrist_call": sum(
+            c["after_positive_call"] and c["empty"] for c in cs
+        ),
+        "empty": len(empty),
+        "empty_then_reopen_and_look": sum(c["next_reopens_and_looks"] for c in empty),
+        "empty_then_claim": sum(c["next_claims"] for c in empty),
+    }
+
+
 def write_report(
     out: Path,
     records: list[dict],
     verdicts: list[dict],
     rows: list[dict],
     perception: list[dict],
+    wrist_q: list[dict],
     dropped: dict[str, int],
     split: dict[str, int],
     checks: dict[str, Any],
@@ -120,6 +193,17 @@ def write_report(
             ),
             "negative_then_pass_full_tasks": sum(r["rung"] == "full" for r in negpass),
         },
+        "negative_share_by_family_rung": _neg_by(rows, by_id),
+        "wrist_questions": {
+            "rows": len(wrist_q),
+            "negative_share": round(sum(q["negative"] for q in wrist_q) / max(1, len(wrist_q)), 4),
+            "by_family": {
+                f: {"rows": n, "negative": k} for f, (n, k) in sorted(_count_neg(wrist_q).items())
+            },
+            "answers": collections.Counter(q["label"] for q in wrist_q),
+        },
+        "closes_teacher_all_played": _close_stats(out, played),
+        "closes_in_kept_rows": _close_stats(out, [by_id[r["episode"]] for r in rows]),
         "rereads_after_turn_2": sum(
             rereads_after_turn_2(out, r["episode"])
             for r in rows

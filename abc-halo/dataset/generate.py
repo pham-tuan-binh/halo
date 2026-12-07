@@ -28,8 +28,9 @@ import yaml
 from .draw import draw_specs
 from .play import play_episodes
 from .report import write_report
-from .rows import make_perception, make_rows, split_by_seed
-from .select import select_episodes
+from .rows import count_tokens, make_perception, make_rows, split_by_seed
+from .select import outcome, select_episodes
+from .wrist_questions import make_wrist_questions
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("draw", "play", "check", "select", "rows")
@@ -88,14 +89,34 @@ def stage_rows(cfg: dict, out: Path, workers: int) -> None:
     verdicts = _read(out / "selected.jsonl")
     kept = [v["id"] for v in verdicts if v["keep"]]
     rows, dropped = make_rows(kept, cfg, out, workers)
-    share = float(cfg["perception"]["share_of_rows"])
-    perception = make_perception(kept, round(share / (1 - share) * len(rows)), cfg, out, workers)
-    split = split_by_seed(rows + perception, cfg, out / "data")
+    sp, sw = (
+        float(cfg["perception"]["share_of_rows"]),
+        float(cfg["wrist_questions"]["share_of_rows"]),
+    )
+    total = len(rows) / max(1e-9, 1 - sp - sw)
+    perception = make_perception(kept, round(sp * total), cfg, out, workers)
+    played = [r for r in records if outcome(r) != "not_played"]
+    system = json.loads(rows[0]["messages"])[0]["content"] if rows else ""
+    wrist_q = make_wrist_questions(
+        played,
+        round(sw * total),
+        float(cfg["wrist_questions"]["negative_share"]),
+        system,
+        int(cfg["generator_seed"]),
+        out,
+    )
+    if wrist_q:
+        qfile = out / "wrist_questions" / "rows.jsonl"
+        _write(qfile, wrist_q)
+        tokens = count_tokens(cfg, qfile, out / "wrist_questions" / "tokens.json")
+        for q in wrist_q:
+            q["tokens_exact"] = tokens[q["id"]]
+    split = split_by_seed(rows + perception + wrist_q, cfg, out / "data")
     checks = {
         p.stem: p.read_text().strip().splitlines()[-1:]
         for p in sorted((out / "checks").glob("*.log"))
     }
-    rep = write_report(out, records, verdicts, rows, perception, dropped, split, checks)
+    rep = write_report(out, records, verdicts, rows, perception, wrist_q, dropped, split, checks)
     print("report " + json.dumps(rep))
 
 
