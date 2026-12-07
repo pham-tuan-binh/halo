@@ -36,6 +36,11 @@ file_mounts:
     store: gcs
     mode: MOUNT_CACHED
     persistent: true
+  ~/scratch/sftckpt:              # the final SFT run's checkpoints (read only): --env SFT_BUCKET=<bucket>, then
+    name: ${SFT_BUCKET}           # START_CKPT=/home/gcpuser/scratch/sftckpt/<path>/checkpoint-N. The default is an existing
+    store: gcs                    # bucket: SkyPilot would create a missing one.
+    mode: MOUNT_CACHED
+    persistent: true
   ~/scratch/v6eckpt:              # smoke27's v6e SFT checkpoints (read only): START_CKPT=.../v6eckpt/stage2b/checkpoint-N
     name: abc-gv6e-ckpt-0
     store: gcs
@@ -44,6 +49,7 @@ file_mounts:
 
 envs:
   STEP: none
+  SFT_BUCKET: abc-gwarm-ckpt-0    # set to the final SFT run's checkpoint bucket
   STEPS: 120                      # cosine horizon = run length (option B)
   VAR_GPUS: 4
   MIX_CELLS: auto                 # weights from this start's measured variance
