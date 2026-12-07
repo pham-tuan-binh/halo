@@ -12,11 +12,12 @@ const STREAMS = [
 const PAD = 14;
 
 export class TimePanel {
-  constructor(labels, tracks, { onSeekTime, onSelect }) {
+  // names: {stream key: label} to replace the stream paths (the default view uses plain words).
+  constructor(labels, tracks, { onSeekTime, onSelect, names = {} }) {
     Object.assign(this, { labels, tracks, onSeekTime, onSelect });
     this.window = [0, 1];
     this.items = [];
-    labels.innerHTML = `<div class="ruler-l">sim time (s)</div>` + STREAMS.map((s) => `<div>${s.label}</div>`).join("");
+    labels.innerHTML = `<div class="ruler-l">sim time (s)</div>` + STREAMS.map((s) => `<div>${names[s.key] || s.label}</div>`).join("");
     tracks.innerHTML = `<div class="ruler"></div>` + STREAMS.map((s) => `<div class="row" data-row="${s.key}"></div>`).join("") + `<div class="cursor"></div>`;
     this.ruler = tracks.querySelector(".ruler");
     this.cursor = tracks.querySelector(".cursor");

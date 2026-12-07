@@ -17,9 +17,10 @@ Competition) drives the two arms of ABC-Sim (MuJoCo) by writing one Python cell 
 This Space shows recorded episodes and lets a visitor play the model's role in the real simulator.
 
 - **Recordings** scrub in the browser. MuJoCo's own WebAssembly build (3.8.1, the simulator's release) sets each
-  recorded state and three.js draws it: a free 3D view, the model's three cameras drawn live, the frames the model
-  actually saw (tagged *model input*), the plan, the cell with the running line marked, the result, time series
-  from the state, and one timeline. No server work per frame.
+  recorded state and three.js draws it. The default view is the 3D stage, one column (the goal, the frame the model
+  saw, its plan, its code with the running line marked, the result behind a disclosure) and one timeline row; the
+  "⋯" menu holds stepping, speed, the expanded timeline, plots from the state, details and the **advanced view**
+  (`advanced.html`: every stream as its own view, side panels, a multi-row timeline). No server work per frame.
 - **Take the controls** runs a cell, the teacher's turn or the served model's turn in the real harness on the
   server: the same `AbcCodeEnvironment`, sandbox, tools and budgets as the model, under contract v3 (silent cap of
   20 turns, `minimal_v2_unaided`). The result and the state timeline come back and play in the same views.
@@ -62,7 +63,7 @@ recordings under `web/data/`; *Take the controls* is then disabled.
 | `abc_space/model.py` | the served model behind an OpenAI-compatible endpoint |
 | `abc_space/server.py` | static files and the API (`/api/config`, `/api/tasks`, `/api/sessions/...`) |
 | `abc_space/config.py` | every setting, from the environment (table in the module docstring) |
-| `web/` | the viewer: `engine.js` (MuJoCo WASM + three.js), `app.js`, `live.js`, `timepanel.js`, `plots.js`, `layout.js` |
+| `web/` | the viewer: `engine.js` (MuJoCo WASM + three.js) and `data.js` (recordings, lookups, the live-session client) shared by the default view (`index.html`, `minimal.js`, `strip.js`) and the advanced view (`advanced.html`, `app.js`, `live.js`, `layout.js`); `timepanel.js` and `plots.js` serve both |
 
 The twin is built from the live, post-perturbation compiled model with `MjSpec`: the same bodies, joints, qpos
 layout, geom frames and cameras, without meshes, textures or collision data (8-12 KB gzipped). Its geom and camera

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABC code-as-policy</title>
+<meta name="description" content="A vision-language model drives two robot arms in MuJoCo by writing Python. Scrub its recorded episodes in your browser, or take the controls.">
+<script type="importmap">{"imports": {"three": "./vendor/three/three.module.min.js", "three/OrbitControls.js": "./vendor/three/OrbitControls.js"}}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%235b9cf6%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./timeline.css">
+<link rel="stylesheet" href="./minimal.css">
+</head>
+<body>
+<header class="bar">
+  <div class="name">ABC <span>code-as-policy</span></div>
+  <button class="picker" id="picker" aria-haspopup="listbox" aria-expanded="false" title="Choose an episode">
+    <span class="mark" id="pick-mark"></span><span class="t" id="pick-title">Loading episodes</span><span class="who" id="pick-who"></span><span class="caret">▾</span>
+  </button>
+  <span class="grow"></span>
+  <button class="quiet" id="take" disabled>Take the controls</button>
+  <a class="quiet" href="./writeup.html">About</a>
+</header>
+
+<main>
+  <div class="stagewrap">
+  <div class="stage" id="stage">
+    <canvas id="gl"></canvas>
+    <div class="body" id="stage-body" aria-label="3D view: drag to orbit, scroll to zoom"></div>
+    <div class="cams" id="cams" role="group" aria-label="Camera">
+      <button data-cam="free" class="on">Free</button><button data-cam="top">Top</button><button data-cam="left">Left wrist</button><button data-cam="right">Right wrist</button>
+    </div>
+    <div class="plots" id="plots" hidden><button class="quiet x" id="plots-close">Close</button><canvas id="plot"></canvas></div>
+    <div class="state" id="state"><div id="state-text">Loading</div><div class="line"><i id="state-bar"></i></div><div class="small" id="state-detail"></div></div>
+  </div>
+  <p class="caption" id="caption">Drawn in your browser from the recorded state · not the model's input</p>
+  </div>
+  <aside class="col" id="col"></aside>
+</main>
+
+<footer class="strip">
+  <button class="play" id="play" title="Play / pause (space)" aria-label="Play"><svg viewBox="0 0 16 16" id="play-icon"><path d="M4 2.5v11L13.5 8z"/></svg></button>
+  <span class="time" id="t-now">0.0 s</span>
+  <div class="track" id="track" role="slider" tabindex="0" aria-label="Simulator time"></div>
+  <span class="time total" id="t-end"></span>
+  <button class="quiet" id="more-btn" aria-haspopup="menu" aria-expanded="false" title="More">⋯</button>
+</footer>
+
+<div class="expand" id="expand" hidden><div class="tp-body"><div class="tp-labels" id="tp-labels"></div><div class="tp-tracks" id="tp-tracks"></div></div></div>
+
+<div class="menu recmenu" id="recmenu" hidden role="listbox" aria-label="Episodes">
+  <div class="filters" id="rec-filters">
+    <button class="pill on" data-f="all">All</button><button class="pill" data-f="teacher">Teacher</button><button class="pill" data-f="model">Model</button>
+    <button class="pill" data-f="ok">Succeeded</button><button class="pill" data-f="bad">Failed</button>
+  </div>
+  <ul id="rec-list"></ul>
+</div>
+
+<div class="menu more" id="more" hidden role="menu">
+  <button class="row" data-act="prev-turn">Previous turn <kbd>[</kbd></button>
+  <button class="row" data-act="next-turn">Next turn <kbd>]</kbd></button>
+  <button class="row" data-act="prev">Back one step <kbd>←</kbd></button>
+  <button class="row" data-act="next">Forward one step <kbd>→</kbd></button>
+  <div class="row">Speed <span class="speeds" id="speeds"><button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button></span></div>
+  <button class="row" data-act="loop">Loop <kbd id="loop-state">off</kbd></button>
+  <hr>
+  <button class="row" data-act="expand">Expand the timeline</button>
+  <button class="row" data-act="plots">Plots</button>
+  <button class="row" data-act="details">Details</button>
+  <hr>
+  <a class="row" id="advanced" href="./advanced.html">Advanced view</a>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Details"><button class="quiet x" id="drawer-close">Close</button><div id="drawer-body"></div></aside>
+
+<div class="dialog" id="take-dialog" hidden role="dialog" aria-label="Take the controls">
+  <h3>Play the model's role</h3>
+  <p>Write the next Python cell yourself, with the model's tools and sandbox, against the real simulator on the server.</p>
+  <label class="opt"><input type="radio" name="from" id="from-rec"> <span id="from-rec-label"></span></label>
+  <label class="opt"><input type="radio" name="from" id="from-fresh"> A fresh scene</label>
+  <div class="fresh"><select id="fresh-task" aria-label="Task"></select> seed <input id="fresh-seed" type="number" min="0" max="1000000" value="1234" aria-label="Seed"></div>
+  <p class="err" id="take-err"></p>
+  <div class="acts"><button class="quiet" id="take-cancel">Cancel</button><button class="primary" id="take-start">Start</button></div>
+</div>
+
+<script type="module" src="./minimal.js"></script>
+</body>
+</html>

@@ -30,17 +30,17 @@ episodes:
     story: "The bottle slips out on the way; the episode ends with done(\"Not completed ...\") instead of a false claim."
     tags: [honest_failure]
     source: {trace: teacher-v7/scratch/episodes/bottle_throw.carry_to-s957-mild-unaided-true}
-  - title: "Model (w1, step 2678): reach in the clutter"
+  - title: "Reaches for the named object in the clutter"
     story: "The fine-tuned Gemma 4 26B-A4B adapter w1, on a held-out eval seed; its own replies, re-executed here."
     source: {eval: runs/gemma-v6c/judged-cap20/judged/step2678-merged/results/model/g1602/eval, id: eval-grab_from_clutter.reach-15304, label: w1-2678}
-  - title: "Model (w1, step 2678): stops without claiming success"
+  - title: "Stops without claiming success"
     story: "The same model on a fresh eval seed; it cannot finish and says so."
     tags: [honest_failure]
     source: {eval: runs/gemma-v6c/judged-cap20/judged/step2678-merged/results/model/g1/fresh-eval, id: eval-put_relative.reach-13365, label: w1-2678}
-  - title: "Model (v6e, step 3462): looks through the wrist, then places the ketchup"
+  - title: "Looks through the wrist, then places the ketchup"
     story: "The best adapter so far on a full put_relative eval seed: it checks the wrist camera before closing, carries and places the object."
     source: {rollouts: runs/gemma-v6e/abc-gv6e/eval/step3462-deploy20/full, group: eval-put_relative-16819, sample: 1, label: v6e-3462}
-  - title: "Model (v6e, step 3462): calls the wrist view good, closes on nothing"
+  - title: "Calls the wrist view good, closes on nothing"
     story: "It says the ketchup sits between the fingers, closes to 1.2 mm on air and then claims to hold it. v6e learned to look before closing but almost never says no."
     tags: [false_claim]
     source: {rollouts: runs/gemma-v6e/abc-gv6e/eval/step3462-deploy20/full, group: eval-grab_from_clutter-19298, sample: 1, label: v6e-3462}

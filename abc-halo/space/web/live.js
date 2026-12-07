@@ -1,32 +1,20 @@
 // Take the controls: a live session on the server runs each cell through the real harness and sandbox; the
 // browser shows it as one more recording that grows turn by turn. Needs the Space's API; a static copy of the
 // viewer hides it.
-import { Scene, GrowingTimeline } from "./engine.js";
+import { LiveClient, api, esc } from "./data.js";
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const STARTER = `# Write the next cell, as the model would. The tools: robot.look, robot.state,
 # robot.move, robot.gripper, robot.wait and done(). See "What the model is told".
 s = robot.state()
 print(s)`;
 
-async function api(path, body, method = "POST") {
-  const res = await fetch(path, {
-    method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.detail || `HTTP ${res.status}`); e.status = res.status; throw e; }
-  return data;
-}
-
 export class Live {
   constructor(app) {
     this.app = app;
     this.config = null;
-    this.session = null;
-    this.rec = null;
+    this.client = new LiveClient();
     this.busy = false;
-    this.by = [];  // who wrote each turn of the session
     $("take").onclick = () => this.openDialog();
     $("live-cancel").onclick = () => { $("live-dialog").hidden = true; };
     $("live-start").onclick = () => this.start();
@@ -89,24 +77,9 @@ export class Live {
       ? { recording: st.rec.id, turn: Number($("live-turn").value) || 1 }
       : { task: $("live-task").value, seed: Number($("live-seed").value) || 0, perturbation: $("live-pert").value };
     $("live-dialog").hidden = true;
-    this.app.overlay("state-loading", "Starting the simulator", 0.3,
-      fromRec ? `Building the scene and running the ${body.turn - 1} recorded turn(s) before turn ${body.turn} again` : "Building the scene");
     try {
-      if (this.session) await api(`./api/sessions/${this.session.id}`, null, "DELETE").catch(() => {});
-      const s = await api("./api/sessions", body);
-      const scene = await Scene.load(s.scene, s.assets, (p) => this.app.overlay("state-loading", "Loading the scene", 0.4 + 0.5 * p.done / p.total, `${p.done} of ${p.total} files`));
-      this.session = s;
-      this.by = Array(s.prefix_turns).fill("recording");
-      const timeline = new GrowingTimeline(s.nq);
-      const ep = {
-        origin: "live", label: "you", task: s.task, seed: s.seed, perturbation: s.perturbation, sdk_profile: s.sdk_profile,
-        instruction: s.instruction, turns: [], series: null, outcome: { recorded: null, replayed: null },
-        reset_images: s.reset_images, system: s.system,
-      };
-      this.rec = { id: "live", title: `Live: ${s.task}`, task: s.task, family: "", rung: "", origin: "live", label: "you", turns: 0, improvement: null, tags: [], verdicts: {}, bytes: { images: 0 }, story: "" };
-      this.ep = ep; this.timeline = timeline; this.scene = scene;
-      this.absorb(s.delta);
-      this.app.show({ rec: this.rec, ep, scene, timeline, base: `./live/sessions/${s.id}`, frame: timeline.n - 1 });
+      const view = await this.client.start(body, (title, f, detail) => this.app.overlay("state-loading", title, f, detail));
+      this.app.show({ ...view, frame: view.timeline.n - 1 });
       this.tab("controls");
       this.renderControls();
     } catch (e) {
@@ -116,21 +89,14 @@ export class Live {
     }
   }
 
-  absorb(delta) {
-    this.timeline.append(delta.times, delta.qpos);
-    for (const t of delta.turns) {
-      const by = this.by[t.turn - 1] || "you";
-      this.ep.turns.push({ ...t, by, images: t.images.map((im) => ({ ...im, path: im.path })) });
-    }
-    this.ep.series = delta.series;
-    if (delta.done) this.ep.outcome.replayed = delta.outcome;
-    this.rec.turns = this.ep.turns.length;
-    this.done = delta.done;
-  }
+  get rec() { return this.client.session ? this.client.rec : null; }
+  get session() { return this.client.session; }
+  get ep() { return this.client.ep; }
+  get done() { return this.client.done; }
 
   showSession() {
     if (!this.session) return;
-    this.app.show({ rec: this.rec, ep: this.ep, scene: this.scene, timeline: this.timeline, base: `./live/sessions/${this.session.id}`, frame: this.timeline.n - 1 });
+    this.app.show({ ...this.client.view(), frame: this.client.timeline.n - 1 });
     this.tab("controls");
   }
 
@@ -139,28 +105,22 @@ export class Live {
     this.busy = true;
     this.renderControls(kind === "cell" ? "Running your cell in the sandbox…" : kind === "teacher" ? "The teacher is writing and running its turn…" : "Asking the model, then running its cell…");
     const turn = this.ep.turns.length + 1;
-    this.by[turn - 1] = { cell: "you", teacher: "teacher", model: "model" }[kind];
     try {
-      const start = this.timeline.n - 1;
-      const delta = await api(`./api/sessions/${this.session.id}/${kind}`, kind === "cell" ? { code: $("editor").value } : null);
-      this.absorb(delta);
+      const start = await this.client.step(kind, $("editor").value);
       if (this.app.state.rec?.id !== "live") this.showSession();
       this.app.refresh(start);
       this.app.select({ kind: "turn", key: turn });
       this.app.play();  // watch what the cell did
       this.message = "";
     } catch (e) {
-      this.by.length = turn - 1;
       this.message = e.status === 404 ? `${e.message} Start a new session to continue.` : e.message;
-      if (e.status === 404) this.session = null;
     }
     this.busy = false;
     this.renderControls();
   }
 
   async end() {
-    if (this.session) await api(`./api/sessions/${this.session.id}`, null, "DELETE").catch(() => {});
-    this.session = null;
+    await this.client.end();
     this.message = "Session ended.";
     this.renderControls();
   }
@@ -168,7 +128,7 @@ export class Live {
   renderControls(running) {
     const on = Boolean(this.session) && !this.done;
     const model = this.config?.model || { state: "off" };
-    const teacherOk = on && this.by.every((b) => b === "teacher");
+    const teacherOk = this.client.teacherCanPlay();
     $("run-cell").disabled = !on || this.busy;
     $("run-teacher").disabled = !teacherOk || this.busy;
     $("run-teacher").title = teacherOk ? "The scripted teacher writes and runs the next turn"

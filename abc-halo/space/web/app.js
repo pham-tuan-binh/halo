@@ -1,32 +1,24 @@
 // The episode viewer: recordings on the left, a grid of typed views, the selection on the right and one
 // timeline at the bottom. Everything a recording shows comes from its bundle (episode.json, the state
 // timeline, the scene); the browser sets each recorded state into MuJoCo and draws it.
-import { Scene, GLViews, loadTimeline } from "./engine.js";
+import { GLViews } from "./engine.js";
+import { Recordings, collectImages, esc, fmtBytes, frameAt as frameIn, highlightPython as highlight, loadConfig, params, runningMotion, storage, turnAt } from "./data.js";
 import { initBoxes, initPanels, initMaximise, toggleMax } from "./layout.js";
 import { TimePanel } from "./timepanel.js";
 import { Plots } from "./plots.js";
 import { Live } from "./live.js";
 
 const $ = (id) => document.getElementById(id);
-const params = new URLSearchParams(location.search);
-const DATA = (params.get("data") || "./data").replace(/\/$/, "");
 const CAMERAS = [
   { stream: "top", model: "top", title: "/camera/top" },
   { stream: "left_wrist", model: "left", title: "/camera/left_wrist" },
   { stream: "right_wrist", model: "right", title: "/camera/right_wrist" },
 ];
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const fmtBytes = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`);
-const storage = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode: fine */ } },
-};
-
 const state = {
   index: [], filters: { origin: "", family: "", rung: "", outcome: "", wrist: false },
   rec: null, ep: null, scene: null, timeline: null, images: [], frame: 0,
   playing: false, speed: 1, loop: false, selection: null, cameraMode: {},
-  cache: { scenes: new Map(), timelines: new Map(), episodes: new Map() }, loading: null,
+  loading: null,
 };
 
 // --------------------------------------------------------------------------- views
@@ -71,14 +63,12 @@ const time = new TimePanel($("tp-labels"), $("tp-tracks"), { onSeekTime: (t) => 
 
 // --------------------------------------------------------------------------- recordings
 async function loadIndex() {
-  // The Space's server says where recorded frames live (the Hub, for the public Space); a static copy has no API.
-  state.config = await fetch("./api/config").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  state.config = await loadConfig();
+  state.recordings = new Recordings(state.config);
   try {
-    const res = await fetch(`${DATA}/index.json`);
-    if (!res.ok) throw new Error(`index.json: HTTP ${res.status}`);
-    state.index = (await res.json()).episodes;
+    state.index = await state.recordings.index();
   } catch (e) {
-    $("recs").innerHTML = `<li class="empty-note">No recordings found at <code>${esc(DATA)}/index.json</code>.<br>${esc(e.message)}</li>`;
+    $("recs").innerHTML = `<li class="empty-note">${esc(e.message)}</li>`;
     return;
   }
   const fill = (id, values, all) => { $(id).innerHTML = `<option value="">${all}</option>` + [...new Set(values)].sort().map((v) => `<option>${esc(v)}</option>`).join(""); };
@@ -103,7 +93,7 @@ function renderRecordings() {
   $("recs").innerHTML = list.length ? list.map((e) => {
     const ok = e.success;
     const loading = state.loading && state.loading.id === e.id;
-    const cached = state.cache.episodes.has(e.id);
+    const cached = state.recordings.has(e.id);
     return `<li class="rec ${state.rec?.id === e.id ? "on" : ""}" role="option" tabindex="0" data-id="${esc(e.id)}" aria-selected="${state.rec?.id === e.id}">
       <span class="t" title="${esc(e.title)}">${esc(e.title)}</span>
       ${e.improvement == null ? `<span class="chip accent">live</span>` : `<span class="chip ${ok ? "ok" : "bad"}" title="re-executed score">${ok ? "✓" : "✗"} ${Number(e.improvement).toFixed(2)}</span>`}
@@ -154,36 +144,14 @@ async function open(id) {
     renderRecordings();
   };
   try {
-    progress("Loading the recording", 0.02, rec.title);
-    const base = `${DATA}/${rec.path}`;
-    if (!state.cache.episodes.has(id)) {
-      state.cache.episodes.set(id, fetch(`${base}/episode.json`).then((r) => { if (!r.ok) throw new Error(`episode.json: HTTP ${r.status}`); return r.json(); }));
-    }
-    const ep = await state.cache.episodes.get(id);
-    const sceneUrl = `${DATA}/${ep.scene}`;
-    if (!state.cache.scenes.has(sceneUrl)) {
-      state.cache.scenes.set(sceneUrl, Scene.load(sceneUrl, `${DATA}/assets`, (p) =>
-        progress("Loading the scene", 0.05 + 0.8 * (p.done / p.total), `${p.done} of ${p.total} files · ${fmtBytes(p.bytes)} (meshes and textures are shared between recordings)`)));
-    }
-    const scene = await state.cache.scenes.get(sceneUrl);
-    const tlUrl = `${base}/${ep.timeline.file}`;
-    if (!state.cache.timelines.has(tlUrl)) {
-      let got = 0;
-      state.cache.timelines.set(tlUrl, loadTimeline(tlUrl, ep.timeline.nq, (n) => {
-        got += n;
-        progress("Loading the state timeline", 0.85 + 0.15 * Math.min(1, got / (ep.bytes?.timeline || 1)), `${ep.timeline.frames} states · ${fmtBytes(got)}`);
-      }));
-    }
-    const timeline = await state.cache.timelines.get(tlUrl);
+    const view = await state.recordings.load(rec, progress);
     if (state.loading !== token) return;  // another recording was picked meanwhile
     state.loading = null;
-    show({ rec, ep, scene, timeline, base: state.config.data_url ? `${state.config.data_url}/${rec.path}` : base });
+    show(view);
     history.replaceState(null, "", `?${new URLSearchParams({ ...(params.get("data") ? { data: params.get("data") } : {}), r: id })}`);
   } catch (e) {
     if (state.loading !== token) return;
     state.loading = null;
-    state.cache.episodes.delete(id);
-    for (const [k, v] of state.cache.scenes) if (v instanceof Promise) v.catch(() => state.cache.scenes.delete(k));
     $("error-text").textContent = e.message;
     $("error-retry").onclick = () => open(id);
     overlay("state-error");
@@ -191,7 +159,6 @@ async function open(id) {
   }
 }
 
-// Every recorded frame the model saw, with when it was taken and the turn that showed it to the model.
 // Put a loaded recording (or a live session) on screen.
 function show({ rec, ep, scene, timeline, base, frame = 0 }) {
   Object.assign(state, { rec, ep, scene, timeline, base, selection: null });
@@ -221,19 +188,6 @@ function refresh(frame) {
   seek(frame);
 }
 
-function collectImages(ep) {
-  const out = ep.reset_images.map((im) => ({ ...im, taken: 0, seenAt: 1 }));
-  ep.turns.forEach((t) => t.images.forEach((im) => out.push({ ...im, taken: t.turn, seenAt: t.turn + 1 })));
-  return out.filter((im) => im.time_s !== null && im.time_s !== undefined);
-}
-
-function frameAt(t) {
-  const times = state.timeline.times;
-  let lo = 0, hi = times.length - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (times[mid] <= t + 1e-6) lo = mid; else hi = mid - 1; }
-  return lo;
-}
-
 function timelineItems(ep, tl) {
   const T = (f) => tl.times[Math.max(0, Math.min(tl.n - 1, f))];
   const items = [];
@@ -257,6 +211,7 @@ function timelineItems(ep, tl) {
 }
 
 // --------------------------------------------------------------------------- seeking
+const frameAt = (t) => frameIn(state.timeline.times, t);
 function seekTime(t) { if (state.timeline) seek(frameAt(t)); }
 
 function seek(f) {
@@ -270,17 +225,9 @@ function seek(f) {
   renderCameras();
   renderTurn();
   gl.request();
-  const k = turnIndexAt(state.frame);
+  const k = turnAt(state.ep, state.frame);
   $("readout").innerHTML = `${t.toFixed(2)} s <span class="muted">/ ${tl.times[tl.n - 1].toFixed(2)} s · frame ${state.frame + 1}/${tl.n}</span>`;
   $("readout-turn").textContent = k.inTurn >= 0 ? `turn ${k.turn + 1} of ${state.ep.turns.length}` : k.turn >= 0 ? `after turn ${k.turn + 1}` : "before the first cell";
-}
-
-function turnIndexAt(f) {
-  const turns = state.ep.turns;
-  const inTurn = turns.findIndex((t) => t.frames && f > t.frames[0] && f <= t.frames[1]);
-  let turn = inTurn;
-  if (turn < 0) turns.forEach((t, i) => { if (t.frames && t.frames[0] < f) turn = i; });
-  return { inTurn, turn };
 }
 
 // --------------------------------------------------------------------------- camera views
@@ -310,36 +257,11 @@ function renderCameras() {
 }
 
 // --------------------------------------------------------------------------- text views
-const KW = /\b(def|return|if|elif|else|for|while|in|not|and|or|import|from|as|try|except|finally|with|lambda|None|True|False|break|continue|pass|raise|class|is)\b/;
-function highlight(line) {
-  const out = [];
-  const re = /(#.*$)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_]\w*(?=\())|(\b[A-Za-z_]\w*\b)|(\s+)|(.)/g;
-  let m;
-  while ((m = re.exec(line))) {
-    if (m[1]) out.push(`<span class="com">${esc(m[1])}</span>`);
-    else if (m[2]) out.push(`<span class="str">${esc(m[2])}</span>`);
-    else if (m[3]) out.push(`<span class="num">${m[3]}</span>`);
-    else if (m[4]) out.push(KW.test(m[4]) ? `<span class="kw">${m[4]}</span>` : `<span class="fn">${m[4]}</span>`);
-    else if (m[5]) out.push(KW.test(m[5]) && m[5].match(KW)[0] === m[5] ? `<span class="kw">${m[5]}</span>` : esc(m[5]));
-    else out.push(esc(m[0]));
-  }
-  return out.join("");
-}
-
-// Cell lines that issue the k-th motion, when the cell's own robot.* calls match its motions one for one.
-const MOTION_CALL = /\brobot\.(move|gripper|wait|home|move_joints)\s*\(/;
-function motionLines(code, n) {
-  const lines = code.split("\n");
-  const calls = lines.map((l, i) => (MOTION_CALL.test(l) && !/^\s*#/.test(l) ? i : -1)).filter((i) => i >= 0);
-  return calls.length === n && !/^\s*(for|while)\b/m.test(code) ? calls : null;
-}
-
 const shown = { turn: undefined, motion: undefined };
 function renderTurn() {
-  const { inTurn, turn } = turnIndexAt(state.frame);
+  const { inTurn, turn } = turnAt(state.ep, state.frame);
   const t = turn >= 0 ? state.ep.turns[turn] : null;
-  const motions = t ? t.events.filter((e) => e.kind === "motion") : [];
-  const motion = inTurn >= 0 ? motions.findIndex((e) => state.frame >= e.start && state.frame <= e.end) : -1;
+  const { motions, k: motion, line: run } = t ? runningMotion(t, state.frame, inTurn >= 0) : { motions: [], k: -1, line: -1 };
   if (shown.turn === turn && shown.motion === motion) return;
   const turnChanged = shown.turn !== turn;
   Object.assign(shown, { turn, motion });
@@ -349,13 +271,9 @@ function renderTurn() {
     return;
   }
   if (turnChanged) $("plan").textContent = t.plan || (t.by === "you" ? "(you wrote this cell directly, with no plan)" : "(no plan text)");
-  // The recorded line of each motion (the harness reports it); older recordings: the cell's own calls, if they match.
-  const exact = t.motion_lines && t.motion_lines.length === motions.length;
-  const lines = exact ? t.motion_lines.map((l) => (l ? l - 1 : -1)) : motionLines(t.cell, motions.length);
-  const run = lines && motion >= 0 ? lines[motion] : -1;
   $("cell").innerHTML = t.cell.split("\n").map((l, i) => `<span class="l ${i === run ? "run" : ""}"><span>${highlight(l) || " "}</span></span>`).join("");
   $("cell-note").innerHTML = motions.length
-    ? `<span class="chip" title="${run >= 0 || (lines && motion < 0) ? "The highlighted line issued the running motion" : "The running motion is marked in the result"}">${motion >= 0 ? `motion ${motion + 1}/${motions.length}` : `${motions.length} motion${motions.length > 1 ? "s" : ""}`}</span>` : "";
+    ? `<span class="chip" title="${run >= 0 ? "The highlighted line issued the running motion" : "The running motion is marked in the result"}">${motion >= 0 ? `motion ${motion + 1}/${motions.length}` : `${motions.length} motion${motions.length > 1 ? "s" : ""}`}</span>` : "";
   let k = -1;
   $("result").innerHTML = (t.recorded || "").split("\n").map((l) => {
     const m = /^\s+(\d+)\. /.exec(l);
