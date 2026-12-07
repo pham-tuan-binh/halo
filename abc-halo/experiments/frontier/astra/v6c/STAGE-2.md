@@ -1,5 +1,7 @@
 # Stage 2 for v6e
 
+**Superseded history.** The accepted v6e dataset, limits and rebuild command are documented in the [Stage 2b report](STAGE-2B.md).
+
 The explicit split contains **27,225 training and 1,498 validation rows**. It retains the compressed bytes of the accepted executed base and adds 1,790 / 94 complete teacher-v7w2 trajectories and 964 / 50 perception questions. The resulting perception share is 35.00% / 34.98%. All five teacher families appear. The added full tasks cover put-relative and clutter. Handover and both bottle tasks gain grasp-lift supervision. [Build manifest](../../../../runs/frontier-astra/v6c/stage2/build.json)
 
 The wrist detects a miss. The corrective move uses a fresh top-camera reading. The combined training share of negative pre-close decisions is **4.42%**, below both the requested 20–30% and Stage 1’s 4.73%. Stage 2 supplies **139 new strict training recoveries** with the revised wrist criterion, including 18 handover grasp-lifts and four bottle-placement grasp-lifts. Strict full-task training recoveries fall from 14 in Stage 1 to four here. The improvement in coverage concerns grasping large objects. These are demonstration counts. [Stage 1 comparison](STAGE-1.md) · [Stage 2 recovery witnesses](../../../../runs/frontier-astra/v6c/stage2/recovery.json)

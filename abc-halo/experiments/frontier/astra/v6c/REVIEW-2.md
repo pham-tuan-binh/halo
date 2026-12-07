@@ -1,5 +1,7 @@
 # Expanded candidate following the second review
 
+**Superseded history.** The accepted v6e dataset, limits and rebuild command are documented in the [Stage 2b report](STAGE-2B.md).
+
 The [training split](../../../../runs/frontier-astra/v6c/revised/train.jsonl.xz) and [validation split](../../../../runs/frontier-astra/v6c/revised/validation.jsonl.xz) are an explicit pair. This candidate restores eligible v6c groups and adds the published v7 student and bottle stages. It is awaiting the teacher’s wrist-directed correction data and the lead’s decision on compute.
 
 ## What entered the candidate

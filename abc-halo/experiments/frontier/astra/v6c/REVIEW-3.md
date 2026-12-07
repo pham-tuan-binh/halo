@@ -1,5 +1,7 @@
 # Goal-start restoration and cell provenance
 
+**Superseded history.** The accepted v6e dataset, limits and rebuild command are documented in the [Stage 2b report](STAGE-2B.md).
+
 The held base contains **24,471 training rows and 1,354 validation rows**. All 2,482 original v6-goal rows are present in full, including 1,177 one-turn stops. Whole-row equality covers the original assistant text, Python, user observations and metadata. The wrist-directed recovery stage remains the training gate. [Training rows](../../../../runs/frontier-astra/v6c/executed/train.jsonl.xz) · [Validation rows](../../../../runs/frontier-astra/v6c/executed/validation.jsonl.xz)
 
 ## Finding E

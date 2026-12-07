@@ -1,5 +1,7 @@
 # Frontier Astra robot demonstrations
 
+This page records the original robot-policy episodes. The accepted v6e training dataset is documented in the [Stage 2b report](v6c/STAGE-2B.md).
+
 The settled evaluator passed 10 of 16 episodes across 143 Python cells. Both clutter episodes ended with the requested object in the box. The rolling-pin handover and the grinder handover illustrate why a partially closed receiving gripper is insufficient evidence of transfer. The grinder stayed visible in the receiving wrist after the donor withdrew.
 
 ## Episode records

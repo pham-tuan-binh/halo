@@ -1,5 +1,7 @@
 # Teacher wrist-recovery intake, stage 1
 
+**Superseded history.** The accepted v6e dataset, limits and rebuild command are documented in the [Stage 2b report](STAGE-2B.md).
+
 Stage 1 adds **1,270 training and 70 validation trajectories** from the published teacher-v7w scratch export. The training additions include **151 strict successful wrist recoveries on 150 seeds**, including **14 full put-relative tasks**. In the complete candidate, 353 of 7,458 training pre-close wrist decisions are negative (4.73%). The lead approved this fixed candidate for v6e. The wrist detects misalignment and the subsequent top view supplies a pickup reading. The teacher dropped its wrist-directed lateral shift after only 8 of 27 episodes that attempted it passed. The candidate contains zero lateral corrections computed from a wrist-camera map. [Training split](../../../../runs/frontier-astra/v6c/stage1/train.jsonl.xz) · [Validation split](../../../../runs/frontier-astra/v6c/stage1/validation.jsonl.xz)
 
 ## What entered
