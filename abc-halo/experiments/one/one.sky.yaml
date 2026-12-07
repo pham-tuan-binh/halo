@@ -1,0 +1,53 @@
+# Run `one`: Gemma-4-26B-A4B SFT on the one-teacher-version training set (abc-halo/dataset/generate.sh with
+# dataset/teacher.yaml). Recipe = v6c / v6e: fresh from base, one epoch, LoRA r32/a64 + native expert LoRA, lr 1e-4
+# cosine, 8 rows/step on 4x H100 ZeRO-3, max_length 24,576, rows shuffled after the explicit split is fixed.
+# At the handoff: set the two DATA_PREFIX lines to the handed-over prefix (rows and images, copied once), then
+#
+#   sky launch -c abc-one abc-halo/experiments/one/one.sky.yaml --use-spot -i 20 --down -y -d --env STEP=train
+#   E="--env OUT=/home/gcpuser/scratch/abc-runs/one"; X="--gpus H100:1"; S=step<last>
+#   sky exec abc-one one.sky.yaml --env STEP="prepare $S" -d                   # then the four evals, judged, general
+#
+# Checkpoints go to their own persistent bucket every 250 steps (resume after preemption).
+name: abc-one
+
+resources:
+  instance_type: a3-highgpu-4g
+  accelerators: H100:4
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 1000
+  disk_tier: high
+  ordered:                       # the two cheapest spot regions listed for a3-highgpu-4g ($12.89/h, Dec 7)
+    - infra: gcp/europe-west2
+    - infra: gcp/asia-northeast1
+
+workdir: .
+
+file_mounts:
+  ~/scratch/onedata: DATA_PREFIX            # the handoff's rows + images, one COPY
+  ~/scratch/gwckpt:
+    name: abc-one-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+  NGPU: 4
+  TRAIN_MAXLEN: 24576
+  SHUFFLE: 1
+  OUT: /home/gcpuser/scratch/abc-runs/one
+  CKPT: /home/gcpuser/scratch/gwckpt
+  ROWS_FILE: /home/gcpuser/scratch/onedata/data/train.jsonl
+  VAL_FILE: /home/gcpuser/scratch/onedata/data/validation.jsonl
+  IMAGE_ROOT: /home/gcpuser/scratch/onemix
+  LINKS: ""                                 # filled at the handoff: tag=/home/gcpuser/scratch/onedata/<images dir>
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
+      || bash abc-halo/infra/sky/halo_container.sh   # a container left created-but-not-running is rebuilt
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-warm/run.sh $STEP

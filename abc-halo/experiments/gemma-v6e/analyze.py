@@ -57,9 +57,26 @@ def _openings(obs: str) -> dict[str, tuple[float, float]]:
     return {arm: (float(o), float(w)) for arm, o, w in _OPENING.findall(obs)}
 
 
+_FRESH = re.compile(r"fresh (?:look|reading)|re-?read(?:s|ing)? the target|new reading|reads? (?:it|the \w+) again", re.I)
+
+
+def _after_empty(nxt: list[str]) -> str:
+    """What follows an empty close, from the next two assistant turns (the reopen turn, then the re-approach)."""
+    if not nxt:
+        return "episode ended"
+    if re.search(r"\bdone\(", nxt[0].split("```", 1)[-1]):
+        return "calls done()"
+    prose = " ".join(_prose(x) for x in nxt)
+    if _KEEP.search(prose):
+        return "retries at the stored target reading"
+    if _FRESH.search(prose):
+        return "re-reads the target"
+    return "other"
+
+
 def wrist_use(trs: list[dict]) -> dict:
-    closes = looked = decisions = neg = pos = 0
-    after_neg = Counter()
+    closes = looked = decisions = neg = pos = pos_closes = pos_empty = 0
+    after_neg, after_empty = Counter(), Counter()
     for t in trs:
         msgs = t["messages"]
         for i, m in enumerate(msgs):
@@ -71,9 +88,16 @@ def wrist_use(trs: list[dict]) -> dict:
             closed = {arm for arm, (o, _) in before.items() if o > 0.9 and after.get(arm, (o, 0.0))[0] < o - 0.1}
             wrists = set(_WRIST_IMAGE.findall(seen))
             open_wrists = {arm for arm in wrists if before.get(arm, (0.0, 0.0))[0] > 0.9}
+            empty = bool(closed) and all(after.get(arm, (0.0, 0.0))[1] <= 5.0 for arm in closed)
             if closed:
                 closes += 1
                 looked += bool(closed & wrists)
+                if closed & wrists and _POS.search(_prose(_text(m["content"]))[:400]):
+                    pos_closes += 1
+                    pos_empty += empty
+                if empty:
+                    nxt = [_text(x["content"]) for x in msgs[i + 2:] if x["role"] == "assistant"][:2]
+                    after_empty[_after_empty(nxt)] += 1
             # Only grasp decisions: from the first close that holds something (fingers stopped > 5 mm apart) on, an open
             # gripper with a wrist view is a release check, not a grasp decision.
             held = any(after[arm][1] > 5.0 for arm in closed if arm in after)
@@ -95,7 +119,35 @@ def wrist_use(trs: list[dict]) -> dict:
             if held:
                 break
     return {"trajectories": len(trs), "closing_turns": closes, "closing_turns_after_wrist_look": looked,
-            "pre_close_wrist_decisions": decisions, "negative": neg, "positive": pos, "after_negative": dict(after_neg)}
+            "pre_close_wrist_decisions": decisions, "negative": neg, "positive": pos, "after_negative": dict(after_neg),
+            "closes_after_positive_call": pos_closes, "empty_after_positive_call": pos_empty,
+            "after_empty_close": dict(after_empty)}
+
+
+def wrist_table(rr: dict, names) -> dict:
+    """Print the wrist-use table (deploy cap 20, full tasks and grasp_lift) for adapters ``names``; return it."""
+    out = {}
+    print("\n| wrist use, deploy cap 20 | adapter | trajectories | closing turns | of them after a wrist look | "
+          "pre-close wrist decisions | called negative | called positive | after a negative call | "
+          "closes after a positive call: came back empty | after an empty close |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    groups = (("full tasks", lambda task: "." not in task), ("grasp_lift", lambda task: task.endswith("grasp_lift")))
+    share = lambda x, y: f"{x} ({x / y:.2f})" if y else f"{x}"  # noqa: E731
+    counts = lambda d: ", ".join(f"{k} {v}" for k, v in sorted(d.items(), key=lambda x: -x[1])) or "-"  # noqa: E731
+    for group, keep in groups:
+        for n in names:
+            trs = [t for s_ in SUITES for t in v6d.trajectories(rr[n]["dep20"][s_]) if keep(t["task"])]
+            if not trs:
+                continue
+            w = wrist_use(trs)
+            out[f"wrist/{group}/{n}"] = w
+            print(f"| {group} | {n} | {w['trajectories']} | {w['closing_turns']} | "
+                  f"{share(w['closing_turns_after_wrist_look'], w['closing_turns'])} | {w['pre_close_wrist_decisions']} | "
+                  f"{share(w['negative'], w['pre_close_wrist_decisions'])} | {w['positive']} | "
+                  f"{counts(w['after_negative'])} | "
+                  f"{share(w['empty_after_positive_call'], w['closes_after_positive_call'])} of "
+                  f"{w['closes_after_positive_call']} | {counts(w['after_empty_close'])} |")
+    return out
 
 
 def main() -> None:
@@ -113,22 +165,7 @@ def main() -> None:
               "v6d": R / "gemma-v6d/abc-gv6d/judged/step2673-merged",
               "v6e": R / f"gemma-v6e/abc-gv6e/judged/step{a.v6e_step}-merged"}
     out = v6d.report(rr, judged, NAMES, PAIRS)
-    print("\n| wrist use, deploy cap 20 | adapter | trajectories | closing turns | of them after a wrist look | "
-          "pre-close wrist decisions | called negative | called positive | after a negative call |")
-    print("|---|---|---|---|---|---|---|---|---|")
-    groups = (("full tasks", lambda task: "." not in task), ("grasp_lift", lambda task: task.endswith("grasp_lift")))
-    for group, keep in groups:
-        for n in NAMES:
-            trs = [t for s_ in SUITES for t in v6d.trajectories(rr[n]["dep20"][s_]) if keep(t["task"])]
-            if not trs:
-                continue
-            w = wrist_use(trs)
-            out[f"wrist/{group}/{n}"] = w
-            share = lambda x, y: f"{x} ({x / y:.2f})" if y else f"{x}"  # noqa: E731
-            nxt = ", ".join(f"{k} {v}" for k, v in sorted(w["after_negative"].items(), key=lambda x: -x[1])) or "-"
-            print(f"| {group} | {n} | {w['trajectories']} | {w['closing_turns']} | "
-                  f"{share(w['closing_turns_after_wrist_look'], w['closing_turns'])} | {w['pre_close_wrist_decisions']} | "
-                  f"{share(w['negative'], w['pre_close_wrist_decisions'])} | {w['positive']} | {nxt} |")
+    out.update(wrist_table(rr, NAMES))
     if a.json:
         a.json.write_text(json.dumps(out, indent=1))
 
