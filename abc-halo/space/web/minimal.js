@@ -7,13 +7,12 @@ import { LiveClient, Recordings, api, collectImages, esc, frameAt, highlightPyth
 import { Strip } from "./strip.js";
 import { TimePanel } from "./timepanel.js";
 import { Plots } from "./plots.js";
+import { applyIcons, icon, setIcon } from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
-const CAPTIONS = {
-  free: "Drawn in your browser from the recorded state · not the model's input",
-  top: "The top camera, drawn in your browser · the model's own frame is on the right",
-  left: "The left wrist camera, drawn in your browser · the model's own frames are on the right",
-  right: "The right wrist camera, drawn in your browser · the model's own frames are on the right",
+const CAMERAS = {
+  free: ["orbit", "Camera: free"], top: ["top", "Camera: the model's top camera"],
+  left: ["wrist", "Camera: the model's left wrist camera"], right: ["wrist", "Camera: the model's right wrist camera"],
 };
 const VERDICT = { same: "re-run identical", rounding: "re-run differs only by rounding", differs: "re-run differs", live: "run live" };
 const STARTER = "s = robot.state()\nprint(s)";
@@ -30,27 +29,28 @@ const gl = new GLViews($("gl"), stage);
 gl.attachControls(stageBody);
 const target = { el: stageBody, camera: "free", enabled: true };
 gl.targets.push(target);
-if (gl.failed) {
-  $("caption").textContent = "This browser could not start WebGL, so the 3D view is off; the frames, plan and code still work.";
-}
-$("cams").addEventListener("click", (e) => {
+applyIcons();
+if (gl.failed) $("cam-btn").hidden = true;
+$("cam-btn").onclick = () => ($("cammenu").hidden ? openMenu($("cammenu"), $("cam-btn")) : closeMenus());
+$("cammenu").addEventListener("click", (e) => {
   const cam = e.target.closest("button")?.dataset.cam;
   if (!cam) return;
   target.camera = cam;
-  $("cams").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.cam === cam));
-  $("cams").classList.toggle("pinned", cam !== "free");
-  $("caption").textContent = CAPTIONS[cam];
+  $("cammenu").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.cam === cam));
+  setIcon($("cam-btn"), ...CAMERAS[cam]);
+  $("cam-btn").classList.toggle("pinned", cam !== "free");
+  closeMenus();
   gl.request();
 });
 
-function stageState(text, fraction, detail) {
+// Loading shows only a progress line; a failure says what failed.
+function stageState(text, fraction) {
   const s = $("state");
   s.hidden = text === null;
   if (text === null) return;
-  $("state-text").textContent = text;
+  $("state-text").textContent = fraction === undefined ? text : "";
   $("state-bar").style.width = `${Math.round(100 * (fraction || 0))}%`;
   $("state-bar").parentElement.hidden = fraction === undefined;
-  $("state-detail").textContent = detail || "";
 }
 
 const strip = new Strip($("track"), (t) => { pause(); seekTime(t); });
@@ -62,12 +62,11 @@ async function start() {
   state.config = await loadConfig();
   state.recordings = new Recordings(state.config);
   $("take").disabled = !state.config.live;
-  $("take").title = state.config.live ? "Write the next cell yourself, in the real simulator" : "This copy is static: running cells needs the Space's simulator";
+  if (!state.config.live) setIcon($("take"), "code", "Take the controls needs the Space's simulator; this copy is static");
   try {
     state.index = await state.recordings.index();
   } catch (e) {
-    stageState("No episodes to show here.", undefined, e.message);
-    $("pick-title").textContent = "No episodes";
+    stageState(`No episodes here: ${e.message}`);
     return;
   }
   const wanted = state.index.find((e) => e.id === params.get("r")) || state.index[0];
@@ -81,7 +80,7 @@ async function open(id, atTime = 0) {
   closeMenus();
   const token = (state.loading = id);
   try {
-    const view = await state.recordings.load(rec, (text, f, detail) => { if (state.loading === token) stageState(text, f, detail); });
+    const view = await state.recordings.load(rec, (text, f) => { if (state.loading === token) stageState(text, f); });
     if (state.loading !== token) return;
     state.mode = "view";
     show(view, null, atTime);
@@ -90,7 +89,7 @@ async function open(id, atTime = 0) {
     $("advanced").href = `./advanced.html?${q}`;
   } catch (e) {
     if (state.loading !== token) return;
-    stageState("This episode could not be loaded.", undefined, e.message);
+    stageState(`This episode could not be loaded: ${e.message}`);
   } finally {
     if (state.loading === token) state.loading = null;
   }
@@ -119,7 +118,6 @@ function refresh(frame) {
     ticks: state.images.map((im) => im.time_s),
     end: r && last ? { t: T(last.frames[1]), ok: r.success } : null,
   });
-  $("t-end").textContent = `${timeline.times[timeline.n - 1].toFixed(1)} s`;
   if (expanded) expanded.setEpisode(timeline.times[timeline.n - 1], expandedItems());
   if (ep.series) plots.setEpisode(timeline.times, ep.series);
   renderPicker();
@@ -128,17 +126,24 @@ function refresh(frame) {
 }
 
 // --------------------------------------------------------------------------- the episode menu
-function who(e) { return e.origin === "teacher" ? "teacher" : e.origin === "live" ? "you" : `model ${e.label}`; }
+// Who wrote the replies, as words (tooltips, details) and as an icon with the model's short version.
+function who(e) { return e.origin === "teacher" ? "scripted teacher" : e.origin === "live" ? "you" : `model ${e.label}`; }
+function whoMark(e) {
+  const name = e.origin === "teacher" ? "teacher" : e.origin === "live" ? "you" : "model";
+  const tag = e.origin === "model" ? `<span>${esc(e.label.split("-")[0])}</span>` : "";
+  return `<span class="whomark" title="${esc(who(e))}" aria-label="${esc(who(e))}">${icon(name)}${tag}</span>`;
+}
 function mark(e) {
-  if (e.improvement == null) return `<span class="mark live">●</span>`;
-  return e.success ? `<span class="mark ok" aria-label="succeeded">✓</span>` : `<span class="mark bad" aria-label="failed">✗</span>`;
+  if (e.improvement == null) return `<span class="mark live" title="running" aria-label="running">${icon("live")}</span>`;
+  const label = `${e.success ? "succeeded" : "failed"} · score ${Number(e.improvement).toFixed(2)}`;
+  return `<span class="mark ${e.success ? "ok" : "bad"}" title="${label}" aria-label="${label}">${icon(e.success ? "check" : "cross")}</span>`;
 }
 
 function renderPicker() {
   const rec = state.rec;
-  $("pick-mark").outerHTML = `<span class="mark ${rec.improvement == null ? "live" : rec.success ? "ok" : "bad"}" id="pick-mark">${rec.improvement == null ? "●" : rec.success ? "✓" : "✗"}</span>`;
+  $("pick-mark").innerHTML = mark(rec);
   $("pick-title").textContent = rec.title;
-  $("pick-who").textContent = who(rec);
+  $("pick-who").innerHTML = whoMark(rec);
 }
 
 function listed() {
@@ -151,9 +156,8 @@ function listed() {
 function renderMenu() {
   const items = listed();
   $("rec-list").innerHTML = items.length ? items.map((e) => `<li role="option" data-id="${esc(e.id)}" class="${e.id === state.rec?.id ? "on" : ""}" aria-selected="${e.id === state.rec?.id}">
-      ${mark(e)}<span class="t">${esc(e.title)}</span><span class="who">${esc(who(e))}</span>
-      ${e.story ? `<span class="s">${esc(e.story)}</span>` : ""}</li>`).join("")
-    : `<li class="none">No episode matches.</li>`;
+      ${mark(e)}<span class="t" title="${esc(e.story || "")}">${esc(e.title)}</span><span class="who">${whoMark(e)}</span></li>`).join("")
+    : `<li class="none">${icon("close")}</li>`;
 }
 
 function openMenu(menu, anchor, align = "left") {
@@ -165,8 +169,8 @@ function openMenu(menu, anchor, align = "left") {
   anchor.setAttribute("aria-expanded", "true");
 }
 function closeMenus() {
-  for (const id of ["recmenu", "more"]) $(id).hidden = true;
-  for (const id of ["picker", "more-btn"]) $(id).setAttribute("aria-expanded", "false");
+  for (const id of ["recmenu", "more", "cammenu"]) $(id).hidden = true;
+  for (const id of ["picker", "more-btn", "cam-btn"]) $(id).setAttribute("aria-expanded", "false");
 }
 
 $("picker").onclick = () => {
@@ -213,7 +217,7 @@ $("more").addEventListener("click", (e) => {
   ({
     "prev-turn": () => stepTurn(-1), "next-turn": () => stepTurn(1),
     prev: () => { pause(); seek(state.frame - 1); }, next: () => { pause(); seek(state.frame + 1); },
-    loop: () => { state.loop = !state.loop; $("loop-state").textContent = state.loop ? "on" : "off"; },
+    loop: () => { state.loop = !state.loop; setIcon($("loop"), "loop", `Loop: ${state.loop ? "on" : "off"}`); $("loop").classList.toggle("on", state.loop); },
     expand: () => toggleExpand(), plots: () => { $("plots").hidden = !$("plots").hidden; plots.draw(); },
     details: () => openDrawer(),
   })[act]();
@@ -279,6 +283,14 @@ function describe(im) {
   return `${words(im.camera)} · ${when}${how}`;
 }
 
+// A cell's result behind a disclosure: the status word, and a mark for how the re-run compared.
+function resultBlock(t, open) {
+  const v = t.comparison.verdict;
+  const same = v === "same" || v === "live";
+  return `<details class="result"${open ? " open" : ""}><summary title="What the cell printed, as the model read it">${icon("result")}<span>${esc(t.status || "")}</span>
+    ${v === "live" ? "" : `<span class="verdict ${same ? "" : "warn"}" title="${esc(VERDICT[v] || v)}" aria-label="${esc(VERDICT[v] || v)}">${icon(same ? "check" : "cross")}</span>`}</summary><pre>${esc(t.recorded || "")}</pre></details>`;
+}
+
 function renderColumn(turn, running) {
   if (state.mode === "live") return renderLive(turn, running);
   const ep = state.ep;
@@ -296,21 +308,20 @@ function renderColumn(turn, running) {
   const blocks = [];
   blocks.push(`<section><p class="goal">${esc(goal(ep.instruction))}</p></section>`);
   if (main) {
-    blocks.push(`<section class="seen"><p class="label">${t ? (atEnd && !running ? "What the model saw after its last cell" : `What the model saw before turn ${turn + 1} of ${ep.turns.length}`) : "What the model saw first"}</p>
-      <img class="main" src="${src(main)}" alt="${esc(describe(main))}">
-      ${seen.length > 1 ? `<div class="thumbs">${seen.map((im) => `<button data-path="${esc(im.path)}" class="${im === main ? "on" : ""}" title="${esc(describe(im))}"><img src="${src(im)}" alt=""></button>`).join("")}</div>` : ""}
-      <p class="cap">${esc(describe(main))}</p></section>`);
+    const when = !t ? "What the model saw first" : atEnd && !running ? "What the model saw after its last cell" : `What the model saw before turn ${turn + 1} of ${ep.turns.length}`;
+    blocks.push(`<section class="seen"><p class="meta" title="${when}" aria-label="${when}">${icon("eye")}<span>${t ? `${Math.min(turn + 1, ep.turns.length)} / ${ep.turns.length}` : ""}</span></p>
+      <img class="main" src="${src(main)}" alt="${esc(describe(main))}" title="${esc(describe(main))}">
+      ${seen.length > 1 ? `<div class="thumbs">${seen.map((im) => `<button data-path="${esc(im.path)}" class="${im === main ? "on" : ""}" title="${esc(describe(im))}" aria-label="${esc(describe(im))}"><img src="${src(im)}" alt=""></button>`).join("")}</div>` : ""}</section>`);
   }
-  if (!t) {
-    blocks.push(`<section><p class="empty">The model has not written anything yet. Press play, or drag the timeline.</p></section>`);
-  } else {
-    blocks.push(`<section><p class="label">Plan</p><p class="plan">${esc(t.plan || (t.by === "you" ? "You wrote this cell directly." : "No plan text in this turn."))}</p></section>`);
-    blocks.push(`<section><p class="label">Code</p><pre class="code">${t.cell.split("\n").map((l, i) => `<span class="l${i === line ? " run" : ""}">${highlightPython(l) || " "}</span>`).join("")}</pre>
-      <details class="result"><summary>Result: ${esc(t.status || "")} · ${esc(VERDICT[t.comparison.verdict] || t.comparison.verdict)}</summary><pre>${esc(t.recorded || "")}</pre></details></section>`);
+  if (t) {
+    if (t.plan) blocks.push(`<section><p class="plan">${esc(t.plan)}</p></section>`);
+    blocks.push(`<section><pre class="code">${t.cell.split("\n").map((l, i) => `<span class="l${i === line ? " run" : ""}">${highlightPython(l) || " "}</span>`).join("")}</pre>
+      ${resultBlock(t, false)}</section>`);
   }
   if (atEnd && ep.outcome.replayed) {
     const r = ep.outcome.replayed;
-    blocks.push(`<section><p class="label">Outcome</p><p class="outcome"><span class="mark ${r.success ? "ok" : "bad"}">${r.success ? "✓" : "✗"}</span>${r.success ? "Success" : "No success"} · score ${Number(r.improvement).toFixed(2)}${r.done_message ? `<br><span class="task">The model ended with done(“${esc(r.done_message)}”).</span>` : ""}</p></section>`);
+    blocks.push(`<section><p class="outcome">${mark({ success: r.success, improvement: r.improvement })}<span>${Number(r.improvement).toFixed(2)}</span></p>
+      ${r.done_message && !/\bdone\(/.test(ep.turns.at(-1)?.cell || "") ? `<p class="done" title="The model ended the episode with done(...)">${icon("flag")}<span>${esc(r.done_message)}</span></p>` : ""}</section>`);
   }
   $("col").innerHTML = blocks.join("");
   $("col").querySelectorAll(".thumbs button").forEach((b) => { b.onclick = () => { state.choice = b.dataset.path; renderColumn(turn, running); }; });
@@ -350,7 +361,10 @@ function openDrawer() {
 }
 const closeDrawer = () => { $("drawer").hidden = true; $("scrim").hidden = true; };
 $("drawer-close").onclick = closeDrawer;
-$("scrim").onclick = () => { closeDrawer(); $("take-dialog").hidden = true; };
+const closeDialogs = () => { closeDrawer(); for (const id of ["take-dialog", "about"]) $(id).hidden = true; $("scrim").hidden = true; };
+$("scrim").onclick = closeDialogs;
+$("about-btn").onclick = () => { closeMenus(); $("about").hidden = false; $("scrim").hidden = false; };
+$("about-close").onclick = closeDialogs;
 
 // --------------------------------------------------------------------------- take the controls
 $("take").onclick = async () => {
@@ -359,9 +373,8 @@ $("take").onclick = async () => {
   const { turn } = state.ep ? turnAt(state.ep, state.frame) : { turn: -1 };
   const before = Math.max(1, turn + 1);
   $("from-rec").disabled = !rec;
-  $("from-rec-label").innerHTML = !rec ? "From an episode (open one first)" : before === 1
-    ? "From the start of this episode's scene: you write turn 1"
-    : `From this moment: the recorded turns 1 to ${before - 1} run again, then you write turn ${before}`;
+  $("from-rec-label").textContent = rec ? `This episode, turn ${before}` : "Open an episode first";
+  $("from-rec-label").title = rec && before > 1 ? `The recorded turns 1 to ${before - 1} run again first, then you write turn ${before}` : "";
   $("from-rec").checked = Boolean(rec); $("from-fresh").checked = !rec;
   $("from-rec").dataset.turn = before;
   if (!$("fresh-task").options.length) {
@@ -372,7 +385,7 @@ $("take").onclick = async () => {
   $("take-err").textContent = "";
   $("take-dialog").hidden = false; $("scrim").hidden = false;
 };
-$("take-cancel").onclick = () => { $("take-dialog").hidden = true; $("scrim").hidden = true; };
+$("take-cancel").onclick = closeDialogs;
 $("take-start").onclick = async () => {
   const body = $("from-rec").checked
     ? { recording: state.rec.id, turn: Number($("from-rec").dataset.turn) }
@@ -398,29 +411,31 @@ function showLive() {
 function renderLive(turn, running) {
   const ep = state.ep;
   const t = turn >= 0 ? ep.turns[turn] : null;
-  const latest = ep.turns.length - 1;
   const { line } = t ? runningMotion(t, state.frame, running) : { line: -1 };
   const key = `live|${turn}|${line}|${state.busy}|${state.message}|${ep.turns.length}|${live.done}`;
   if (shown.key === key) return;
   const draft = $("editor") ? $("editor").value : STARTER;
   shown.key = key;
   const canTeacher = live.teacherCanPlay(), model = state.config.model || { state: "off" };
-  const viewing = t && turn !== latest;
+  const by = { you: "you", teacher: "teacher", model: "model", recording: "model" };
+  const r = ep.outcome.replayed;
   $("col").innerHTML = `
-    <section><p class="status">${state.busy ? `<span class="spin"></span>${esc(state.busy)}` : esc(state.message) || (live.done
-      ? `The episode has ended (${esc(ep.outcome.replayed?.terminal_reason)}). Start a new session from Take the controls.`
-      : live.session ? `Your session on ${esc(ep.task)}, turn ${ep.turns.length + 1} next. It ends after ${Math.round((state.config.limits?.idle_timeout_s || 300) / 60)} minutes idle.` : "The session has ended.")}</p></section>
+    ${state.busy ? `<section><p class="status" title="${esc(state.busy)}" aria-label="${esc(state.busy)}"><span class="spin"></span></p></section>` : ""}
+    ${state.message ? `<section><p class="status">${esc(state.message)}</p></section>` : ""}
+    ${live.done && r ? `<section><p class="outcome">${mark({ success: r.success, improvement: r.improvement })}<span>${Number(r.improvement).toFixed(2)}</span></p></section>` : ""}
     <section><p class="goal">${esc(goal(ep.instruction))}</p></section>
-    <section><p class="label">Your next cell</p>
-      <textarea id="editor" class="editor" spellcheck="false" autocapitalize="off" aria-label="Python cell">${esc(draft)}</textarea>
-      <div class="acts"><button class="primary" id="run" ${!live.session || live.done || state.busy ? "disabled" : ""}>Run</button>
-        <button class="quiet" id="run-teacher" ${!canTeacher || state.busy ? "disabled" : ""} title="${canTeacher ? "The scripted teacher writes and runs the next turn" : "The teacher plays an episode only from its start: begin a fresh scene and let it play every turn"}">Let the teacher play</button>
-        <button class="quiet" id="run-model" ${!live.session || live.done || state.busy || model.state === "off" ? "disabled" : ""} title="${esc(model.detail || "")}">Ask the model</button></div></section>
-    ${t ? `<section><p class="label">${viewing ? `Turn ${turn + 1}` : `Turn ${turn + 1}, by ${esc(t.by)}`}</p>
+    <section><textarea id="editor" class="editor" spellcheck="false" autocapitalize="off" aria-label="Your next Python cell">${esc(draft)}</textarea>
+      <div class="acts">
+        <button class="primary ibp" id="run" data-icon="play" data-label="Run this cell (Ctrl+Enter)" ${!live.session || live.done || state.busy ? "disabled" : ""}></button>
+        <button class="ib" id="run-teacher" data-icon="teacher" data-label="${canTeacher ? "Let the scripted teacher play the next turn" : "The teacher plays a session only from its start: begin a new scene and let it play every turn"}" ${!canTeacher || state.busy ? "disabled" : ""}></button>
+        <button class="ib" id="run-model" data-icon="model" data-label="${esc(model.state === "off" ? model.detail || "No model endpoint" : "Ask the model for the next turn")}" ${!live.session || live.done || state.busy || model.state === "off" ? "disabled" : ""}></button>
+      </div></section>
+    ${t ? `<section><p class="meta" title="Turn ${turn + 1}, written by ${esc(t.by)}">${icon(by[t.by] || "you")}<span>${turn + 1}</span></p>
       ${t.plan ? `<p class="plan">${esc(t.plan)}</p>` : ""}
       <pre class="code">${t.cell.split("\n").map((l, i) => `<span class="l${i === line ? " run" : ""}">${highlightPython(l) || " "}</span>`).join("")}</pre>
-      <details class="result" open><summary>Result: ${esc(t.status)}</summary><pre>${esc(t.recorded || "")}</pre></details>
-      ${t.images.length ? `<div class="seen"><p class="label">What the model would see next</p><div class="thumbs">${t.images.map((im) => `<a href="${esc(im.url || `${state.base}/${im.path}`)}" target="_blank" rel="noopener" title="${esc(describe(im))}"><img src="${esc(im.url || `${state.base}/${im.path}`)}" alt="${esc(describe(im))}"></a>`).join("")}</div></div>` : ""}</section>` : ""}`;
+      ${resultBlock(t, true)}
+      ${t.images.length ? `<div class="seen"><p class="meta" title="What the model would see next">${icon("eye")}</p><div class="thumbs">${t.images.map((im) => `<a href="${esc(im.url || `${state.base}/${im.path}`)}" target="_blank" rel="noopener" title="${esc(describe(im))}" aria-label="${esc(describe(im))}"><img src="${esc(im.url || `${state.base}/${im.path}`)}" alt=""></a>`).join("")}</div></div>` : ""}</section>` : ""}`;
+  applyIcons($("col"));
   const ed = $("editor");
   ed.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); step("cell"); }
@@ -470,14 +485,12 @@ function play() {
   if (!state.timeline) return;
   if (state.frame >= state.timeline.n - 1) seek(0);
   state.playing = true; clock = state.timeline.times[state.frame]; last = 0;
-  $("play-icon").innerHTML = '<path d="M4 3h3v10H4zM9 3h3v10H9z"/>';
-  $("play").setAttribute("aria-label", "Pause");
+  setIcon($("play"), "pause", "Pause (space)");
   requestAnimationFrame(tick);
 }
 function pause() {
   state.playing = false;
-  $("play-icon").innerHTML = '<path d="M4 2.5v11L13.5 8z"/>';
-  $("play").setAttribute("aria-label", "Play");
+  setIcon($("play"), "play", "Play (space)");
 }
 const toggle = () => (state.playing ? pause() : play());
 function stepTurn(dir) {
@@ -489,7 +502,7 @@ function stepTurn(dir) {
 $("play").onclick = toggle;
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeMenus(); closeDrawer(); $("take-dialog").hidden = true; $("scrim").hidden = true; return; }
+  if (e.key === "Escape") { closeMenus(); closeDialogs(); return; }
   if (e.target.closest("input, select, textarea, #recmenu") || e.metaKey || e.ctrlKey || e.altKey || !state.timeline) return;
   const act = {
     " ": toggle, ArrowLeft: () => { pause(); seek(state.frame - (e.shiftKey ? 10 : 1)); }, ArrowRight: () => { pause(); seek(state.frame + (e.shiftKey ? 10 : 1)); },

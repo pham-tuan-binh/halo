@@ -64,7 +64,7 @@ export class Strip {
     if (!this.duration) return;
     const t = this.t(e.clientX);
     const i = this.turns.findIndex((s) => t >= s.t0 && t <= s.t1);
-    this.tip.textContent = `${i >= 0 ? `turn ${i + 1} · ` : ""}${t.toFixed(1)} s`;
+    this.tip.textContent = `${i >= 0 ? `${i + 1} · ` : ""}${t.toFixed(1)} s`;
     this.tip.style.left = `${this.x(t)}px`;
     this.tip.hidden = false;
   }

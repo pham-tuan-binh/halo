@@ -151,7 +151,7 @@ export class LiveClient {
       instruction: s.instruction, turns: [], series: null, outcome: { recorded: null, replayed: null },
       reset_images: s.reset_images, system: s.system,
     };
-    this.rec = { id: "live", title: `Your session: ${s.task}`, task: s.task, family: "", rung: "", origin: "live", label: "you",
+    this.rec = { id: "live", title: s.task, task: s.task, family: "", rung: "", origin: "live", label: "you",
       turns: 0, improvement: null, tags: [], verdicts: {}, bytes: { images: 0 }, story: "" };
     this.scene = scene;
     this.absorb(s.delta);
