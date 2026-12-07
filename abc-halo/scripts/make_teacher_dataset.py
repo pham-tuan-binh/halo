@@ -474,6 +474,7 @@ def _run_one(
         verify_stop=bool(spec.get("verify_stop")),
         verify_reread_target=bool(spec.get("verify_reread_target")),
         first_read_error_units=float(spec.get("first_read_error_units") or 0.0),
+        stale_read_beside=bool(spec.get("stale_read_beside")),
         check_view=spec.get("check_view", "top"),
         wrist_moments=bool(spec.get("wrist_moments")),
         wrist_correction=spec.get("wrist_correction", "probe"),

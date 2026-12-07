@@ -56,6 +56,7 @@ def teacher_settings(spec: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any
         "wrist_correction": "top",
         "target_mode": spec["target_mode"],
         "first_read_error_units": spec["stale_read_units"],
+        "stale_read_beside": bool(cfg["stale_first_read"].get("beside")),
         "execution_offset_m": spec["landing_offset_m"],
         "tags": {
             "dataset": "teacher-one",

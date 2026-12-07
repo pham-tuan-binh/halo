@@ -49,7 +49,7 @@ from .mapping import fit_affine, fit_jacobian, xy_under
 from .noise import NoiseConfig, ReadingNoise
 from .plans import Phrases
 from .privileged import FULL_TASKS, Oracle, attach_full_task_plan, region_goal
-from .truth import image_truth
+from .truth import image_truth, long_axis
 from .visibility import wrist_view
 
 RUNGS = ("reach_above", "reach", "touch", "grasp_lift", "carry_to", "full")
@@ -122,6 +122,8 @@ class TeacherConfig:
     #: teacher-v6b: the turn-1 target reading is off by this many image units (0-1000 grid) in a
     #: seeded direction, as a misjudged first look; checks carry it, the verify turn catches it.
     first_read_error_units: float = 0.0
+    #: The misjudged first reading lies across an elongated object's long axis (beside it).
+    stale_read_beside: bool = False
     #: teacher-v7: the acting arm's wrist view where the top view cannot tell: before closing (is
     #: the object between the open fingers?), after closing or lifting, and before and after a
     #: release. Each such turn states what that wrist image shows (segmentation truth).
@@ -406,10 +408,25 @@ class TeacherPolicy:
         return Reading("target", "object", self.target_reading, self.interface.to_coords(truth))
 
     def _misjudge(self, t: Reading) -> Reading:
-        """The first look at the target, off by ``first_read_error_units`` (a misjudged reading)."""
+        """The first look at the target, off by ``first_read_error_units`` (a misjudged reading); with
+        ``stale_read_beside``, across an elongated object's long axis, so the approach lands beside it
+        rather than off one end."""
         a = self.rng.uniform(0.0, 2 * math.pi)
         e = self.config.first_read_error_units
         u, v = t.value
+        angle, _ = (
+            long_axis(self.oracle, self.target.name) if self.config.stale_read_beside else (None, 0)
+        )
+        if angle is not None:
+            # Image long axis (u right, v down) is (cos, -sin); across it, either side, in pixels.
+            side = 1.0 if self.rng.random() < 0.5 else -1.0
+            du, dv = side * math.sin(math.radians(angle)), side * math.cos(math.radians(angle))
+            h, w = self.interface.image_size
+            gu, gv = (
+                du * 1000.0 / w,
+                dv * 1000.0 / h,
+            )  # the 0-1000 grid stretches the axes unequally
+            a = math.atan2(gv, gu)
         wrong = (int(round(u + e * math.cos(a))), int(round(v + e * math.sin(a))))
         self.target_reading = wrong
         self.events.append("first_read_wrong")

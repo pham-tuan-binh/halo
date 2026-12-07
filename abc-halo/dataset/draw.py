@@ -94,7 +94,8 @@ def draw_specs(cfg: dict[str, Any], n: int) -> list[dict[str, Any]]:
             spec["start_sub"] = "hover"
         stale = cfg["stale_first_read"]["grasp" if rung in GRASP_RUNGS else "reach"]
         injected = cfg["wrist"]["recovery"] not in (None, "off", False) or rung not in GRASP_RUNGS
-        if kind != "goal" and rung != "touch" and rng.random() < float(stale["share"]) and injected:
+        share = float((stale.get("share_by_family") or {}).get(family, stale["share"]))
+        if kind != "goal" and rung != "touch" and rng.random() < share and injected:
             spec["stale_read_units"] = float(round(rng.uniform(*stale["units"])))
             spec["target_mode"] = "carried"
         name = f"{kind}.{task}-s{seed}-{spec['perturbation']}"

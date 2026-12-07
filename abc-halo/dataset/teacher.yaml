@@ -24,8 +24,9 @@ max_turns: 20
 landing_offset_m: {0: 0.2, 0.005: 0.3, 0.01: 0.35, 0.015: 0.15}   # training-only execution offset, per episode
 carried_share: 0.5          # checks carry a static target's earlier clear reading (re-read when it moved)
 stale_first_read:           # a misjudged first target reading, carried until a fresh look catches it
+  beside: true              # across an elongated object's long axis: the approach lands beside it
   reach: {share: 0.35, units: [40, 90]}
-  grasp: {share: 0.40, units: [10, 45]}
+  grasp: {share: 0.40, units: [10, 45]}   # share_by_family: {bottles: 0.1} lowers it for one family
 wrist:
   moments: true             # wrist frames before/after closing and around a release
   recovery: rise_reread     # off-centre pre-close wrist view: rise, read the target afresh, re-approach
