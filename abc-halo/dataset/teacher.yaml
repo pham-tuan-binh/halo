@@ -32,6 +32,7 @@ wrist:
   moments: true             # wrist frames before/after closing and around a release
   recovery: rise_reread     # off-centre pre-close wrist view: rise, read the target afresh, re-approach
 goal_measured_map: true     # goal starts probe and fit a map (no NOMINAL_SCALE)
+viewer_timeline: true       # episodes/<id>/state_timeline.{bin.gz,json} for the dataset viewer (not in rows)
 
 # Selection (per episode, then per rung x family).
 selection:

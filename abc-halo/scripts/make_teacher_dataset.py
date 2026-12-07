@@ -509,6 +509,12 @@ def _run_one(
         session=task.default_limits.session,
     )
     policy = TeacherPolicy(env, seed=spec["seed"], config=teacher)
+    if spec.get(
+        "record_timeline"
+    ):  # the viewer's state timeline, beside episode.json (not in rows)
+        from abc_rl.teacher.timeline import TimelineRecorder
+
+        policy = TimelineRecorder(policy)
     run_dir = Path(out) / "episodes" / spec["id"]
     captured: dict[str, Any] = {}
     close = env.close
@@ -530,6 +536,8 @@ def _run_one(
         run_dir,
         options={"reset": start} if start else None,
     )
+    if spec.get("record_timeline") and run_dir.exists():
+        policy.write(run_dir)
     record = {**spec, "summary": summary.to_dict(), "wall_s": round(time.time() - t0, 1)}
     offsets = captured.get("offsets")
     if offsets:
