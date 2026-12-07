@@ -424,6 +424,26 @@ def _check_modes(specs: list[dict[str, Any]], args: argparse.Namespace) -> list[
     return specs
 
 
+def _make_start(spec: dict[str, Any]) -> dict[str, Any]:
+    """The start state a spec names (``start_kind`` goal / offnominal / midtask), made in-process."""
+    from abc_rl.teacher.goal_starts import goal_start
+    from abc_rl.teacher.midtask_starts import bottle_start
+    from abc_rl.teacher.offnominal_starts import offnominal_start
+
+    kind, sub, index = (
+        spec["start_kind"],
+        spec.get("start_sub", ""),
+        int(spec.get("start_index", 0)),
+    )
+    if kind == "goal":
+        return goal_start(spec["task"], spec["seed"], spec["perturbation"], sub, index)
+    if kind == "offnominal":
+        return offnominal_start(spec["task"], spec["seed"], spec["perturbation"], sub, index)
+    if kind == "midtask":
+        return bottle_start(spec["task"], spec["seed"], spec["perturbation"], index)
+    raise ValueError(f"Expected start_kind in goal / offnominal / midtask, got {kind!r}")
+
+
 def _run_one(
     spec: dict[str, Any], out: str, noise_scale: float, max_turns: int, offset_readings: bool
 ) -> dict[str, Any]:
@@ -457,9 +477,16 @@ def _run_one(
         check_view=spec.get("check_view", "top"),
         wrist_moments=bool(spec.get("wrist_moments")),
         wrist_correction=spec.get("wrist_correction", "probe"),
+        goal_nominal_check=bool(spec.get("goal_nominal_check", True)),
         tags=dict(spec.get("tags") or {}),
     )
     start = spec.pop("start", None)  # a restored state (teacher-v4): the episode begins there
+    if start is None and spec.get("start_kind"):
+        # The one-version data step: the start is made here, from the spec alone.
+        made = _make_start(spec)
+        if "skipped" in made:
+            return {**spec, "skipped": made["skipped"], "wall_s": round(time.time() - t0, 1)}
+        start = made["reset"]
     from abc_rl.teacher import get_interface
 
     iface = get_interface(interface)
@@ -524,6 +551,7 @@ def _run_one(
                 if meta
                 else None,
                 "n_readings": sum(len(m.get("readings") or []) for m in meta),
+                "reread_shifts": (meta[-1].get("reread_shifts") or []) if meta else [],
                 "done_message": _done_message(turns),
             }
         )
@@ -542,6 +570,8 @@ _RESULT_KEYS = (
     "error",
     "execution_offsets",
     "execution_offset_fallbacks",
+    "reread_shifts",
+    "skipped",
 )
 
 

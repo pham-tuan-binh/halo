@@ -62,5 +62,6 @@ served by Halo's vLLM image on one H100, greedy. Paired differences to base, 95 
 Published (hub) chat template. Worst drop: w1 knowledge −0.02 [−0.06, +0.02], v6e tool −0.01 [−0.03, +0.00]: no
 category drops beyond noise. With our robot template (`gemma4-image-nothink.jinja`, `HUB_TEMPLATE=0`) on the same
 weights the numbers are within a point of these (base 0.89 / 0.82 / 0.93 / 0.94, w1 0.91 / 0.81 / 0.93 / 0.93, v6e
-0.89 / 0.83 / 0.94 / 0.93), so on text-only prompts the template we publish does not change the general check. Wall
-time about 40 s to 4 min per model after the server is up (400 items, 32 concurrent requests).
+0.89 / 0.83 / 0.94 / 0.93), so on text-only prompts the template we publish does not change the general check. The 400
+items took 40 s for base once its server was up (32 concurrent requests); serving a merged checkpoint adds its merge and
+server start.

@@ -126,6 +126,9 @@ class TeacherConfig:
     #: the object between the open fingers?), after closing or lifting, and before and after a
     #: release. Each such turn states what that wrist image shows (segmentation truth).
     wrist_moments: bool = False
+    #: A goal start judges its first image with the nominal camera scale (teacher-v6). False: it
+    #: probes and fits a measured map like any start, then verifies (one-version data step).
+    goal_nominal_check: bool = True
     #: How an off-centre pre-close wrist view is corrected: ``probe`` (two known moves, a fitted
     #: wrist map, a shift) or ``top`` (rise to the hover height and read the target afresh).
     wrist_correction: str = "probe"
@@ -195,7 +198,11 @@ class TeacherPolicy:
         if self.restored:
             self.stage = "servo"
         start = (getattr(self.env, "options", {}) or {}).get("reset") or {}
-        if self.config.verify_stop and start.get("type") == "goal":
+        if (
+            self.config.verify_stop
+            and start.get("type") == "goal"
+            and self.config.goal_nominal_check
+        ):
             # A start at (or a few cm from) the goal: judge from the first image whether to stop.
             self.phase = "verify0"
         self.pending: str | None = None  # where a check's "close enough" branch leads
@@ -208,6 +215,7 @@ class TeacherPolicy:
         self.counts = {"corrections": 0, "unreachable": 0, "grasps": 0, "low": 0}
         self.wrist_shown: str | None = None  # the moment the last cell's wrist image shows
         self.reread_next = False  # the next check reads the target afresh (after a wrist miss)
+        self.reread_shifts: list[float] = []  # object displacement (m) at each recovery re-read
         self.wrist_frames: list[dict[str, Any]] = []  # what each acting-arm wrist frame showed
         self.wrist_truth: list[dict[str, Any]] = []
         rng = self.rng
@@ -295,6 +303,7 @@ class TeacherPolicy:
                 "readings": [asdict(r) for r in readings.items],
                 "events": list(self.events),
                 "derived": list(self.derived),
+                "reread_shifts": list(self.reread_shifts),
                 "wrist": list(self.wrist_truth),
                 "reading_source": self.noise.source,
                 "image_truth": [
@@ -826,6 +835,11 @@ class TeacherPolicy:
             self.config.keep_occluded_target and self.oracle.target_error_m(self.arm) < _OCCLUDED_M
         )
         fresh = (self.config.verify_reread_target and self.phase == "verify") or self.reread_next
+        if self.reread_next:
+            # How far the object moved since the reset when a recovery re-reads it (selection drops
+            # recoveries whose object was pushed before the fresh look).
+            now = self.oracle.target().center
+            self.reread_shifts.append(round(math.dist(now[:2], self.target.center[:2]), 4))
         self.reread_next = False
         hidden = hidden and not fresh
         carried = (
@@ -1069,7 +1083,13 @@ class TeacherPolicy:
                 f"Holding {self.designator} {words}: "
                 + "{np.hypot(*err) * 100:.1f} cm from the goal centre in the last image."
             )
-            body, what = f"done(f{msg!r})", "stop there and call done() with the measured error"
+            # The claim of holding rests on a live finger-gap check in this cell, both ways a stop.
+            empty = "Not completed: the fingers closed to {w * 1000:.1f} mm: nothing is held."
+            body = (
+                "w = getattr(robot.state(), ARM).gripper_width_m\n"
+                f"if w > 0.005:\n    done(f{msg!r})\nelse:\n    done(f{empty!r})"
+            )
+            what = "check the finger gap, then stop and call done() with the measured error"
         elif self.rung == "carry_to":
             msg = f"Holding {self.designator} {words}; last measured error under tolerance."
             body, what = f"done({msg!r})", "stop there and call done()"
