@@ -1,0 +1,44 @@
+# General-ability check (abc-halo/general_check) on one H100: base Gemma and merged adapters, each served by Halo's vLLM
+# image with the model's own chat template (HUB_TEMPLATE=1, as published) unless HUB_TEMPLATE=0 (our robot template).
+#   sky launch -c abc-general abc-halo/general_check/general.sky.yaml --use-spot -i 20 --down -y \
+#       --env CKPT=/home/gcpuser/ckpt-w1 --env OUT=/home/gcpuser/scratch/abc-runs/general-w1 --env STEP="general base step2678"
+#   sky exec abc-general ... --env HUB_TEMPLATE=0 --env STEP="general step2678"          # same weights, our template
+#   sky exec abc-general ... --env CKPT=/home/gcpuser/ckpt-v6e/stage2b --env OUT=.../general-v6e --env STEP="general step<last>"
+name: abc-general-check
+
+resources:
+  infra: gcp
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 500
+  disk_tier: high
+
+workdir: .
+
+file_mounts:  # not under ~/scratch (a mount there makes it root-owned before setup)
+  ~/ckpt-w1:
+    name: abc-gwarm-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/ckpt-v6e:
+    name: abc-gv6e-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+  NGPU: 1
+  OUT: /home/gcpuser/scratch/abc-runs/general-w1
+  CKPT: /home/gcpuser/ckpt-w1
+
+setup: |
+  set -euo pipefail
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-warm/run.sh $STEP

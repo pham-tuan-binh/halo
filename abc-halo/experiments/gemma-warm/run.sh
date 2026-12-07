@@ -226,6 +226,8 @@ serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image on GPU $
     [ "$gpus" -gt 1 ] && devices="$(seq -s, 0 $(( gpus - 1 )))"
     local extra="--chat-template $tpl --max-model-len ${MAXLEN:-32768} --limit-mm-per-prompt.image 24 \
 --data-parallel-size $gpus $rev $SERVE" served_args="$S/served-$PORT.args"
+    # HUB_TEMPLATE=1: the model's own chat template (the hub's, saved beside a merged checkpoint), as published.
+    [ "${HUB_TEMPLATE:-0}" = 1 ] && extra="${extra#--chat-template $tpl }"
     # A running server is reused only if it serves this model with these arguments (e.g. the same context length).
     if curl -sf "localhost:$PORT/v1/models" 2>/dev/null | grep -q "\"id\":\"$model\"" \
         && [ "$(cat "$served_args" 2>/dev/null)" = "$model $devices $extra" ]; then
@@ -297,6 +299,16 @@ percept() {  # percept NAME: percept's check-turn probe (states, requests, the s
     OUT="$p" MODELS_ASK="$KEY-$1=$SERVED" VARIANTS="${PERCEPT_VARIANTS:-h-full h-prev h-donor q-off}" bash "$P/run.sh" ask score
 }
 
+general() {  # general NAME: the general-ability check (abc-halo/general_check) on base or a merged checkpoint, served
+    # with the model's own chat template (HUB_TEMPLATE=1 unless set) or ours (HUB_TEMPLATE=0)
+    HUB_TEMPLATE="${HUB_TEMPLATE:-1}" serve "$1" || return 1
+    local tag="$1-$([ "${HUB_TEMPLATE:-1}" = 1 ] && echo hub || echo ours)"
+    log "general $tag"
+    record "general-$tag" python3 abc-halo/general_check/run.py run --base-url "http://127.0.0.1:$PORT/v1" \
+        --model "$SERVED" --out "$OUT/general/$tag" > "$OUT/general-$tag.log" 2>&1
+    log "general $tag: $(tail -1 "$OUT/general-$tag.log")"
+}
+
 judged() {  # judged NAME: the manifest's eval command, base or an adapter
     local args=(--model "$HUB" --revision "$REV") tag="$1"
     if [ "$1" != base ]; then
@@ -318,6 +330,7 @@ judged() {  # judged NAME: the manifest's eval command, base or an adapter
 
 case "${1:?usage: run.sh prep|train|eval NAME SUITE...|percept NAME|stop}" in
 prep) prep ;;
+general) shift; for n in "$@"; do general "$n"; done ;;
 stress) stress ;;
 train) prep; train ;;
 eval) shift; evaluate "$@" ;;

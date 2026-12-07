@@ -1,0 +1,26 @@
+{
+ "instruction": {
+  "repo": "google/IFEval",
+  "revision": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+  "file": "ifeval_input_data.jsonl",
+  "license": "apache-2.0"
+ },
+ "knowledge": {
+  "repo": "cais/mmlu",
+  "revision": "c30699e8356da336a370243923dbaf21066bb9fe",
+  "file": "all/test-00000-of-00001.parquet",
+  "license": "mit"
+ },
+ "math": {
+  "repo": "openai/gsm8k",
+  "revision": "740312add88f781978c0658806c59bc2815b9866",
+  "file": "main/test-00000-of-00001.parquet",
+  "license": "mit"
+ },
+ "tool": {
+  "repo": "gorilla-llm/Berkeley-Function-Calling-Leaderboard",
+  "revision": "61fc0608cfd831fcfbbaa676ebdfef0ed963eeda",
+  "file": "BFCL_v3_simple.json + possible_answer/BFCL_v3_simple.json",
+  "license": "apache-2.0"
+ }
+}
