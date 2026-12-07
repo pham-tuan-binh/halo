@@ -1,8 +1,10 @@
 # Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo): 2 trainer GPUs (ZeRO-3) + the rollout server on GPU 3,
 # GPU 2 for evals of saved checkpoints while training. From the checkout root:
 #
-#   sky launch -c abc-ggrpo-rl abc-halo/experiments/gemma-rl/gemma-rl.sky.yaml --use-spot -i 20 --down -y
-#   sky exec   abc-ggrpo-rl abc-halo/experiments/gemma-rl/gemma-rl.sky.yaml --env STEP="start"
+#   sky jobs launch -n abc-ggrpo-long abc-halo/experiments/gemma-rl/gemma-rl.sky.yaml --use-spot -d \
+#     --env STEP="pipeline long" --env START=<name> --env START_CKPT=/home/gcpuser/scratch/<bucket mount>/checkpoint-<step>
+# The env defaults below are the long run (option B: 2 ranks x 16 = 32 episodes a step, 120 steps); the control ran
+# with its own --env overrides (README).
 #
 # Checkpoints (adapter + optimizer) go to the persistent bucket as they complete; `train` resumes from the newest one
 # after a preemption. The start adapter is read from its SFT run's bucket (START_CKPT). Long work only as `sky exec`.
@@ -29,9 +31,22 @@ file_mounts:
     store: gcs
     mode: MOUNT_CACHED
     persistent: true
+  ~/scratch/v6dckpt:              # smoke27's v6d SFT checkpoints (read only)
+    name: abc-gv6d-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
 
 envs:
   STEP: none
+  STEPS: 120                      # cosine horizon = run length (option B)
+  VAR_GPUS: 4
+  MIX_CELLS: auto                 # weights from this start's measured variance
+  MIX_ROWS: 480                   # 120 steps x 4 groups
+  EVAL_START: 1
+  EVAL_STEPS: "40 80 120"
+  EVAL_SUITES: "main rungs2 full"
+  TRAIN_ARGS: "--save_steps=5"
 
 setup: |
   set -euo pipefail
