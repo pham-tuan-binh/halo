@@ -6,6 +6,7 @@
 <title>ABC episode viewer</title>
 <meta name="description" content="Recorded and live episodes of a vision-language model that controls two robot arms in MuJoCo by writing Python.">
 <script type="importmap">{"imports": {"three": "./vendor/three/three.module.min.js", "three/OrbitControls.js": "./vendor/three/OrbitControls.js"}}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%235b9cf6%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -13,6 +14,7 @@
   <div class="brand"><span class="dot"></span>ABC <span class="muted">code-as-policy viewer</span></div>
   <div class="crumb" id="crumb"></div>
   <div class="spacer"></div>
+  <button class="btn primary" id="take" disabled>Take the controls</button>
   <button class="btn ghost" id="toggle-left" title="Show or hide the recordings panel">Recordings</button>
   <button class="btn ghost" id="toggle-right" title="Show or hide the selection panel">Selection</button>
   <a class="btn ghost" href="./writeup.html">About the project</a>
@@ -50,7 +52,7 @@
 
   <main class="viewport" id="viewport">
     <canvas id="gl"></canvas>
-    <div class="box v" data-sizes="57,43">
+    <div class="box v" data-sizes="50,50">
       <div class="box h" data-sizes="60,40">
         <section class="view" data-view="world">
           <div class="view-head"><span class="vt">3D</span><span class="vn">/world</span>
@@ -68,20 +70,20 @@
           </div>
         </div>
       </div>
-      <div class="box h" data-sizes="36,32,32">
-        <div class="box v" data-sizes="34,66">
+      <div class="box h" data-sizes="30,42,28">
+        <div class="box v" data-sizes="36,64">
           <section class="view" data-view="plan">
             <div class="view-head"><span class="vt">TEXT</span><span class="vn">/turn/plan</span></div>
             <div class="view-body scroll"><div class="prose" id="plan"></div></div>
           </section>
-          <section class="view" data-view="cell">
-            <div class="view-head"><span class="vt">CODE</span><span class="vn">/turn/cell</span><div class="vx" id="cell-note"></div></div>
-            <div class="view-body scroll"><pre class="code" id="cell"></pre></div>
+          <section class="view" data-view="result">
+            <div class="view-head"><span class="vt">LOG</span><span class="vn">/turn/result</span><div class="vx" id="verdict"></div></div>
+            <div class="view-body scroll"><pre class="log" id="result"></pre></div>
           </section>
         </div>
-        <section class="view" data-view="result">
-          <div class="view-head"><span class="vt">LOG</span><span class="vn">/turn/result</span><div class="vx" id="verdict"></div></div>
-          <div class="view-body scroll"><pre class="log" id="result"></pre></div>
+        <section class="view" data-view="cell">
+          <div class="view-head"><span class="vt">CODE</span><span class="vn">/turn/cell</span><div class="vx"><span id="cell-note"></span><button class="btn ghost" id="wrap-toggle" title="Wrap long lines">wrap</button></div></div>
+          <div class="view-body scroll"><pre class="code" id="cell"></pre></div>
         </section>
         <section class="view" data-view="plots">
           <div class="view-head"><span class="vt">PLOT</span><span class="vn">/series</span><div class="vx" id="plot-outcome"></div></div>
@@ -102,8 +104,28 @@
 
   <div class="gutter-v" data-drag="right"></div>
   <aside class="panel right" id="right">
-    <div class="panel-head"><h2>Selection</h2><button class="btn ghost" id="sel-clear" title="Back to the recording">Recording</button></div>
-    <div class="panel-body"><div class="sel" id="sel"></div></div>
+    <div class="panel-head tabs"><button class="tab on" data-tab="selection">Selection</button><button class="tab" data-tab="controls">Controls</button>
+      <span class="spacer"></span><button class="btn ghost" id="sel-clear" title="Back to the recording">Recording</button></div>
+    <div class="panel-body">
+      <div class="sel" id="sel"></div>
+      <div class="controls" id="controls" hidden>
+        <p class="status" id="controls-status"></p>
+        <label class="field-label" for="editor">Your next cell</label>
+        <textarea id="editor" class="editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Python cell"></textarea>
+        <div class="row-btns">
+          <button class="btn primary" id="run-cell" title="Run this cell in the sandbox (Ctrl+Enter)">Run cell</button>
+          <span class="muted kbd-hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>
+        </div>
+        <div class="row-btns">
+          <button class="btn" id="run-teacher">Teacher plays the next turn</button>
+          <button class="btn" id="run-model">Model plays the next turn</button>
+        </div>
+        <div id="model-state" class="model-state"></div>
+        <details><summary>What the model is told (system prompt and SDK)</summary><pre class="sys" id="system-text">Start a session to see it.</pre></details>
+        <p class="muted small">Cells run in the harness's sandbox: a separate Python process with no files, network, imports beyond a short list, or eval/exec, and the episode's physics budget. The cell sees what the model sees: the result text and the images.</p>
+        <button class="btn ghost" id="end-session">End the session</button>
+      </div>
+    </div>
   </aside>
 </div>
 
@@ -128,6 +150,22 @@
     <div class="tp-tracks" id="tp-tracks"></div>
   </div>
 </footer>
+
+<div class="modal" id="live-dialog" hidden role="dialog" aria-label="Take the controls">
+  <div class="card">
+    <h3>Take the controls</h3>
+    <p class="muted">You write the cells, in the same sandbox and with the same tools as the model, against the real simulator on the server. Or let the teacher or the model play.</p>
+    <label class="opt"><input type="radio" name="from" id="live-from-rec"> <span id="live-from-rec-label"></span></label>
+    <label class="opt"><input type="radio" name="from" id="live-fresh"> A fresh scene:</label>
+    <div class="fresh">
+      <label class="select"><span class="sr-only">Task</span><select id="live-task"></select></label>
+      <label>seed <input id="live-seed" type="number" min="0" max="1000000" value="1234"></label>
+      <label class="select"><span class="sr-only">Perturbation</span><select id="live-pert"><option>mild</option><option>strong</option><option>none</option></select></label>
+    </div>
+    <p class="error" id="live-error"></p>
+    <div class="row-btns end"><button class="btn ghost" id="live-cancel">Cancel</button><button class="btn primary" id="live-start">Start</button></div>
+  </div>
+</div>
 
 <div class="popover" id="help" hidden role="dialog" aria-label="Keyboard shortcuts">
   <h4>Keyboard</h4>

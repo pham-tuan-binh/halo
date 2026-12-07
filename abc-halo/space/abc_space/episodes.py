@@ -2,8 +2,10 @@
 
 Two sources, named by a dict: ``{"trace": <dir>}`` is an episode directory as ``abc_rl.trace.TraceRecorder``
 writes it (the teacher generator keeps one per episode: ``episode.json`` and ``images/``);
-``{"eval": <results dir>, "id": <episode id>}`` is one episode of an eval run (``rollouts.py``: rows,
-trajectories with the model's messages and inline images, and the run's ``contract.yaml`` two levels up).
+``{"eval": <results dir>, "id": <episode id>}`` is one episode of a judged eval run (rows, trajectories with the
+model's messages and inline images, the run's ``contract.yaml`` above them); ``{"rollouts": <dir>, "group": <g>,
+"sample": <n>}`` is one episode of a ``rollouts.py`` eval (``episodes.jsonl``, ``trajectories.jsonl`` with the
+images trimmed, ``contract.yaml``).
 A field a new generator adds is read here and nowhere else.
 """
 
@@ -42,6 +44,8 @@ class EpisodeSource:
     turns: list[dict[str, Any]]
     outcome: dict[str, Any]
     tags: dict[str, Any] = field(default_factory=dict)
+    #: False when the source kept no images: the bundle then holds the frames the re-execution rendered
+    images_recorded: bool = True
 
 
 def read_episode(source: dict[str, Any]) -> EpisodeSource:
@@ -51,7 +55,16 @@ def read_episode(source: dict[str, Any]) -> EpisodeSource:
         return _read_eval(
             Path(source["eval"]), str(source["id"]), str(source.get("label") or "model")
         )
-    raise ValueError(f"Expected a source with 'trace' or 'eval', got keys {sorted(source)}")
+    if "rollouts" in source:
+        return _read_rollouts(
+            Path(source["rollouts"]),
+            str(source["group"]),
+            int(source["sample"]),
+            str(source.get("label") or "model"),
+        )
+    raise ValueError(
+        f"Expected a source with 'trace', 'eval' or 'rollouts', got keys {sorted(source)}"
+    )
 
 
 # --------------------------------------------------------------------------- teacher traces
@@ -200,4 +213,63 @@ def _read_eval(results: Path, episode_id: str, label: str) -> EpisodeSource:
             "turns": len(turns),
         },
         tags={"split": row.get("split"), "eval_id": episode_id},
+    )
+
+
+# --------------------------------------------------------------------------- rollouts.py evals
+def _read_rollouts(directory: Path, group: str, sample: int, label: str) -> EpisodeSource:
+    """One episode of a ``rollouts.py`` run; its trajectories keep the text and drop the images, so the
+    replay renders the frames again (``images_recorded`` is False)."""
+    meta = next(
+        e
+        for e in map(json.loads, (directory / "episodes.jsonl").open())
+        if e["group"] == group and int(e["sample"]) == sample
+    )
+    traj = next(
+        t
+        for t in map(json.loads, (directory / "trajectories.jsonl").open())
+        if t.get("group") == group and int(t.get("sample", -1)) == sample and "messages" in t
+    )
+    run = (
+        json.loads((directory / "run.json").read_text())
+        if (directory / "run.json").is_file()
+        else {}
+    )
+    env_kwargs = json.loads((run.get("args") or {}).get("env_kwargs") or "{}")
+    messages = traj["messages"]
+    users = [m for m in messages if m["role"] == "user"]
+    replies = [m for m in messages if m["role"] == "assistant"]
+    turns = [
+        {
+            "reply": _message_text(reply["content"]),
+            "status": None,
+            "observation": _message_text(users[i + 1]["content"]) if i + 1 < len(users) else None,
+            "images": [],
+        }
+        for i, reply in enumerate(replies)
+    ]
+    return EpisodeSource(
+        id=f"{label}-{group}-s{sample}",
+        origin="model",
+        label=label,
+        task=str(meta["task"]),
+        seed=int(meta["seed"]),
+        perturbation=str(meta.get("perturbation") or "none"),
+        sdk_profile=str(meta.get("sdk_profile") or DEPLOY_PROFILE),
+        execution_offset_m=0.0,
+        end_on_success=env_kwargs.get("end_on_success"),
+        max_physics_steps=None,
+        reset=None,
+        instruction="",
+        contract=directory / "contract.yaml",
+        reset_images=[],
+        turns=turns,
+        outcome={
+            "success": meta.get("success"),
+            "improvement": meta.get("improvement"),
+            "terminal_reason": meta.get("terminal_reason"),
+            "turns": len(turns),
+        },
+        tags={"group": group, "sample": sample},
+        images_recorded=False,
     )

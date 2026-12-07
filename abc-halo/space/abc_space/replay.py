@@ -103,6 +103,8 @@ def build_environment(
                 env.config = replace(env.config, execution_offset_m=execution_offset_m)
                 env.backend.set_execution_offset(execution_offset_m, env.seed)
             self.backend = env.backend
+            self.abc_env = env
+            self.last_obs = obs
             self.reset_images = _image_meta(obs.images)
             recorder.attach(env.backend)
             step = env.step
@@ -112,6 +114,7 @@ def build_environment(
                 start = recorder.frame()
                 out = step(code)
                 o = out[0]
+                self.last_obs = o
                 self.results.append(
                     {
                         "feedback": o.feedback,
@@ -125,13 +128,21 @@ def build_environment(
             env.step = recorded_step
             return episode, obs, info
 
+        def call_in_episode(self, fn: Any, *args: Any) -> Any:
+            """Run ``fn`` on the episode's own thread, where its simulator and GL context live."""
+            (episode,) = self._abc_episodes.values()
+            return episode.executor.submit(fn, *args).result()
+
     env = RecordingEnvironment(**env_config)
     env.results = []
     return env
 
 
 def _image_meta(images: Any) -> list[dict[str, Any]]:
-    return [{"camera": im.camera, "label": im.label, "time_s": float(im.time_s)} for im in images]
+    return [
+        {"camera": im.camera, "label": im.label, "time_s": float(im.time_s), "array": im.array}
+        for im in images
+    ]
 
 
 def _scene_key(backend: Any) -> str:
@@ -141,15 +152,26 @@ def _scene_key(backend: Any) -> str:
 
 
 def _write_images(
-    recorded: list[dict[str, Any]], replayed: list[dict[str, Any]], directory: Path, stem: str
+    recorded: list[dict[str, Any]] | None,
+    replayed: list[dict[str, Any]],
+    directory: Path,
+    stem: str,
 ) -> list[dict[str, Any]]:
-    """The recorded images, saved in the bundle, timed by the re-executed observation's images."""
+    """The images of one observation, saved in the bundle and timed by the re-execution.
+
+    ``recorded`` is what the model saw (bytes or a file); ``None`` when the source kept no images, and the
+    re-executed frames are written instead, marked ``source: re-executed``.
+    """
+    from PIL import Image  # noqa: PLC0415
+
+    directory.mkdir(parents=True, exist_ok=True)
     out = []
-    for k, image in enumerate(recorded):
+    for k, image in enumerate(replayed if recorded is None else recorded):
         twin = replayed[k] if k < len(replayed) else {}
         name = f"{stem}_{k}_{image['camera']}.png"
-        directory.mkdir(parents=True, exist_ok=True)
-        if "bytes" in image:
+        if recorded is None:
+            Image.fromarray(image["array"]).save(directory / name)
+        elif "bytes" in image:
             (directory / name).write_bytes(image["bytes"])
         else:
             shutil.copy2(image["file"], directory / name)
@@ -157,8 +179,11 @@ def _write_images(
             {
                 "camera": image["camera"],
                 "label": image["label"],
-                "time_s": image["time_s"] if image["time_s"] is not None else twin.get("time_s"),
+                "time_s": image["time_s"]
+                if image.get("time_s") is not None
+                else twin.get("time_s"),
                 "path": f"images/{name}",
+                "source": "recorded" if recorded is not None else "re-executed",
                 "matches_replay": twin.get("camera") == image["camera"]
                 and twin.get("label") == image["label"],
             }
@@ -207,9 +232,10 @@ def replay_episode(
     t0 = time.perf_counter()
     observations = []
     try:
-        (episode_id,), _ = env.reset([""], [context])
+        (episode_id,), (step0,) = env.reset([""], [context])
         reset_s = time.perf_counter() - t0
         scene_key = _scene_key(env.backend)
+        instruction = (step0.trajectory.info.get("abc") or {}).get("instruction", "")
         scene = export_scene(env.backend.sim.model, out / "scenes" / scene_key, out / "assets")
         for turn in source.turns:
             (step,) = env.step([episode_id], [turn["reply"]])
@@ -245,6 +271,7 @@ def replay_episode(
         turns.append(
             {
                 "turn": i + 1,
+                "reply": turn["reply"],
                 "plan": plan,
                 "cell": cell,
                 "status": done["status"] if done else turn["status"],
@@ -281,14 +308,20 @@ def replay_episode(
         "sdk_profile": source.sdk_profile,
         "execution_offset_m": source.execution_offset_m,
         "start": source.reset and {k: source.reset.get(k) for k in ("type", "difficulty")},
+        "start_state": source.reset,
+        "end_on_success": source.end_on_success,
         "tags": source.tags,
-        "instruction": source.instruction,
+        "instruction": source.instruction or instruction,
         "scene": f"scenes/{scene_key}",
         "timeline": {"file": "timeline.bin.gz", "frames": len(recorder.times), "nq": scene["nq"]},
         "series": recorder.series(),
         "reset_images": _write_images(
-            source.reset_images, env.reset_images, directory / "images", "t00"
+            source.reset_images if source.images_recorded else None,
+            env.reset_images,
+            directory / "images",
+            "t00",
         ),
+        "images_recorded": source.images_recorded,
         "turns": turns,
         "outcome": {
             "recorded": source.outcome,

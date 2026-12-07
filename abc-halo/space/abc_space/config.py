@@ -1,18 +1,20 @@
-"""The Space's settings, all from the environment (Space variables and secrets); nothing is hard-coded.
+"""The Space's settings, all from the environment (Space variables and secrets), read in one place.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| ``ABC_SPACE_DATASETS`` | teacher sets: ``name=<folder or hf://owner/repo[@rev][/subdir]>[|images=..][|episodes=..];...`` | none |
-| ``ABC_SPACE_SAVED`` | saved model episodes JSONL: a local path or ``hf://owner/repo[@rev]/<file>`` | none |
-| ``ABC_SPACE_CONTRACTS`` | ``name=path;...`` training-contract YAMLs; the first is the default | ``contracts/*.yaml`` |
+| ``ABC_SPACE_DATA`` | folder of the curated recordings (``index.json``, ``episodes/``, ``scenes/``, ``assets/``) | ``data`` next to the app |
+| ``ABC_SPACE_DATA_URL`` | where the browser fetches recordings from, when not from this server (an HF dataset ``resolve`` URL) | served here at ``/data`` |
+| ``ABC_SPACE_WEB`` | the viewer's static files | ``web`` next to the app |
+| ``ABC_SPACE_CONTRACT`` | the rollout contract live sessions run under | ``contracts/signal-v3-cap20.yaml`` |
+| ``ABC_SPACE_WORKDIR`` | live sessions' scenes, frames and state | ``/tmp/abc-space`` |
+| ``ABC_SPACE_MAX_SESSIONS`` | simulators running at once | 2 |
+| ``ABC_SPACE_MEMORY_GB`` | memory budget for their scenes (each task's measured peak) | 12 |
+| ``ABC_SPACE_IDLE_S`` / ``ABC_SPACE_MAX_SESSION_S`` | a session ends after this long idle / this long in total | 300 / 1800 |
+| ``ABC_SPACE_CELL_WALL_S`` | wall-clock cap on one step (the harness's own per-cell compute cap is shorter) | 90 |
 | ``ABC_SPACE_BASE_URL`` | OpenAI-compatible endpoint of the served model (secret) | none: model mode off |
 | ``ABC_SPACE_MODEL`` | model id at that endpoint | none |
-| ``ABC_SPACE_API_KEY`` | its key (secret; sent as the bearer token, never shown or logged) | none |
-| ``ABC_SPACE_MAX_EPISODE_S`` | wall-clock cap per live episode | 600 |
-| ``ABC_SPACE_REQUEST_TIMEOUT_S`` | per-request timeout for the model | the contract's |
-| ``ABC_SPACE_WORKDIR`` | where live episodes write images, traces and videos | ``/tmp/abc-space`` |
-| ``ABC_SPACE_KEEP_RUNS`` | finished live episodes kept on disk | 20 |
-| ``ABC_SPACE_VIDEO_FPS`` | third-person video frame rate when the viewer asks for video | 4 |
+| ``ABC_SPACE_API_KEY`` | its key (secret; sent as the bearer token, never shown, logged or sent to the browser) | none |
+| ``ABC_SPACE_LIVE`` | ``0`` serves the viewer and recordings only, with no simulator | ``1`` |
 """
 
 from __future__ import annotations
@@ -21,48 +23,28 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .session import Limits
+
 HERE = Path(__file__).resolve().parent.parent
 
 
-def _pairs(value: str) -> dict[str, str]:
-    out = {}
-    for item in filter(None, (s.strip() for s in value.split(";"))):
-        name, sep, spec = item.partition("=")
-        if sep:
-            out[name.strip()] = spec.strip()
-        else:
-            out[Path(item).stem] = item
-    return out
-
-
-def _default_contracts() -> dict[str, str]:
-    """``contracts/`` of the Space build, else the monorepo's signal contracts (local runs)."""
-    folder = HERE / "contracts"
-    if not folder.is_dir():
-        folder = HERE.parent / "baseline-sample" / "signal" / "configs"
-        return {
-            stem: str(folder / f"{stem}.yaml")
-            for stem in ("signal-v3", "signal-v2-frozen")
-            if (folder / f"{stem}.yaml").is_file()
-        }
-    order = {"signal-v3": 0, "signal-v2-frozen": 1}
-    paths = sorted(folder.glob("*.yaml"), key=lambda p: (order.get(p.stem, 9), p.stem))
-    return {p.stem: str(p) for p in paths}
+def _default_contract() -> Path:
+    built = HERE / "contracts" / "signal-v3-cap20.yaml"
+    return built if built.is_file() else HERE.parent / "configs" / "signal-v3-cap20.yaml"
 
 
 @dataclass(frozen=True)
 class SpaceConfig:
-    datasets: str = ""
-    saved: str = ""
-    contracts: dict[str, str] = field(default_factory=dict)
+    data: Path = HERE / "data"
+    data_url: str = ""
+    web: Path = HERE / "web"
+    contract: Path = field(default_factory=_default_contract)
+    workdir: Path = Path("/tmp/abc-space")
+    limits: Limits = Limits()
+    live: bool = True
     base_url: str = ""
     model: str = ""
     api_key: str = field(default="", repr=False)
-    max_episode_s: float = 600.0
-    request_timeout_s: float | None = None
-    workdir: Path = Path("/tmp/abc-space")
-    keep_runs: int = 20
-    video_fps: float = 4.0
 
     @property
     def model_enabled(self) -> bool:
@@ -71,38 +53,24 @@ class SpaceConfig:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> SpaceConfig:
         e = os.environ if env is None else env
-        timeout = e.get("ABC_SPACE_REQUEST_TIMEOUT_S")
+        limits = Limits(
+            max_sessions=int(e.get("ABC_SPACE_MAX_SESSIONS", Limits.max_sessions)),
+            memory_budget_gb=float(e.get("ABC_SPACE_MEMORY_GB", Limits.memory_budget_gb)),
+            idle_timeout_s=float(e.get("ABC_SPACE_IDLE_S", Limits.idle_timeout_s)),
+            max_session_s=float(e.get("ABC_SPACE_MAX_SESSION_S", Limits.max_session_s)),
+            cell_wall_s=float(e.get("ABC_SPACE_CELL_WALL_S", Limits.cell_wall_s)),
+        )
         return cls(
-            datasets=e.get("ABC_SPACE_DATASETS", ""),
-            saved=e.get("ABC_SPACE_SAVED", ""),
-            contracts=_pairs(e["ABC_SPACE_CONTRACTS"])
-            if e.get("ABC_SPACE_CONTRACTS")
-            else _default_contracts(),
+            data=Path(e.get("ABC_SPACE_DATA", HERE / "data")),
+            data_url=e.get("ABC_SPACE_DATA_URL", ""),
+            web=Path(e.get("ABC_SPACE_WEB", HERE / "web")),
+            contract=Path(e["ABC_SPACE_CONTRACT"])
+            if e.get("ABC_SPACE_CONTRACT")
+            else _default_contract(),
+            workdir=Path(e.get("ABC_SPACE_WORKDIR", "/tmp/abc-space")),
+            limits=limits,
+            live=e.get("ABC_SPACE_LIVE", "1") != "0",
             base_url=e.get("ABC_SPACE_BASE_URL", ""),
             model=e.get("ABC_SPACE_MODEL", ""),
             api_key=e.get("ABC_SPACE_API_KEY", ""),
-            max_episode_s=float(e.get("ABC_SPACE_MAX_EPISODE_S", 600)),
-            request_timeout_s=float(timeout) if timeout else None,
-            workdir=Path(e.get("ABC_SPACE_WORKDIR", "/tmp/abc-space")),
-            keep_runs=int(e.get("ABC_SPACE_KEEP_RUNS", 20)),
-            video_fps=float(e.get("ABC_SPACE_VIDEO_FPS", 4)),
         )
-
-
-def fetch_file(spec: str) -> Path:
-    """A local path as is; ``hf://owner/repo[@rev]/<path>`` downloaded from a dataset repo."""
-    if not spec.startswith("hf://"):
-        return Path(spec).expanduser()
-    from huggingface_hub import hf_hub_download  # noqa: PLC0415
-
-    owner, repo_rev, *rest = spec[len("hf://") :].split("/")
-    repo, _, revision = repo_rev.partition("@")
-    return Path(
-        hf_hub_download(
-            f"{owner}/{repo}",
-            "/".join(rest),
-            repo_type="dataset",
-            revision=revision or None,
-            token=os.environ.get("HF_TOKEN") or None,
-        )
-    )

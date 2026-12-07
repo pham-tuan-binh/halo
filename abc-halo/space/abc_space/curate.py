@@ -83,7 +83,8 @@ def curate(config: Path, out: Path, cache: Path, only: str | None = None) -> lis
         if "trace" in source:
             source["trace"] = _fetch_trace(source["trace"], spec.get("teacher_root", ""), cache)
         else:
-            source["eval"] = ABC_HALO / source["eval"]
+            key = "eval" if "eval" in source else "rollouts"
+            source[key] = ABC_HALO / source[key]
         episode = read_episode(source)
         order.append(episode.id)
         if only and only not in episode.id:

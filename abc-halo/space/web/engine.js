@@ -322,3 +322,29 @@ export async function loadTimeline(url, nq, progress) {
   if (!Number.isInteger(n)) throw new Error(`timeline size ${all.length} is not a multiple of nq+1=${nq + 1}`);
   return { n, nq, times: all.subarray(0, n), row: (i) => all.subarray(n + i * nq, n + (i + 1) * nq) };
 }
+
+// A state timeline that grows as a live session runs cells (same interface as loadTimeline's).
+export class GrowingTimeline {
+  constructor(nq) {
+    this.nq = nq;
+    this.n = 0;
+    this.buffer = { times: new Float32Array(1024), qpos: new Float32Array(1024 * nq) };
+  }
+  get times() { return this.buffer.times.subarray(0, this.n); }
+  row(i) { return this.buffer.qpos.subarray(i * this.nq, (i + 1) * this.nq); }
+  // times: seconds; qpos: base64 of little-endian float32 rows
+  append(times, qposB64) {
+    const raw = Uint8Array.from(atob(qposB64), (c) => c.charCodeAt(0));
+    const rows = new Float32Array(raw.buffer, 0, raw.byteLength / 4);
+    const need = this.n + times.length;
+    if (need > this.buffer.times.length) {
+      const cap = Math.max(need, this.buffer.times.length * 2);
+      const t = new Float32Array(cap); t.set(this.buffer.times.subarray(0, this.n));
+      const q = new Float32Array(cap * this.nq); q.set(this.buffer.qpos.subarray(0, this.n * this.nq));
+      this.buffer = { times: t, qpos: q };
+    }
+    this.buffer.times.set(times, this.n);
+    this.buffer.qpos.set(rows, this.n * this.nq);
+    this.n = need;
+  }
+}

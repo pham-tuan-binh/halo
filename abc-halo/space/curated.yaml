@@ -37,4 +37,11 @@ episodes:
     story: "The same model on a fresh eval seed; it cannot finish and says so."
     tags: [honest_failure]
     source: {eval: runs/gemma-v6c/judged-cap20/judged/step2678-merged/results/model/g1/fresh-eval, id: eval-put_relative.reach-13365, label: w1-2678}
-# Slot for the final adapter's episodes, next to the teacher's: add entries with label: final once it exists.
+  - title: "Model (v6e, step 3462): looks through the wrist, then places the ketchup"
+    story: "The best adapter so far on a full put_relative eval seed: it checks the wrist camera before closing, carries and places the object."
+    source: {rollouts: runs/gemma-v6e/abc-gv6e/eval/step3462-deploy20/full, group: eval-put_relative-16819, sample: 1, label: v6e-3462}
+  - title: "Model (v6e, step 3462): calls the wrist view good, closes on nothing"
+    story: "It says the ketchup sits between the fingers, closes to 1.2 mm on air and then claims to hold it. v6e learned to look before closing but almost never says no."
+    tags: [false_claim]
+    source: {rollouts: runs/gemma-v6e/abc-gv6e/eval/step3462-deploy20/full, group: eval-grab_from_clutter-19298, sample: 1, label: v6e-3462}
+# Slot for the final adapter's episodes, next to the teacher's: add entries with its label once it is chosen.

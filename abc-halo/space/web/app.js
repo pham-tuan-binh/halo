@@ -5,6 +5,7 @@ import { Scene, GLViews, loadTimeline } from "./engine.js";
 import { initBoxes, initPanels, initMaximise, toggleMax } from "./layout.js";
 import { TimePanel } from "./timepanel.js";
 import { Plots } from "./plots.js";
+import { Live } from "./live.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -95,26 +96,27 @@ function filtered() {
 }
 
 function renderRecordings() {
-  const list = filtered();
-  $("rec-count").textContent = `${list.length} of ${state.index.length}`;
+  const list = [...(live.rec ? [live.rec] : []), ...filtered()];
+  $("rec-count").textContent = `${list.length - (live.rec ? 1 : 0)} of ${state.index.length}`;
   $("recs").innerHTML = list.length ? list.map((e) => {
     const ok = e.success;
     const loading = state.loading && state.loading.id === e.id;
     const cached = state.cache.episodes.has(e.id);
     return `<li class="rec ${state.rec?.id === e.id ? "on" : ""}" role="option" tabindex="0" data-id="${esc(e.id)}" aria-selected="${state.rec?.id === e.id}">
       <span class="t" title="${esc(e.title)}">${esc(e.title)}</span>
-      <span class="chip ${ok ? "ok" : "bad"}" title="re-executed score">${ok ? "✓" : "✗"} ${Number(e.improvement).toFixed(2)}</span>
-      <span class="m"><span class="chip ${e.origin === "model" ? "accent" : ""}">${e.origin === "model" ? esc(e.label) : "teacher"}</span>${esc(e.family)} · ${esc(e.rung)} · ${e.turns} turns${cached ? ' · <span class="cached" title="loaded"></span>' : ""}</span>
+      ${e.improvement == null ? `<span class="chip accent">live</span>` : `<span class="chip ${ok ? "ok" : "bad"}" title="re-executed score">${ok ? "✓" : "✗"} ${Number(e.improvement).toFixed(2)}</span>`}
+      <span class="m"><span class="chip ${e.origin === "teacher" ? "" : "accent"}">${e.origin === "teacher" ? "teacher" : esc(e.label)}</span>${esc(e.family)} · ${esc(e.rung)} · ${e.turns} turns${cached ? ' · <span class="cached" title="loaded"></span>' : ""}</span>
       ${loading ? `<span class="bar"><i style="width:${Math.round(100 * state.loading.fraction)}%"></i></span>` : ""}
     </li>`;
   }).join("") : `<li class="empty-note">No recording matches these filters.</li>`;
 }
 
-$("recs").addEventListener("click", (e) => { const li = e.target.closest(".rec"); if (li) open(li.dataset.id); });
+const openAny = (id) => (live.rec && id === live.rec.id ? live.showSession() : open(id));
+$("recs").addEventListener("click", (e) => { const li = e.target.closest(".rec"); if (li) openAny(li.dataset.id); });
 $("recs").addEventListener("keydown", (e) => {
   const li = e.target.closest(".rec");
   if (!li) return;
-  if (e.key === "Enter") open(li.dataset.id);
+  if (e.key === "Enter") openAny(li.dataset.id);
   if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); (e.key === "ArrowDown" ? li.nextElementSibling : li.previousElementSibling)?.focus(); }
 });
 $("f-origin").addEventListener("click", (e) => {
@@ -173,24 +175,8 @@ async function open(id) {
     const timeline = await state.cache.timelines.get(tlUrl);
     if (state.loading !== token) return;  // another recording was picked meanwhile
     state.loading = null;
-    Object.assign(state, { rec, ep, scene, timeline, base, selection: null });
-    state.images = collectImages(ep);
-    gl.setScene(scene);
-    scene.setQpos(timeline.row(0));
-    if (!gl.failed) gl.frameFrom("top");
-    overlay(null);
+    show({ rec, ep, scene, timeline, base });
     history.replaceState(null, "", `?${new URLSearchParams({ ...(params.get("data") ? { data: params.get("data") } : {}), r: id })}`);
-    $("crumb").innerHTML = `<b>${esc(rec.title)}</b> · ${esc(ep.task)} · seed ${ep.seed} · ${esc(ep.perturbation)}`;
-    time.setEpisode(timeline.times[timeline.n - 1], timelineItems(ep, timeline));
-    plots.setEpisode(timeline.times, ep.series);
-    const r = ep.outcome.replayed;
-    $("plot-outcome").innerHTML = `<span class="chip ${r.success ? "ok" : "bad"}" title="The task's grade, settled at the end of the episode">${r.success ? "success" : "no success"} · ${Number(r.improvement).toFixed(2)}</span>`;
-    renderStreams();
-    renderRecordings();
-    shown.turn = undefined;
-    seek(0);
-    renderSelection();
-    window.__abcLoad = { id, sceneBytes: scene.bytes, frames: timeline.n };
   } catch (e) {
     if (state.loading !== token) return;
     state.loading = null;
@@ -204,6 +190,35 @@ async function open(id) {
 }
 
 // Every recorded frame the model saw, with when it was taken and the turn that showed it to the model.
+// Put a loaded recording (or a live session) on screen.
+function show({ rec, ep, scene, timeline, base, frame = 0 }) {
+  Object.assign(state, { rec, ep, scene, timeline, base, selection: null });
+  gl.setScene(scene);
+  scene.setQpos(timeline.row(0));
+  if (!gl.failed) gl.frameFrom("top");
+  overlay(null);
+  $("crumb").innerHTML = `<b>${esc(rec.title)}</b> · ${esc(ep.task)} · seed ${ep.seed} · ${esc(ep.perturbation)}`;
+  refresh(frame);
+  renderSelection();
+  window.__abcLoad = { id: rec.id, sceneBytes: scene.bytes, frames: timeline.n };
+}
+
+// Redraw everything that depends on the episode's turns and timeline (a live session grows).
+function refresh(frame) {
+  const { ep, timeline } = state;
+  state.images = collectImages(ep);
+  time.setEpisode(timeline.times[timeline.n - 1], timelineItems(ep, timeline));
+  plots.setEpisode(timeline.times, ep.series);
+  const r = ep.outcome.replayed;
+  $("plot-outcome").innerHTML = r
+    ? `<span class="chip ${r.success ? "ok" : "bad"}" title="The task's grade, settled at the end of the episode">${r.success ? "success" : "no success"} · ${Number(r.improvement).toFixed(2)}</span>`
+    : `<span class="chip" title="Graded when the episode ends">running</span>`;
+  renderStreams();
+  renderRecordings();
+  shown.turn = undefined;
+  seek(frame);
+}
+
 function collectImages(ep) {
   const out = ep.reset_images.map((im) => ({ ...im, taken: 0, seenAt: 1 }));
   ep.turns.forEach((t) => t.images.forEach((im) => out.push({ ...im, taken: t.turn, seenAt: t.turn + 1 })));
@@ -232,7 +247,7 @@ function timelineItems(ep, tl) {
     items.push({ row: im.camera, kind: "dotm", cls: "input", t0: im.time_s, title: `${im.camera} · ${im.label} · seen by the model at turn ${im.seenAt}`, sel: { kind: "image", key: im.path } });
   }
   const r = ep.outcome.replayed, last = ep.turns.filter((t) => t.frames).at(-1);
-  if (last) {
+  if (last && r) {
     const label = r.terminal_reason === "agent_done" ? "done()" : r.terminal_reason;
     items.push({ row: "end", kind: "diamond", cls: r.success ? "ok" : "bad", t0: T(last.frames[1]), title: `${label} · ${r.success ? "success" : "no success"} · score ${Number(r.improvement).toFixed(2)}`, sel: { kind: "outcome", key: "end" } });
   }
@@ -278,14 +293,14 @@ function renderCameras() {
     cam.target.enabled = live && Boolean(state.scene);
     if (!live && recorded && cam.img.dataset.src !== recorded.path) {
       cam.img.dataset.src = recorded.path;
-      cam.img.src = `${state.base}/${recorded.path}`;
+      cam.img.src = recorded.url || `${state.base}/${recorded.path}`;
       cam.img.alt = `${cam.stream} ${recorded.label}: the frame the model saw at turn ${recorded.seenAt}`;
     }
     cam.tag.className = `tag ${live ? "live" : "input"}`;
     cam.tag.textContent = live ? "live" : "model input";
-    if (!live && !recorded) { cam.tag.textContent = "model input"; cam.what.textContent = "no frame recorded yet"; continue; }
+    if (!live && !recorded) { cam.tag.textContent = "model input"; cam.what.textContent = "the model has not looked through this camera yet"; continue; }
     cam.what.textContent = live
-      ? (recorded ? "drawn from the recorded state" : "no frame recorded yet")
+      ? (recorded ? "drawn from the recorded state" : "the model has not looked through this camera yet")
       : `${recorded.label} · ${recorded.time_s.toFixed(2)} s · seen at turn ${recorded.seenAt}`;
   }
 }
@@ -329,7 +344,7 @@ function renderTurn() {
     $("cell").innerHTML = ""; $("result").innerHTML = ""; $("verdict").innerHTML = ""; $("cell-note").innerHTML = "";
     return;
   }
-  if (turnChanged) $("plan").textContent = t.plan || "(no plan text)";
+  if (turnChanged) $("plan").textContent = t.plan || (t.by === "you" ? "(you wrote this cell directly, with no plan)" : "(no plan text)");
   const lines = motionLines(t.cell, motions.length);
   const run = lines && motion >= 0 ? lines[motion] : -1;
   $("cell").innerHTML = t.cell.split("\n").map((l, i) => `<span class="l ${i === run ? "run" : ""}"><span>${highlight(l) || " "}</span></span>`).join("");
@@ -345,9 +360,9 @@ function renderTurn() {
     return `<span class="l ${cls}">${body || " "}</span>`;
   }).join("");
   const v = t.comparison.verdict;
-  const label = { same: "identical", rounding: "rounding", differs: "differs" }[v] || v;
-  $("verdict").innerHTML = `<button class="chip ${v === "same" ? "ok" : v === "rounding" ? "warn" : "bad"}" style="cursor:pointer" title="Re-executed here, this turn's ${esc(t.compared_on)} is ${esc(label)} to the recording. Click to compare.">re-run: ${label}</button>`;
-  $("verdict").firstChild.onclick = () => select({ kind: "turn", key: t.turn });
+  const label = { same: "identical", rounding: "rounding", differs: "differs", live: "live" }[v] || v;
+  $("verdict").innerHTML = v === "live" ? `<span class="chip accent" title="Executed in this session">live · ${esc(t.by || "you")}</span>` : `<button class="chip ${v === "same" ? "ok" : v === "rounding" ? "warn" : "bad"}" style="cursor:pointer" title="Re-executed here, this turn's ${esc(t.compared_on)} is ${esc(label)} to the recording. Click to compare.">re-run: ${label}</button>`;
+  if (v !== "live") $("verdict").firstChild.onclick = () => select({ kind: "turn", key: t.turn });
 }
 
 // --------------------------------------------------------------------------- streams and selection
@@ -383,7 +398,7 @@ function select(sel) {
 $("sel-clear").onclick = () => select(null);
 
 const kv = (pairs) => `<dl class="kv">${pairs.filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
-const thumb = (im) => `<figure data-img="${esc(im.path)}"><img src="${state.base}/${esc(im.path)}" alt="${esc(im.camera)} ${esc(im.label)}" loading="lazy"><figcaption>${esc(im.camera)} · ${esc(im.label)}</figcaption></figure>`;
+const thumb = (im) => `<figure data-img="${esc(im.path)}"><img src="${esc(im.url || `${state.base}/${im.path}`)}" alt="${esc(im.camera)} ${esc(im.label)}" loading="lazy"><figcaption>${esc(im.camera)} · ${esc(im.label)}</figcaption></figure>`;
 
 function lineDiff(a, b) {
   const x = (a || "").split("\n"), y = (b || "").split("\n");
@@ -401,6 +416,7 @@ function renderSelection() {
   const sel = state.selection;
   if (!sel || sel.kind === "outcome") {
     const r = ep.outcome.recorded || {}, p = ep.outcome.replayed || {};
+    if (ep.origin === "live") { el.innerHTML = live.describe(); return; }
     const verdicts = Object.entries(rec.verdicts).map(([k, n]) => `${n} ${k}`).join(", ");
     el.innerHTML = `
       <div class="kind"><span class="chip">recording</span><span class="chip ${ep.origin === "model" ? "accent" : ""}">${ep.origin === "model" ? esc(ep.label) : "scripted teacher"}</span></div>
@@ -429,8 +445,8 @@ function renderSelection() {
         ["result text tokens", t.tokens ? `${t.tokens.observation_text} + ${taken.length} image${taken.length === 1 ? "" : "s"}` : "–"]])}
       <div><h4>The model saw (${seen.length})</h4><div class="thumbs">${seen.map(thumb).join("") || '<span class="muted">none</span>'}</div></div>
       <div><h4>This cell's pictures (${taken.length})</h4><div class="thumbs">${taken.map(thumb).join("") || '<span class="muted">none</span>'}</div></div>
-      <div><h4>Recorded vs re-executed ${esc(t.compared_on)}</h4>${v.verdict === "same" ? `<p class="muted" style="margin:0">Identical, character for character.</p>`
-        : `<div class="diff">${lineDiff(t.recorded, t.replayed)}</div>${v.max_number_gap !== undefined ? `<p class="muted">Largest number difference: ${v.max_number_gap.toFixed(4)}</p>` : ""}`}</div>`;
+      ${v.verdict === "live" ? `<div><h4>Live</h4><p class="muted" style="margin:0">Executed in this session by ${esc(t.by || "you")}.</p></div>` : `<div><h4>Recorded vs re-executed ${esc(t.compared_on)}</h4>${v.verdict === "same" ? `<p class="muted" style="margin:0">Identical, character for character.</p>`
+        : `<div class="diff">${lineDiff(t.recorded, t.replayed)}</div>${v.max_number_gap !== undefined ? `<p class="muted">Largest number difference: ${v.max_number_gap.toFixed(4)}</p>` : ""}`}</div>`}`;
   } else if (sel.kind === "motion") {
     const [turn, k] = sel.key.split(":").map(Number);
     const t = ep.turns.find((x) => x.turn === turn), e = t.events.filter((x) => x.kind === "motion")[k];
@@ -441,7 +457,7 @@ function renderSelection() {
   } else if (sel.kind === "image") {
     const im = state.images.find((x) => x.path === sel.key);
     el.innerHTML = `<div class="kind"><span class="chip ok">model input</span></div><h3>${esc(im.camera)} · ${esc(im.label)}</h3>
-      <img class="bigimg" src="${state.base}/${esc(im.path)}" alt="${esc(im.camera)} ${esc(im.label)}">
+      <img class="bigimg" src="${esc(im.url || `${state.base}/${im.path}`)}" alt="${esc(im.camera)} ${esc(im.label)}">
       ${kv([["taken", `${im.time_s.toFixed(2)} s, ${im.taken ? `by cell ${im.taken}` : "at reset"}`], ["seen by the model", `at turn ${im.seenAt}`], ["size", "640 × 480"],
         ["re-execution", im.matches_replay ? "took the same picture at this moment" : "took a different picture here"]])}`;
   } else if (sel.kind === "stream") {
@@ -491,6 +507,7 @@ $("b-prev-turn").onclick = () => stepTurn(-1);
 $("b-next-turn").onclick = () => stepTurn(1);
 $("speed").onchange = (e) => { state.speed = Number(e.target.value); };
 $("b-loop").onclick = () => { state.loop = !state.loop; $("b-loop").classList.toggle("on", state.loop); };
+$("wrap-toggle").onclick = () => { const on = $("cell").classList.toggle("wrap"); $("wrap-toggle").classList.toggle("on", on); };
 $("reset-cam").onclick = () => { gl.frameFrom("top"); gl.request(); };
 
 document.addEventListener("keydown", (e) => {
@@ -512,6 +529,7 @@ $("intro-close").onclick = () => { $("intro").hidden = true; storage.set("abc-in
 $("toggle-left").onclick = () => { $("workspace").classList.toggle("left-closed"); relayout(); };
 $("toggle-right").onclick = () => { $("workspace").classList.toggle("right-closed"); relayout(); };
 
+const live = new Live({ show, refresh, select, overlay, seek: (f) => seek(f), play: () => play(), get state() { return state; } });
 window.__abc = { seek, select, get frame() { return state.frame; }, get n() { return state.timeline?.n; }, state, gl };
 renderSelection();
 loadIndex();
