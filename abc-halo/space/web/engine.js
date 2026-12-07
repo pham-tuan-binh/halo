@@ -1,4 +1,4 @@
-// The live 3D view: MuJoCo's WebAssembly build places the scene from a recorded qpos row, three.js draws it.
+// The live views: MuJoCo's WebAssembly build places the scene from a recorded qpos row, three.js draws it.
 // A scene is the kinematic twin (twin.mjb: bodies, joints, geom frames, cameras) plus scene.json (what each
 // visible geom looks like). This is a WebGL drawing of the simulator's state, not the simulator's own render:
 // the images the model saw are the recorded frames, shown next to it.
@@ -184,27 +184,29 @@ export class Scene {
   }
 }
 
-// The canvas: a free orbit camera, or the view from one of the model's cameras.
-export class View {
-  constructor(canvas) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+// One WebGL canvas under the whole viewport. Each view that shows a WebGL drawing names an element and a
+// camera; draw() renders every visible one into that element's rectangle (a free orbit camera, or a model
+// camera letterboxed to its 4:3 image).
+export class GLViews {
+  constructor(canvas, viewport) {
+    this.canvas = canvas;
+    this.viewport = viewport;
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    } catch (e) {
+      // No WebGL here: recorded frames, text, plots and the timeline still work; drawn views say why not.
+      this.failed = e.message || String(e);
+      this.targets = [];
+      return;
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;  // one shadow pass per state, shared by the four views
+    this.renderer.shadowMap.autoUpdate = false;  // one shadow pass per state, shared by every view
     this.three = new THREE.Scene();
-    this.three.background = new THREE.Color(0x2b3038);
-    this.free = new THREE.PerspectiveCamera(45, 4 / 3, 0.01, 50);
-    this.free.up.set(0, 0, 1);
-    this.free.position.set(-0.9, 0, 1.25);
-    this.controls = new OrbitControls(this.free, canvas);
-    this.controls.target.set(0.35, 0, 0.75);
-    this.controls.update();
-    this.controls.addEventListener("change", () => this.draw());
-    this.fixed = new THREE.PerspectiveCamera(45, 4 / 3, 0.01, 50);
-    this.fixed.matrixAutoUpdate = false;
-    this.mode = "free";
+    this.background = new THREE.Color(0x1b1f24);
     this.ambient = new THREE.AmbientLight(0xffffff, 1);
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
@@ -212,26 +214,41 @@ export class View {
     Object.assign(this.sun.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2, near: 0.1, far: 4 });
     this.sun.shadow.bias = -0.0005;
     this.three.add(this.ambient, this.sun, this.sun.target);
-    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.free = new THREE.PerspectiveCamera(45, 4 / 3, 0.01, 50);
+    this.free.up.set(0, 0, 1);
+    this.fixed = new THREE.PerspectiveCamera(45, 4 / 3, 0.01, 50);
+    this.fixed.matrixAutoUpdate = false;
+    this.targets = [];  // {el, camera: "free" | model camera name}
+    this.controls = null;
+    this.pending = false;
+    new ResizeObserver(() => this.request()).observe(viewport);
+  }
+
+  // The free camera orbits with pointer input on ``el`` (the 3D view's body).
+  attachControls(el) {
+    if (this.failed) return;
+    this.controls = new OrbitControls(this.free, el);
+    this.controls.addEventListener("change", () => this.request());
   }
 
   setScene(scene) {
+    if (this.failed) { this.scene = scene; return; }
     if (this.scene) this.three.remove(this.scene.root);
     this.scene = scene;
     this.three.add(scene.root);
     const l = scene.spec.light;
-    const amb = l.headlight_ambient[0] + l.ambient[0];
-    this.ambient.intensity = amb * Math.PI;
+    this.ambient.intensity = (l.headlight_ambient[0] + l.ambient[0]) * Math.PI;
     this.sun.color.setRGB(l.diffuse[0], l.diffuse[1], l.diffuse[2]);
     this.sun.intensity = Math.PI;
     this.sun.position.set(...l.pos);
     this.sun.target.position.set(l.pos[0] + l.dir[0], l.pos[1] + l.dir[1], l.pos[2] + l.dir[2]);
   }
 
-  // Put the free camera behind and above the model's top camera, looking where it looks.
+  // The free camera behind and above the model's top camera, looking where it looks.
   frameFrom(name) {
-    const cam = this.scene.spec.cameras.find((c) => c.name === name);
-    if (!cam) return;
+    if (this.failed) return;
+    const cam = this.scene && this.scene.spec.cameras.find((c) => c.name === name);
+    if (!cam || !this.controls) return;
     const m = this.scene.cameraMatrix(cam.id);
     const pos = new THREE.Vector3().setFromMatrixPosition(m);
     const forward = new THREE.Vector3(-m.elements[8], -m.elements[9], -m.elements[10]);
@@ -240,48 +257,59 @@ export class View {
     this.controls.update();
   }
 
-  setMode(mode) { this.mode = mode; this.controls.enabled = mode === "free"; this.draw(); }
-
-  resize() {
-    const c = this.renderer.domElement;
-    this.renderer.setSize(c.clientWidth, c.clientHeight, false);
-    this.free.aspect = c.clientWidth / c.clientHeight;
-    this.free.updateProjectionMatrix();
-    this.draw();
-  }
-
   modelCamera(name, aspect) {
     const cam = this.scene.spec.cameras.find((c) => c.name === name);
+    if (!cam) return null;
     const out = this.fixed;
-    out.fov = cam.fovy;
-    out.aspect = aspect;
-    out.updateProjectionMatrix();
+    out.fov = cam.fovy; out.aspect = aspect; out.updateProjectionMatrix();
     out.matrix.copy(this.scene.cameraMatrix(cam.id));
     out.matrixWorld.copy(out.matrix);
     out.matrixWorldInverse.copy(out.matrix).invert();
     return out;
   }
 
-  // The main view fills the canvas; the model's three cameras are drawn as insets along the bottom.
+  request() {
+    if (this.pending || this.failed) return;
+    this.pending = true;
+    requestAnimationFrame(() => { this.pending = false; this.draw(); });
+  }
+
   draw() {
+    const r = this.renderer;
+    const vp = this.viewport.getBoundingClientRect();
+    const w = Math.max(1, Math.round(vp.width)), h = Math.max(1, Math.round(vp.height));
+    const size = r.getSize(new THREE.Vector2());
+    if (size.x !== w || size.y !== h) r.setSize(w, h, false);
+    r.setScissorTest(false);
+    r.clear();
     if (!this.scene) return 0;
     const t0 = performance.now();
-    const r = this.renderer, c = r.domElement;
-    const w = c.clientWidth, h = c.clientHeight;
     r.shadowMap.needsUpdate = true;
     r.setScissorTest(true);
-    r.setViewport(0, 0, w, h); r.setScissor(0, 0, w, h);
-    this.free.aspect = w / h; this.free.updateProjectionMatrix();
-    r.render(this.three, this.mode === "free" ? this.free : this.modelCamera(this.mode, w / h));
-    const names = this.scene.spec.cameras.map((cam) => cam.name).filter((n) => n !== this.mode);
-    const iw = Math.min(w / 4, 220), ih = iw * 3 / 4, pad = 8;
-    names.forEach((name, k) => {
-      const x = pad + k * (iw + pad);
-      r.setViewport(x, pad, iw, ih); r.setScissor(x, pad, iw, ih);
-      r.render(this.three, this.modelCamera(name, 4 / 3));
-    });
+    const maxed = this.viewport.querySelector(".view.max");
+    for (const t of this.targets) {
+      if (!t.enabled || (maxed && !maxed.contains(t.el))) continue;
+      const b = t.el.getBoundingClientRect();
+      if (b.width < 2 || b.height < 2) continue;
+      let x = b.left - vp.left, y = b.top - vp.top, bw = b.width, bh = b.height;
+      let camera;
+      if (t.camera === "free") {
+        camera = this.free;
+        camera.aspect = bw / bh; camera.updateProjectionMatrix();
+      } else {
+        const fit = Math.min(bw / 640, bh / 480);  // letterbox to the model camera's 4:3 image
+        const fw = 640 * fit, fh = 480 * fit;
+        x += (bw - fw) / 2; y += (bh - fh) / 2; bw = fw; bh = fh;
+        camera = this.modelCamera(t.camera, 4 / 3);
+        if (!camera) continue;
+      }
+      const yy = h - y - bh;
+      r.setViewport(x, yy, bw, bh); r.setScissor(x, yy, bw, bh);
+      r.setClearColor(this.background, 1); r.clear();
+      r.render(this.three, camera);
+    }
     r.setScissorTest(false);
-    this.insets = names.map((name, k) => ({ name, x: pad + k * (iw + pad), y: h - pad - ih, w: iw, h: ih }));
+    r.setClearColor(0x000000, 0);
     return performance.now() - t0;
   }
 }

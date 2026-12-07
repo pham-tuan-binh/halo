@@ -4,63 +4,148 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ABC episode viewer</title>
+<meta name="description" content="Recorded and live episodes of a vision-language model that controls two robot arms in MuJoCo by writing Python.">
 <script type="importmap">{"imports": {"three": "./vendor/three/three.module.min.js", "three/OrbitControls.js": "./vendor/three/OrbitControls.js"}}</script>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<header>
-  <h1>ABC code-as-policy: episode viewer</h1>
-  <span id="episode-title"></span>
+<header class="topbar">
+  <div class="brand"><span class="dot"></span>ABC <span class="muted">code-as-policy viewer</span></div>
+  <div class="crumb" id="crumb"></div>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="toggle-left" title="Show or hide the recordings panel">Recordings</button>
+  <button class="btn ghost" id="toggle-right" title="Show or hide the selection panel">Selection</button>
+  <a class="btn ghost" href="./writeup.html">About the project</a>
+  <button class="btn ghost icon" id="help-btn" title="Keyboard shortcuts" aria-haspopup="dialog">?</button>
 </header>
-<main>
-  <section id="stage">
-    <div id="canvas-wrap">
-      <canvas id="view"></canvas>
-      <div id="view-label">Live 3D view (WebGL drawing of the simulator state; not the model's input)</div>
-      <div id="inset-labels"></div>
-      <div id="loading" hidden>
-        <div id="loading-text">Loading</div>
-        <progress id="loading-bar" max="1" value="0"></progress>
-        <div id="loading-detail"></div>
+
+<div class="intro" id="intro">
+  <p>A vision-language model drives two robot arms in MuJoCo by writing one Python cell per turn. Views tagged <b class="t-input">model input</b> show the frames it saw; <b class="t-live">live</b> views are drawn in your browser from the recorded simulator state.</p>
+  <button class="btn ghost icon" id="intro-close" title="Hide">✕</button>
+</div>
+
+<div class="workspace" id="workspace">
+  <aside class="panel left" id="left">
+    <div class="panel-head"><h2>Recordings</h2><span class="muted" id="rec-count"></span></div>
+    <div class="filters" id="filters">
+      <div class="seg" id="f-origin" role="group" aria-label="Who wrote the replies">
+        <button data-v="" class="on">All</button><button data-v="teacher">Teacher</button><button data-v="model">Model</button>
       </div>
-      <div id="error" hidden></div>
+      <div class="row">
+        <label class="select"><span class="sr-only">Task family</span><select id="f-family"><option value="">All families</option></select></label>
+        <label class="select"><span class="sr-only">Rung</span><select id="f-rung"><option value="">All rungs</option></select></label>
+      </div>
+      <div class="row">
+        <label class="select"><span class="sr-only">Outcome</span><select id="f-outcome"><option value="">Any outcome</option><option value="1">Succeeded</option><option value="0">Failed</option></select></label>
+        <button class="chip toggle" id="f-wrist" title="Episodes with a wrist-camera miss and a recovery">wrist recovery</button>
+      </div>
     </div>
-    <div id="camera-modes" role="group" aria-label="Main view camera">
-      <button data-mode="free" class="on">Free camera</button>
-      <button data-mode="top">Top</button>
-      <button data-mode="left">Left wrist</button>
-      <button data-mode="right">Right wrist</button>
+    <div class="panel-body">
+      <ul class="recs" id="recs" role="listbox" aria-label="Recordings"></ul>
+      <div class="panel-head"><h2>Streams</h2></div>
+      <ul class="streams" id="streams"></ul>
     </div>
-    <div id="controls">
-      <button id="prev-turn" title="Previous turn">⏮</button>
-      <button id="prev-frame" title="Previous frame">◀</button>
-      <button id="play" title="Play / pause">▶</button>
-      <button id="next-frame" title="Next frame">▶︎|</button>
-      <button id="next-turn" title="Next turn">⏭</button>
-      <select id="speed" title="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
-      <span id="clock"></span>
-    </div>
-    <div id="timeline">
-      <input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Simulator time">
-      <div id="turn-marks"></div>
-    </div>
-    <div id="stats"></div>
-  </section>
-  <aside id="panel">
-    <div id="where"></div>
-    <h2>What the model saw before this turn</h2>
-    <p class="note">Recorded frames from the dataset: the simulator's own renders, exactly as the model received them.</p>
-    <div id="seen"></div>
-    <h2>Plan</h2>
-    <div id="plan" class="prose"></div>
-    <h2>Cell</h2>
-    <pre id="cell"></pre>
-    <h2>Result <span id="verdict"></span></h2>
-    <pre id="result"></pre>
-    <h2>Outcome</h2>
-    <div id="outcome"></div>
   </aside>
-</main>
+  <div class="gutter-v" data-drag="left"></div>
+
+  <main class="viewport" id="viewport">
+    <canvas id="gl"></canvas>
+    <div class="box v" data-sizes="57,43">
+      <div class="box h" data-sizes="60,40">
+        <section class="view" data-view="world">
+          <div class="view-head"><span class="vt">3D</span><span class="vn">/world</span>
+            <div class="vx"><button class="btn ghost" id="reset-cam" title="Back to the default camera">Reset view</button></div></div>
+          <div class="view-body gl" data-gl="free">
+            <div class="badge-over"><span class="tag live">live</span><span class="what">WebGL drawing of the recorded state · not the model's input</span></div>
+            <div class="view-hint">drag to orbit · right-drag to pan · scroll to zoom</div>
+          </div>
+        </section>
+        <div class="box v" data-sizes="58,42">
+          <section class="view" data-view="cam-top" data-camera="top"></section>
+          <div class="box h" data-sizes="50,50">
+            <section class="view" data-view="cam-left_wrist" data-camera="left_wrist"></section>
+            <section class="view" data-view="cam-right_wrist" data-camera="right_wrist"></section>
+          </div>
+        </div>
+      </div>
+      <div class="box h" data-sizes="36,32,32">
+        <div class="box v" data-sizes="34,66">
+          <section class="view" data-view="plan">
+            <div class="view-head"><span class="vt">TEXT</span><span class="vn">/turn/plan</span></div>
+            <div class="view-body scroll"><div class="prose" id="plan"></div></div>
+          </section>
+          <section class="view" data-view="cell">
+            <div class="view-head"><span class="vt">CODE</span><span class="vn">/turn/cell</span><div class="vx" id="cell-note"></div></div>
+            <div class="view-body scroll"><pre class="code" id="cell"></pre></div>
+          </section>
+        </div>
+        <section class="view" data-view="result">
+          <div class="view-head"><span class="vt">LOG</span><span class="vn">/turn/result</span><div class="vx" id="verdict"></div></div>
+          <div class="view-body scroll"><pre class="log" id="result"></pre></div>
+        </section>
+        <section class="view" data-view="plots">
+          <div class="view-head"><span class="vt">PLOT</span><span class="vn">/series</span><div class="vx" id="plot-outcome"></div></div>
+          <div class="view-body"><canvas id="plot" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
+        </section>
+      </div>
+    </div>
+    <div class="overlay" id="state-empty">
+      <div class="card"><h3>No recording open</h3><p>Choose a recording in the left panel. Each one is a real episode, re-executed in the simulator; its scene and state timeline load into your browser.</p></div>
+    </div>
+    <div class="overlay" id="state-loading" hidden>
+      <div class="card"><h3 id="load-title">Loading</h3><div class="progress"><i id="load-bar"></i></div><div class="detail" id="load-detail"></div></div>
+    </div>
+    <div class="overlay error" id="state-error" hidden>
+      <div class="card"><h3>Could not load this recording</h3><p id="error-text"></p><button class="btn" id="error-retry">Try again</button></div>
+    </div>
+  </main>
+
+  <div class="gutter-v" data-drag="right"></div>
+  <aside class="panel right" id="right">
+    <div class="panel-head"><h2>Selection</h2><button class="btn ghost" id="sel-clear" title="Back to the recording">Recording</button></div>
+    <div class="panel-body"><div class="sel" id="sel"></div></div>
+  </aside>
+</div>
+
+<div class="gutter-h" data-drag="time"></div>
+<footer class="timepanel" id="timepanel">
+  <div class="tp-controls">
+    <button class="btn icon" id="b-start" title="Start (Home)"><svg viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button>
+    <button class="btn icon" id="b-prev-turn" title="Previous turn ([)"><svg viewBox="0 0 16 16"><path d="M8 3v10L2 8zM14 3v10L8 8z"/></svg></button>
+    <button class="btn icon" id="b-prev" title="Previous frame (←)"><svg viewBox="0 0 16 16"><path d="M11 3v10L4 8z"/></svg></button>
+    <button class="btn icon primary" id="b-play" title="Play / pause (space)"><svg viewBox="0 0 16 16" id="i-play"><path d="M4 2.5v11L13.5 8z"/></svg></button>
+    <button class="btn icon" id="b-next" title="Next frame (→)"><svg viewBox="0 0 16 16"><path d="M5 3v10l7-5z"/></svg></button>
+    <button class="btn icon" id="b-next-turn" title="Next turn (])"><svg viewBox="0 0 16 16"><path d="M2 3v10l6-5zM8 3v10l6-5z"/></svg></button>
+    <label class="select" title="Playback speed"><span class="sr-only">Speed</span><select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+    <button class="chip toggle" id="b-loop" title="Loop playback">loop</button>
+    <span class="sep"></span>
+    <span class="readout" id="readout"></span>
+    <span class="spacer"></span>
+    <span class="readout muted" id="readout-turn"></span>
+  </div>
+  <div class="tp-body">
+    <div class="tp-labels" id="tp-labels"></div>
+    <div class="tp-tracks" id="tp-tracks"></div>
+  </div>
+</footer>
+
+<div class="popover" id="help" hidden role="dialog" aria-label="Keyboard shortcuts">
+  <h4>Keyboard</h4>
+  <dl class="kv">
+    <dt><kbd>space</kbd></dt><dd>play / pause</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>one frame (with <kbd>shift</kbd>: ten)</dd>
+    <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>previous / next turn</dd>
+    <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>start / end</dd>
+    <dt><kbd>Esc</kbd></dt><dd>restore a maximised view</dd>
+  </dl>
+  <h4 style="margin-top:12px">Mouse</h4>
+  <dl class="kv">
+    <dt>double-click</dt><dd>a view's title bar maximises it</dd>
+    <dt>drag</dt><dd>the gaps between views and panels resize them</dd>
+    <dt>timeline</dt><dd>click to seek; click a turn, motion or image to select it; ctrl+scroll zooms</dd>
+  </dl>
+</div>
+
 <script type="module" src="./app.js"></script>
 </body>
 </html>

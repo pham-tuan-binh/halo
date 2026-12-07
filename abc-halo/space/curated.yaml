@@ -1,0 +1,40 @@
+# The curated recordings the viewer ships with: `python -m abc_space.curate curated.yaml --out <bundle>`
+# re-executes each one through the harness and writes its bundle and `index.json`.
+# source: {trace: <episode dir, local or gs://>} for a teacher episode,
+#         {eval: <results split dir>, id: <episode id>, label: <model>} for a model episode of an eval run.
+teacher_root: gs://abc-teacher-v6-0
+episodes:
+  - title: Reach the cookie dough ball
+    story: "The shortest job: find the object in the top image, map image to table with one probe, go there, check, stop."
+    source: {trace: teacher-v6b/scratch/episodes/put_relative.reach-s6221-strong-unaided-true}
+  - title: Pick up the letter K
+    story: "Grasp and lift a spelling block; a wrist-camera look lines the fingers up before closing."
+    source: {trace: teacher-v7/scratch/episodes/spell.grasp_lift-s9905-mild-unaided-true}
+  - title: Hold the soap dispenser right of the juice
+    story: "Pick up, carry and hold an object at a spot named relative to another one."
+    source: {trace: teacher-v7/scratch/episodes/put_relative.carry_to-s9836-mild-unaided-true}
+  - title: Put the water bottle behind the apple
+    story: "A full put_relative task, from the first look to setting the object down and checking the placement."
+    source: {trace: teacher-v7/scratch/episodes/put_relative-s7084-mild-unaided-true}
+  - title: Carry an object out of the clutter
+    story: "Find the named object among 8-16 others and hold it over the open box."
+    source: {trace: teacher-v7/scratch/episodes/grab_from_clutter.carry_to-s3630-mild-unaided-true}
+  - title: Lift the bottle closest to the robot
+    story: "Lying bottles on the table; the gripper turns across the bottle's long axis before it closes."
+    source: {trace: teacher-v7/scratch/episodes/bottle_placement.grasp_lift-s9679-mild-unaided-true}
+  - title: Wrist camera says no, so look again
+    story: "The wrist view before closing shows the fingers off the cereal box; the arm corrects from fresh top views, checks the wrist again, then grasps and carries."
+    tags: [wrist_recovery]
+    source: {trace: teacher-v7/scratch/episodes/put_relative.carry_to-s1348-strong-unaided-true}
+  - title: An honest failure
+    story: "The bottle slips out on the way; the episode ends with done(\"Not completed ...\") instead of a false claim."
+    tags: [honest_failure]
+    source: {trace: teacher-v7/scratch/episodes/bottle_throw.carry_to-s957-mild-unaided-true}
+  - title: "Model (w1, step 2678): reach in the clutter"
+    story: "The fine-tuned Gemma 4 26B-A4B adapter w1, on a held-out eval seed; its own replies, re-executed here."
+    source: {eval: runs/gemma-v6c/judged-cap20/judged/step2678-merged/results/model/g1602/eval, id: eval-grab_from_clutter.reach-15304, label: w1-2678}
+  - title: "Model (w1, step 2678): stops without claiming success"
+    story: "The same model on a fresh eval seed; it cannot finish and says so."
+    tags: [honest_failure]
+    source: {eval: runs/gemma-v6c/judged-cap20/judged/step2678-merged/results/model/g1/fresh-eval, id: eval-put_relative.reach-13365, label: w1-2678}
+# Slot for the final adapter's episodes, next to the teacher's: add entries with label: final once it exists.

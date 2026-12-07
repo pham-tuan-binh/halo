@@ -34,7 +34,9 @@ def _target_joints(backend: Any) -> list[str]:
     native = backend.evaluate() or {}
     names = []
     for value in (native.get("rung_targets") or {}).values():
-        names += [value] if isinstance(value, str) else [v for v in value or [] if isinstance(v, str)]
+        names += (
+            [value] if isinstance(value, str) else [v for v in value or [] if isinstance(v, str)]
+        )
     if not names:
         meta = (backend.scene_config().get("randomization") or {}).get("metadata") or {}
         if meta.get("mover_object"):
@@ -106,7 +108,12 @@ class TimelineRecorder:
         self.qpos.append(np.array(data.qpos, dtype=np.float32))
         state = backend.get_state()
         self.arms.append(
-            [state.left.gripper, state.right.gripper, *state.left.pose.position, *state.right.pose.position]
+            [
+                state.left.gripper,
+                state.right.gripper,
+                *state.left.pose.position,
+                *state.right.pose.position,
+            ]
         )
         model = backend.sim.model
         row = []
@@ -136,7 +143,9 @@ class TimelineRecorder:
             objects = np.asarray(self.objects).reshape(len(arms), len(self.targets), 3)
             out["distance_m"] = np.linalg.norm(objects - tool[:, None, :], axis=2).min(axis=1)
             out["targets"] = list(self.targets)
-        return {k: (np.round(v, 4).tolist() if isinstance(v, np.ndarray) else v) for k, v in out.items()}
+        return {
+            k: (np.round(v, 4).tolist() if isinstance(v, np.ndarray) else v) for k, v in out.items()
+        }
 
     def frame(self) -> int:
         """Index of the latest frame."""

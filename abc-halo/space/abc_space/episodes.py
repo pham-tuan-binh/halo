@@ -48,7 +48,9 @@ def read_episode(source: dict[str, Any]) -> EpisodeSource:
     if "trace" in source:
         return _read_trace(Path(source["trace"]))
     if "eval" in source:
-        return _read_eval(Path(source["eval"]), str(source["id"]), str(source.get("label") or "model"))
+        return _read_eval(
+            Path(source["eval"]), str(source["id"]), str(source.get("label") or "model")
+        )
     raise ValueError(f"Expected a source with 'trace' or 'eval', got keys {sorted(source)}")
 
 
@@ -150,7 +152,9 @@ def _message_images(content: Any) -> list[dict[str, Any]]:
 
 def _read_eval(results: Path, episode_id: str, label: str) -> EpisodeSource:
     """``results`` is a split folder of an eval run (``.../results/model/<g>/<split>``)."""
-    shards = sorted(glob.glob(str(results / "shards" / "rows-*.jsonl"))) or [str(results / "rows.jsonl")]
+    shards = sorted(glob.glob(str(results / "shards" / "rows-*.jsonl"))) or [
+        str(results / "rows.jsonl")
+    ]
     row = _find_line(shards, "id", episode_id)
     trajs = sorted(glob.glob(str(results / "shards" / "trajectories-*.jsonl")))
     traj = _find_line(trajs or [str(results / "trajectories.jsonl")], "id", episode_id)
@@ -170,7 +174,9 @@ def _read_eval(results: Path, episode_id: str, label: str) -> EpisodeSource:
         )
     info = traj.get("info") or {}
     outcome = info.get("abc_outcome") or {}
-    contract = next((p / "contract.yaml" for p in results.parents if (p / "contract.yaml").is_file()), None)
+    contract = next(
+        (p / "contract.yaml" for p in results.parents if (p / "contract.yaml").is_file()), None
+    )
     return EpisodeSource(
         id=f"{label}-{episode_id}".replace("/", "-").replace(" ", "-"),
         origin="model",
