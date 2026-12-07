@@ -231,15 +231,22 @@ judged() {  # judged NAME GPU PORT: the manifest's eval command (run.py judged-e
 
 final() {  # final RUN STEP: the start against RUN's checkpoint STEP on the fixed rows, standard (detector on, cap 7) and
     # deployment cap 20 (cap 7 comes from the side evals), then the judged eval of both; GPUs 0-3 for the suites, 4-5
-    # for the judged evals (one after the other: they share the throwaway episode containers' names)
+    # for the judged evals (one after the other: they share the throwaway episode containers' names), or after the
+    # suites on a 4-GPU node
     local name="$1:step$2" pids=()
     data
     ( GPU=0 PORT=8000 evaluate start main rungs2 full ) & pids+=($!)
     ( GPU=1 PORT=8001 evaluate "$name" main rungs2 full ) & pids+=($!)
     ( GPU=2 PORT=8002 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate start main rungs2 full ) & pids+=($!)
     ( GPU=3 PORT=8003 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$name" main rungs2 full ) & pids+=($!)
-    ( judged start 4 8004; judged "$name" 5 8005 ) & pids+=($!)
-    for p in "${pids[@]}"; do wait "$p" || true; done
+    if [ "$(nvidia-smi -L | wc -l)" -ge 6 ]; then
+        ( judged start 4 8004; judged "$name" 5 8005 ) & pids+=($!)
+        for p in "${pids[@]}"; do wait "$p" || true; done
+    else  # 4 GPUs: the judged evals after the suites
+        for p in "${pids[@]}"; do wait "$p" || true; done
+        for port in 8000 8001 8002 8003; do stop_server "$port"; done
+        judged start 0 8004; judged "$name" 1 8005
+    fi
     log "final $name: done"
 }
 
