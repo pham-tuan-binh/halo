@@ -1,0 +1,35 @@
+# Upload the staged folder to a Hugging Face dataset repo. Run ONLY on the participant's word. From the checkout root:
+#
+#   sky launch -c abc-hfupload abc-halo/dataset/publish/upload.sky.yaml -i 10 --down -y --secret HF_TOKEN \
+#       --env ARGS="--repo pham-tuan-binh/abc-halo-teacher-one --private --i-confirm-upload"
+#
+# upload.py refuses without --i-confirm-upload, without --private or --public, when checks/validation.json is not
+# ok, and when --repo is not the repo the card names.
+name: abc-hfupload
+
+resources:
+  infra: gcp/us-central1
+  cpus: 8+
+  disk_size: 400
+
+workdir: .
+
+envs:
+  HUB: gs://abc-hfdata-stage-0/teacher-one/hub
+  ARGS: ""                  # --repo OWNER/NAME (--private | --public) --i-confirm-upload
+
+secrets:
+  HF_TOKEN: null
+
+setup: |
+  set -euo pipefail
+  export PATH="$HOME/.local/bin:$PATH"
+  command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+  [ -x ~/pubenv/bin/python ] || uv venv -q -p 3.12 ~/pubenv
+  uv pip install -q -p ~/pubenv huggingface_hub==1.33.0
+
+run: |
+  set -euo pipefail
+  gcloud storage rsync -r "$HUB" ~/hub
+  cd abc-halo
+  ~/pubenv/bin/python -m dataset.publish.upload ~/hub $ARGS

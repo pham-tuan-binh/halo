@@ -1,0 +1,40 @@
+# Build the Hub-ready folder on a CPU VM in the bucket's region (no egress) and copy it to GCS. Uploads nothing.
+# From the checkout root:
+#
+#   sky launch -c abc-hfdata abc-halo/dataset/publish/publish.sky.yaml -i 20 --down -y            # every stage
+#   sky exec abc-hfdata abc-halo/dataset/publish/publish.sky.yaml --env STAGE=validate             # one stage
+#
+# OUT receives hub/ (what the upload sends, only when every stage passed), work/ and publish.log.
+name: abc-hfdata
+
+resources:
+  infra: gcp/us-central1
+  cpus: 16+
+  memory: 64+
+  disk_size: 600            # source (PNG) + Parquet + the non-streaming read-back's Arrow cache
+
+workdir: .
+
+envs:
+  CONFIG: dataset/publish/publish.yaml
+  STAGE: all
+  OUT: gs://abc-hfdata-stage-0/teacher-one
+
+setup: |
+  set -euo pipefail
+  export PATH="$HOME/.local/bin:$PATH"
+  command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+  [ -x ~/pubenv/bin/python ] || uv venv -q -p 3.12 ~/pubenv
+  uv pip install -q -p ~/pubenv datasets==5.2.0 pyarrow==24.0.0 huggingface_hub==1.33.0 pillow==13.0.0 pyyaml==6.0.4
+
+run: |
+  set -uo pipefail
+  cd abc-halo
+  ~/pubenv/bin/python -m dataset.publish.publish "$CONFIG" ~/stage --stage "$STAGE" 2>&1 | tee -a ~/publish.log
+  status=${PIPESTATUS[0]}
+  gcloud storage rsync -r -x '^hf-cache/.*' ~/stage/work "$OUT/work"
+  gcloud storage cp ~/publish.log "$OUT/publish.log"
+  if [ "$status" = 0 ] && [ -d ~/stage/hub ]; then
+    gcloud storage rsync -r --delete-unmatched-destination-objects ~/stage/hub "$OUT/hub"
+  fi
+  exit "$status"

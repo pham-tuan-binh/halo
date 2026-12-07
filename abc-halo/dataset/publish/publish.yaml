@@ -1,0 +1,31 @@
+# Publishing the one-version training set to the Hugging Face Hub. `publish.py` reads only this file:
+#
+#   python -m dataset.publish.publish dataset/publish/publish.yaml STAGE      # every stage, into the folder STAGE
+#
+# Nothing here uploads. The upload is `upload.py`, run by hand on the participant's word.
+repo_id: pham-tuan-binh/abc-halo-teacher-one   # the card's load snippet; upload.py refuses any other --repo
+source: gs://abc-teacher-v6-0/teacher-one/bulk-36k   # generate.sh's OUT (a local folder or gs://)
+generator_config: dataset/teacher.yaml               # the config the card's regenerate command names
+
+shards:
+  max_bytes: 500000000        # bytes per Parquet file (the Hub viewer and streaming read pieces of it)
+  row_group_bytes: 4000000    # about one action row per row group, so one episode is one range read
+
+# Robot eval items, copied byte for byte: every item is (task, seed, perturbation, profile, prompt), no trajectory.
+eval_items:
+  dir: gs://abc-hfdata-stage-0/inputs/eval_items
+  splits:
+    fixed_eval:     {file: fixed_eval.jsonl,     sha256: c125e42157af4f5626d79ccfcf502660441e6e3a543532cc796d2b4d2c48e02d, made_by: "judged eval fixed set: make_dataset.py --splits eval --generator-seed 1602 --eval-rows 100"}
+    fixed_rungs2:   {file: fixed_rungs2.jsonl,   sha256: 6ea1707cd0019344b5b36a67478f7064b167f2cf1430e7f8609ce2adbac9cf81, made_by: "touch + grasp_lift fixed rows, generator seed 1603, 32 rows"}
+    fixed_full:     {file: fixed_full.jsonl,     sha256: 9ce0c8ded57ca99832889947e6c085a2d3cca27a2f059b93459c86378ebdc413, made_by: "full-task fixed rows, generator seed 1604, 42 rows"}
+    fresh_eval_s1:  {file: fresh_eval_s1.jsonl,  sha256: 8a0c00713976089fb00d28dc46c546aa00bd58689ff9df4abd4dd561a16eb59d, made_by: "judged eval --seed 1, fresh eval items, 50 rows"}
+    fresh_heldout_s1: {file: fresh_heldout_s1.jsonl, sha256: f640810b904e0da5fd5d32d0610e97c5cb80d839dd5362ef3fe5d46acc65f532, made_by: "judged eval --seed 1, fresh held-out items, 50 rows"}
+
+# The general check's 400 third-party items go out as pointers (source, revision, key), not text.
+general_check:
+  items: general_check/items.jsonl.xz
+  sources: general_check/sources.json
+
+card:
+  pretty_name: "ABC-Sim code-as-policy teacher episodes (one version)"
+  sample_rows: 100            # rows rendered to sample.html for the read-through (not uploaded)
