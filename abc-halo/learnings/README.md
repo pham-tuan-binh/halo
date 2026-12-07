@@ -10,7 +10,7 @@ the measured numbers and where they come from), why, and the rule.
 | [base-model.md](base-model.md) | Picking the base model: pointing probe, closed-loop base rollouts, reasoning on or off |
 | [harness-contract.md](harness-contract.md) | The rollout contract: unaided profile, no success detector, no turn count, cap 20, images kept, depth and aids |
 | [rl.md](rl.md) | Why GRPO did not move from base or from the 9B warm start, and what made the Gemma control work |
-| [teacher-data.md](teacher-data.md) | The scripted teacher's data: blind corrections, stops, give-ups, v6 to v6e, wrist views, selection filters, camera prior |
+| [teacher-data.md](teacher-data.md) | The scripted teacher's data: blind corrections, stops, give-ups, v6 to v6e, wrist views, selection filters, the dropped recordings-to-code conversion, camera prior |
 | [infrastructure.md](infrastructure.md) | Spot VMs, autostop, egress, Arrow overflow, bash traps, Gemma memory, serving, the judged eval's contract |
 | [process.md](process.md) | How the team worked: VMs left up, budget overruns, silent filters, lost per-item files, one home per number |
 | [LAYOUT.md](LAYOUT.md) | The target structure of `abc-halo/`, and what lives outside the repository |

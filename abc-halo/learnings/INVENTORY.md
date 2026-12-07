@@ -1,28 +1,28 @@
 # Inventory of `abc-halo/`
 
-Every tracked path under `abc-halo/` on `work` (snapshot at `7799ae82`, 815 files, 72.56 MB), at directory
+Every tracked path under `abc-halo/` on `work` (snapshot at `a68bc1d8`, 832 files, 72.76 MB), at directory
 granularity one level below each rule, file granularity where a directory is mixed. The machine-readable copy is
 [inventory.tsv](inventory.tsv); both are generated from one rule list, so they agree. Sizes are working-tree bytes.
 
 Verdicts: **KEEP** (stays where it is), **MOVE** (to the destination), **CONDENSE** (its lessons and numbers are in
 this folder; then dropped), **DROP** (no lesson worth keeping), **OUTSIDE** (leaves the repository for the named
 home). `depends_on`: `w1` or `v6e` = needed only if that adapter is final; `grpo` = only if a GRPO stage is in the
-final recipe; empty = either way. The new `learnings/` files are not in this table (they did not exist at the snapshot).
+final recipe; empty = either way.
 
 ## Totals
 
 | Set | Files | Size |
 |---|---|---|
 | KEEP | 212 | 1.96 MB |
-| MOVE | 99 | 779.5 KB |
-| CONDENSE | 479 | 69.67 MB |
-| DROP | 8 | 19.2 KB |
+| MOVE | 103 | 792.3 KB |
+| CONDENSE | 471 | 69.53 MB |
+| DROP | 29 | 340.3 KB |
 | OUTSIDE | 17 | 131.3 KB |
-| KEEP+MOVE (all) | 311 | 2.74 MB |
+| KEEP+MOVE (all) | 315 | 2.76 MB |
 | KEEP+MOVE if w1 (+grpo) | 265 | 2.46 MB |
 | KEEP+MOVE if w1, no grpo | 258 | 2.41 MB |
-| KEEP+MOVE if v6e (+grpo) | 306 | 2.73 MB |
-| KEEP+MOVE if v6e, no grpo | 299 | 2.68 MB |
+| KEEP+MOVE if v6e (+grpo) | 310 | 2.74 MB |
+| KEEP+MOVE if v6e, no grpo | 303 | 2.69 MB |
 
 The kept set is about 2.7 MB of the tree. The largest kept file is `uv.lock` (173 KB): no file over 10 MB and
 none over our 200 KB bar. Two data files are kept and need the lead's yes: `general_check/items.jsonl.xz` (49 KB,
@@ -42,7 +42,7 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 |---|---|---|---|---|---|---|
 | `.gitignore` | 1 | 0.1 KB | KEEP |  |  | ignores runs/, data/, .venv*; extend with the new output dirs |
 | `.python-version` | 1 | 0.0 KB | KEEP |  |  | uv's interpreter pin (3.12, as the Halo image) |
-| `README.md` | 1 | 82.8 KB | KEEP |  |  | rewrite to one page (what, the five commands, results link); its long sections are in learnings/ |
+| `README.md` | 1 | 84.9 KB | KEEP |  |  | rewrite to one page (what, the five commands, results link); its long sections are in learnings/; the traj-v1/v2 sections go |
 | `baseline-sample/README.md` | 1 | 30.5 KB | CONDENSE |  |  | base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive |
 | `baseline-sample/bigbase` | 12 | 226.5 KB | CONDENSE |  |  | base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive |
 | `baseline-sample/bigbase/rows.sha256` | 1 | 0.2 KB | MOVE | `evaluation/fixed-rows.sha256` |  | checks the fixed eval rows byte for byte |
@@ -119,7 +119,13 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 | `baseline-sample/signal/results/v2g7` | 3 | 973.0 KB | CONDENSE |  |  | 11 MB of interface-variant episodes; summaries in learnings/harness-contract.md |
 | `baseline-sample/signal/results/v2h7` | 3 | 975.0 KB | CONDENSE |  |  | 11 MB of interface-variant episodes; summaries in learnings/harness-contract.md |
 | `baseline-sample/signal/results/validation_summary.json` | 1 | 1.6 KB | CONDENSE |  |  | 11 MB of interface-variant episodes; summaries in learnings/harness-contract.md |
-| `baseline-sample/traj2code` | 7 | 86.0 KB | CONDENSE |  |  | base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive |
+| `baseline-sample/traj2code/README.md` | 1 | 49.1 KB | DROP |  |  | the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md |
+| `baseline-sample/traj2code/manifest.json` | 1 | 24.4 KB | DROP |  |  | the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md |
+| `baseline-sample/traj2code/render_check.json` | 1 | 3.3 KB | DROP |  |  | the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md |
+| `baseline-sample/traj2code/report.json` | 1 | 4.9 KB | DROP |  |  | the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md |
+| `baseline-sample/traj2code/report.md` | 1 | 0.5 KB | DROP |  |  | the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md |
+| `baseline-sample/traj2code/run_stages.sh` | 1 | 2.0 KB | DROP |  |  | the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md |
+| `baseline-sample/traj2code/traj.sky.yaml` | 1 | 1.9 KB | DROP |  |  | the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md |
 | `baseline-sample/warmstart` | 52 | 364.3 KB | CONDENSE |  |  | base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive |
 | `baseline-sample/warmstart/analyze.py` | 1 | 5.5 KB | MOVE | `evaluation/analysis/warm_analyze.py` |  | link in the paired-table chain (deploy_table -> compare -> v6d/v6e analyze) |
 | `baseline-sample/warmstart/run.sh` | 1 | 24.5 KB | MOVE | `evaluation/suites.sh` |  | its `data` target generates the fixed eval rows (seeds 1602-1604); keep that function, drop the study targets |
@@ -236,11 +242,13 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 | `infra/sft/build_v6b.sh` | 1 | 6.4 KB | MOVE | `dataset/teacher/build_v6b.sh` | v6e | v6b re-read reach, v5 replays, the v6c mix |
 | `infra/sft/build_v7.sh` | 1 | 6.5 KB | MOVE | `dataset/teacher/build_v7.sh` | v6e | the v7 mix (stage 2b source) |
 | `infra/sft/check_sft_config.py` | 1 | 1.7 KB | MOVE | `pipeline/check_sft_config.py` |  | the sft stage's config parse |
+| `infra/sft/compare_records.py` | 1 | 2.1 KB | MOVE | `dataset/teacher/compare_records.py` | v6e | compares regenerated episode records with the published ones |
 | `infra/sft/container.sh` | 1 | 1.0 KB | CONDENSE |  |  | 9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container) |
 | `infra/sft/count_tokens.py` | 1 | 4.7 KB | MOVE | `dataset/rows/count_tokens.py` |  | exact Gemma token counts that drive the max_length filter |
 | `infra/sft/inspect_labels.py` | 1 | 4.3 KB | MOVE | `dataset/rows/inspect_labels.py` |  | checks Halo's VLM collator trains exactly the assistant spans |
 | `infra/sft/match_rows.py` | 1 | 3.0 KB | CONDENSE |  |  | 9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container) |
 | `infra/sft/mix_rows.py` | 1 | 3.0 KB | MOVE | `dataset/rows/mix_rows.py` |  | builds the v6c mix (v6e's base) |
+| `infra/sft/pinned_code.sh` | 1 | 1.9 KB | MOVE | `dataset/teacher/pinned_code.sh` | v6e | runs a stage on the code of the commit that published it (git worktree); its pinned hashes change with the history rewrite |
 | `infra/sft/pipeline.sh` | 1 | 1.3 KB | CONDENSE |  |  | 9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container) |
 | `infra/sft/relocate_rows.py` | 1 | 2.4 KB | MOVE | `dataset/rows/relocate_rows.py` |  | re-roots image paths at prep; train/sft.sh and the teacher use it |
 | `infra/sft/render_c3.sh` | 1 | 1.6 KB | MOVE | `dataset/teacher/render_c3.sh` | w1 | renders teacher-v4 rows under contract v3 (teacher-v4-c3, w1 mix) |
@@ -252,6 +260,8 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 | `infra/sft/teacher_v6.sh` | 1 | 8.7 KB | MOVE | `dataset/teacher/teacher_v6.sh` | v6e | teacher-v6 stages, sourced by teacher_v7.sh |
 | `infra/sft/teacher_v7.sh` | 1 | 2.9 KB | MOVE | `dataset/teacher/teacher_v7.sh` | v6e | teacher-v7 wrist moments (in stage 2b) |
 | `infra/sft/teacher_v7_kin.sh` | 1 | 8.0 KB | CONDENSE |  |  | 9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container) |
+| `infra/sft/teacher_v7_repro.sh` | 1 | 4.1 KB | MOVE | `dataset/teacher/teacher_v7_repro.sh` | v6e | regenerates teacher-v7 and the v7 mix at commit 57d0ad21 |
+| `infra/sft/teacher_v7w2.sh` | 1 | 4.6 KB | MOVE | `dataset/teacher/teacher_v7w2.sh` | v6e | regenerates teacher-v7w2 / v7w at their publishing commits (stage 2b sources) |
 | `infra/sky/cpu.sky.yaml` | 1 | 1.5 KB | KEEP |  |  | one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path |
 | `infra/sky/gpu.sky.yaml` | 1 | 1.6 KB | KEEP |  |  | one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path |
 | `infra/sky/halo_container.sh` | 1 | 2.6 KB | KEEP |  |  | one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path |
@@ -262,6 +272,19 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 | `infra/sky/serve_halo.sh` | 1 | 2.2 KB | KEEP |  |  | one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path |
 | `infra/sky/serve_vllm.sh` | 1 | 2.0 KB | KEEP |  |  | one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path |
 | `infra/sky/train-h100x2.sky.yaml` | 1 | 2.2 KB | DROP |  |  | the 9B 2x H100 GRPO layout; replaced by infra/sky/sft-gemma.sky.yaml and grpo-gemma.sky.yaml |
+| `learnings/INVENTORY.md` | 1 | 59.2 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/LAYOUT.md` | 1 | 11.4 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/PHASE2.md` | 1 | 16.9 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/README.md` | 1 | 3.0 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/base-model.md` | 1 | 4.4 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/harness-contract.md` | 1 | 6.2 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/history-strip-paths.txt` | 1 | 0.8 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/infrastructure.md` | 1 | 7.2 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/inventory.tsv` | 1 | 47.9 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/process.md` | 1 | 3.8 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/results.md` | 1 | 7.2 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/rl.md` | 1 | 6.6 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
+| `learnings/teacher-data.md` | 1 | 10.5 KB | KEEP |  |  | lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md) |
 | `packages/abc-halo-env/pyproject.toml` | 1 | 0.4 KB | KEEP |  |  | the Halo environment abc_code; training and eval import it |
 | `packages/abc-halo-env/src` | 4 | 41.9 KB | KEEP |  |  | the Halo environment abc_code; training and eval import it |
 | `packages/abc-harness/README.md` | 1 | 19.0 KB | KEEP |  |  | model-facing SDK, sandbox, SDK profiles; imported by env, teacher and eval; README is read by tests/test_readme.py |
@@ -270,8 +293,21 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 | `packages/abc-harness/tests` | 7 | 50.9 KB | KEEP |  |  | model-facing SDK, sandbox, SDK profiles; imported by env, teacher and eval; README is read by tests/test_readme.py |
 | `packages/abc-rl/README.md` | 1 | 8.0 KB | KEEP |  |  | episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change) |
 | `packages/abc-rl/pyproject.toml` | 1 | 0.9 KB | KEEP |  |  | episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change) |
-| `packages/abc-rl/src` | 98 | 993.2 KB | KEEP |  |  | episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change) |
-| `packages/abc-rl/tests` | 32 | 210.8 KB | KEEP |  |  | episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change) |
+| `packages/abc-rl/src` | 86 | 813.2 KB | KEEP |  |  | episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change) |
+| `packages/abc-rl/src/abc_rl/traj2code/__init__.py` | 1 | 0.1 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/checks.py` | 1 | 5.0 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/chunk.py` | 1 | 15.8 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/demo.py` | 1 | 54.2 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/demo2.py` | 1 | 38.3 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/expert.py` | 1 | 8.5 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/offpath.py` | 1 | 10.8 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/oracle.py` | 1 | 3.9 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/script.py` | 1 | 13.7 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/source.py` | 1 | 8.2 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/stages.py` | 1 | 15.1 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/src/abc_rl/traj2code/starts.py` | 1 | 6.3 KB | DROP |  |  | the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do) |
+| `packages/abc-rl/tests` | 31 | 203.6 KB | KEEP |  |  | episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change) |
+| `packages/abc-rl/tests/test_traj2code.py` | 1 | 7.1 KB | DROP |  |  | tests the dropped converter |
 | `pipeline/__init__.py` | 1 | 0.1 KB | KEEP |  |  | run.py's stages, records, report, profiles, ABC fetch, stub server |
 | `pipeline/fetch_abc.py` | 1 | 6.2 KB | KEEP |  |  | run.py's stages, records, report, profiles, ABC fetch, stub server |
 | `pipeline/gl_debs.json` | 1 | 2.0 KB | MOVE | `evaluation/gl_debs.json` |  | the pinned OSMesa packages only the judged eval downloads |
@@ -295,7 +331,7 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 | `scripts/make_dataset.py` | 1 | 19.3 KB | MOVE | `dataset/make_dataset.py` |  | task rows and the eval/held-out item generator the judges rerun |
 | `scripts/make_reset_states.py` | 1 | 7.3 KB | MOVE | `dataset/make_reset_states.py` |  | reset-state rows (pipeline stage reset-states) |
 | `scripts/make_teacher_dataset.py` | 1 | 78.9 KB | MOVE | `dataset/make_teacher_dataset.py` |  | the scripted teacher: generate, check, rows, select-rows; every teacher stage |
-| `scripts/make_traj_dataset.py` | 1 | 47.9 KB | CONDENSE |  |  | traj-v1/v2 (ABC trajectories to code) fed only 9B arms and the v6-traj rows that v6e excludes; abc_rl.traj2code stays (the teacher's replay check imports it) |
+| `scripts/make_traj_dataset.py` | 1 | 47.9 KB | DROP |  |  | ABC-recordings-to-code conversion (traj-v1/v2), dropped by the user's decision; lesson in learnings/teacher-data.md |
 | `scripts/measure_rungs.py` | 1 | 9.2 KB | CONDENSE |  |  | depth study (Q18), answered: depth dropped |
 | `scripts/wrist_visibility.py` | 1 | 8.6 KB | CONDENSE |  |  | teacher's wrist-visibility study, answered (learnings/teacher-data.md) |
 | `space/Dockerfile` | 1 | 1.2 KB | OUTSIDE | HF Space repo (built from the public fork by its build.py) |  | deployment-only demo; nothing in the recipe or the eval imports it |
@@ -325,44 +361,65 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 Literal references in files that survive (KEEP or MOVE), by moved path. Phase 2 rewrites each one (or the README
 section that holds it). References from files that are dropped are not listed.
 
-- `baseline-sample/bigbase/rows.sha256`: `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`
-- `baseline-sample/rollouts/rollouts.py`: `baseline-sample/signal/configs/signal-v2-frozen.yaml`, `baseline-sample/signal/configs/signal-v3.yaml`, `baseline-sample/warmstart/run.sh`, `configs/signal-v3-cap20.yaml`, `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`
-- `baseline-sample/rollouts/rows/heldout56.jsonl`: `tests/test_reset_rows.py`
-- `baseline-sample/signal/configs/signal-v2-frozen.yaml`: `README.md`, `baseline-sample/warmstart/run.sh`, `infra/sft/teacher_v4.sh`, `pipeline/profiles/full.toml`, `pipeline/profiles/smoke-gpu.toml`, `pipeline/profiles/smoke.toml`
-- `baseline-sample/signal/configs/signal-v3.yaml`: `README.md`, `baseline-sample/warmstart/run.sh`, `configs/signal-v3-cap20.yaml`, `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`, `infra/sft/render_c3.sh`, `infra/sft/teacher_v5.sh`, `infra/sft/teacher_v6.sh`
-- `baseline-sample/warmstart/analyze.py`: `experiments/gemma-warm/deploy_table.py`
-- `baseline-sample/warmstart/run.sh`: `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`, `pipeline/profiles/full.toml`
-- `baseline-sample/warmstart/select_rows.py`: `experiments/gemma-warm/build.sh`
-- `baseline-sample/warmstart/split_rows.py`: `configs/sft-image-lora.yaml`, `experiments/gemma-warm/run.sh`
-- `eval_abc.py`: `README.md`, `baseline-sample/rollouts/rollouts.py`, `pipeline/judged_eval.py`, `pipeline/profiles/full.toml`, `pipeline/profiles/smoke.toml`, `pipeline/sharded.py`, `pipeline/stages.py`, `tests/test_abc_halo_eval.py`
-- `experiments/gemma-rl/run.sh`: `configs/grpo-gemma4-rl.yaml`, `experiments/gemma-rl/gemma-rl-8x.sky.yaml`, `experiments/gemma-rl/gemma-rl.sky.yaml`
-- `experiments/gemma-warm/build.sh`: `baseline-sample/warmstart/run.sh`
-- `experiments/gemma-warm/link_rows.py`: `experiments/gemma-warm/build.sh`, `infra/sft/count_tokens.py`
-- `experiments/gemma-warm/run.sh`: `experiments/gemma-v6e/gemma-v6e.sky.yaml`, `experiments/gemma-warm/gemma-warm.sky.yaml`
-- `experiments/grpo-pilot/analyze.py`: `baseline-sample/warmstart/analyze.py`
-- `experiments/grpo-pilot/train_config.py`: `experiments/gemma-rl/run.sh`
-- `experiments/smoke27/models.sh`: `configs/sft-image-lora.yaml`, `experiments/gemma-warm/build.sh`, `experiments/gemma-warm/run.sh`
-- `general_check`: `experiments/gemma-warm/run.sh`
-- `infra/sft/build_v7.sh`: `infra/sft/teacher_v7.sh`
-- `infra/sft/check_sft_config.py`: `README.md`, `pipeline/stages.py`
-- `infra/sft/count_tokens.py`: `infra/sft/build_v7.sh`, `infra/sft/teacher_v6.sh`
-- `infra/sft/inspect_labels.py`: `README.md`
-- `infra/sft/mix_rows.py`: `README.md`, `infra/sft/build_v6b.sh`
-- `infra/sft/relocate_rows.py`: `README.md`, `baseline-sample/warmstart/run.sh`, `configs/sft-teacher-qwen3.5-9b.yaml`, `experiments/gemma-warm/link_rows.py`, `experiments/gemma-warm/run.sh`, `packages/abc-rl/src/abc_rl/adapters/sft_abc_code.py`, `scripts/make_teacher_dataset.py`
-- `infra/sft/render_c3.sh`: `README.md`
-- `infra/sft/teacher_v4.sh`: `README.md`
-- `infra/sft/teacher_v5.sh`: `README.md`
-- `infra/sft/teacher_v6.sh`: `README.md`, `infra/sft/teacher_v7.sh`
-- `pipeline/gl_debs.json`: `README.md`
-- `pipeline/judged_eval.py`: `README.md`, `run.py`
-- `pipeline/sharded.py`: `pipeline/profiles/smoke.toml`
-- `scripts/check_config.py`: `README.md`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `pipeline/stages.py`
-- `scripts/check_repo_limits.py`: `README.md`
-- `scripts/install_runtime.sh`: `README.md`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `infra/sky/halo_container.sh`, `packages/abc-halo-env/src/abc_halo/environment.py`, `train_abc_grpo.py`
-- `scripts/make_dataset.py`: `README.md`, `baseline-sample/signal/configs/signal-v2-frozen.yaml`, `baseline-sample/signal/configs/signal-v3.yaml`, `baseline-sample/warmstart/run.sh`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `configs/signal-v3-cap20.yaml`, `experiments/gemma-rl/run.sh`, `infra/sft/teacher_v4.sh`, `infra/sft/teacher_v5.sh`, `pipeline/judged_eval.py`, `pipeline/stages.py`, `scripts/make_teacher_dataset.py`, `tests/test_reset_rows.py`
-- `scripts/make_reset_states.py`: `README.md`, `pipeline/stages.py`
-- `scripts/make_teacher_dataset.py`: `README.md`, `configs/sft-teacher-qwen3.5-9b.yaml`, `infra/sft/build_v6b.sh`, `infra/sft/build_v7.sh`, `infra/sft/render_c3.sh`, `infra/sft/teacher_v4.sh`, `infra/sft/teacher_v5.sh`, `infra/sft/teacher_v6.sh`, `pipeline/stages.py`
-- `train_abc_grpo.py`: `README.md`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `experiments/gemma-rl/run.sh`, `pipeline/stages.py`
+- `baseline-sample/bigbase/rows.sha256`: `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`, `learnings/INVENTORY.md`, `learnings/results.md`
+- `baseline-sample/rollouts/rollouts.py`: `baseline-sample/signal/configs/signal-v2-frozen.yaml`, `baseline-sample/signal/configs/signal-v3.yaml`, `baseline-sample/warmstart/run.sh`, `configs/signal-v3-cap20.yaml`, `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`, `learnings/INVENTORY.md`
+- `baseline-sample/rollouts/rows/heldout56.jsonl`: `learnings/INVENTORY.md`, `tests/test_reset_rows.py`
+- `baseline-sample/signal/configs/signal-v2-frozen.yaml`: `README.md`, `baseline-sample/warmstart/run.sh`, `infra/sft/teacher_v4.sh`, `learnings/INVENTORY.md`, `pipeline/profiles/full.toml`, `pipeline/profiles/smoke-gpu.toml`, `pipeline/profiles/smoke.toml`
+- `baseline-sample/signal/configs/signal-v3.yaml`: `README.md`, `baseline-sample/warmstart/run.sh`, `configs/signal-v3-cap20.yaml`, `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`, `infra/sft/render_c3.sh`, `infra/sft/teacher_v5.sh`, `infra/sft/teacher_v6.sh`, `learnings/INVENTORY.md`, `learnings/harness-contract.md`
+- `baseline-sample/warmstart/analyze.py`: `experiments/gemma-warm/deploy_table.py`, `learnings/INVENTORY.md`
+- `baseline-sample/warmstart/run.sh`: `experiments/gemma-rl/run.sh`, `experiments/gemma-warm/run.sh`, `learnings/INVENTORY.md`, `pipeline/profiles/full.toml`
+- `baseline-sample/warmstart/select_rows.py`: `experiments/gemma-warm/build.sh`, `learnings/INVENTORY.md`
+- `baseline-sample/warmstart/split_rows.py`: `configs/sft-image-lora.yaml`, `experiments/gemma-warm/run.sh`, `learnings/INVENTORY.md`
+- `benchmarks/bench_sim.py`: `learnings/INVENTORY.md`
+- `benchmarks/equivalence.py`: `learnings/INVENTORY.md`
+- `eval_abc.py`: `README.md`, `baseline-sample/rollouts/rollouts.py`, `learnings/INVENTORY.md`, `learnings/LAYOUT.md`, `pipeline/judged_eval.py`, `pipeline/profiles/full.toml`, `pipeline/profiles/smoke.toml`, `pipeline/sharded.py`, `pipeline/stages.py`, `tests/test_abc_halo_eval.py`
+- `experiments/frontier/astra/v6c`: `learnings/INVENTORY.md`
+- `experiments/gemma-rl/contamination.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-rl/curves.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-rl/gemma-rl-8x.sky.yaml`: `learnings/INVENTORY.md`
+- `experiments/gemma-rl/gemma-rl.sky.yaml`: `learnings/INVENTORY.md`
+- `experiments/gemma-rl/run.sh`: `configs/grpo-gemma4-rl.yaml`, `experiments/gemma-rl/gemma-rl-8x.sky.yaml`, `experiments/gemma-rl/gemma-rl.sky.yaml`, `learnings/INVENTORY.md`
+- `experiments/gemma-rl/variance.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-v6c/compare.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-v6d/analyze.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-v6d/verify_mix.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-v6e/analyze.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-v6e/gemma-v6e.sky.yaml`: `learnings/INVENTORY.md`
+- `experiments/gemma-warm/build.sh`: `baseline-sample/warmstart/run.sh`, `learnings/INVENTORY.md`
+- `experiments/gemma-warm/deploy_table.py`: `learnings/INVENTORY.md`
+- `experiments/gemma-warm/gemma-warm.sky.yaml`: `learnings/INVENTORY.md`
+- `experiments/gemma-warm/link_rows.py`: `experiments/gemma-warm/build.sh`, `infra/sft/count_tokens.py`, `learnings/INVENTORY.md`
+- `experiments/gemma-warm/run.sh`: `experiments/gemma-v6e/gemma-v6e.sky.yaml`, `experiments/gemma-warm/gemma-warm.sky.yaml`, `learnings/INVENTORY.md`
+- `experiments/grpo-pilot/analyze.py`: `baseline-sample/warmstart/analyze.py`, `learnings/INVENTORY.md`
+- `experiments/grpo-pilot/train_config.py`: `experiments/gemma-rl/run.sh`, `learnings/INVENTORY.md`
+- `experiments/smoke27/models.sh`: `configs/sft-image-lora.yaml`, `experiments/gemma-warm/build.sh`, `experiments/gemma-warm/run.sh`, `learnings/INVENTORY.md`
+- `general_check`: `experiments/gemma-warm/run.sh`, `learnings/INVENTORY.md`, `learnings/LAYOUT.md`, `learnings/PHASE2.md`
+- `infra/sft/build_v6b.sh`: `infra/sft/teacher_v7_repro.sh`, `learnings/INVENTORY.md`
+- `infra/sft/build_v7.sh`: `infra/sft/teacher_v7.sh`, `infra/sft/teacher_v7_repro.sh`, `learnings/INVENTORY.md`
+- `infra/sft/check_sft_config.py`: `README.md`, `learnings/INVENTORY.md`, `pipeline/stages.py`
+- `infra/sft/compare_records.py`: `README.md`, `infra/sft/teacher_v7_repro.sh`, `infra/sft/teacher_v7w2.sh`
+- `infra/sft/count_tokens.py`: `infra/sft/build_v7.sh`, `infra/sft/pinned_code.sh`, `infra/sft/teacher_v6.sh`, `infra/sft/teacher_v7w2.sh`, `learnings/INVENTORY.md`
+- `infra/sft/inspect_labels.py`: `README.md`, `learnings/INVENTORY.md`
+- `infra/sft/mix_rows.py`: `README.md`, `infra/sft/build_v6b.sh`, `learnings/INVENTORY.md`
+- `infra/sft/pinned_code.sh`: `README.md`, `infra/sft/teacher_v7_repro.sh`, `infra/sft/teacher_v7w2.sh`
+- `infra/sft/relocate_rows.py`: `README.md`, `baseline-sample/warmstart/run.sh`, `configs/sft-teacher-qwen3.5-9b.yaml`, `experiments/gemma-warm/link_rows.py`, `experiments/gemma-warm/run.sh`, `learnings/INVENTORY.md`, `packages/abc-rl/src/abc_rl/adapters/sft_abc_code.py`, `scripts/make_teacher_dataset.py`
+- `infra/sft/render_c3.sh`: `README.md`, `learnings/INVENTORY.md`
+- `infra/sft/teacher_v4.sh`: `README.md`, `learnings/INVENTORY.md`, `learnings/teacher-data.md`
+- `infra/sft/teacher_v5.sh`: `README.md`, `learnings/INVENTORY.md`
+- `infra/sft/teacher_v6.sh`: `README.md`, `infra/sft/pinned_code.sh`, `infra/sft/teacher_v7.sh`, `infra/sft/teacher_v7w2.sh`, `learnings/INVENTORY.md`
+- `infra/sft/teacher_v7.sh`: `infra/sft/teacher_v7_repro.sh`, `learnings/INVENTORY.md`
+- `infra/sft/teacher_v7_repro.sh`: `README.md`
+- `infra/sft/teacher_v7w2.sh`: `README.md`
+- `pipeline/gl_debs.json`: `README.md`, `learnings/INVENTORY.md`
+- `pipeline/judged_eval.py`: `README.md`, `infra/sft/teacher_v7_repro.sh`, `learnings/INVENTORY.md`, `learnings/PHASE2.md`, `learnings/infrastructure.md`, `run.py`
+- `pipeline/sharded.py`: `learnings/INVENTORY.md`, `pipeline/profiles/smoke.toml`
+- `scripts/check_config.py`: `README.md`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `learnings/INVENTORY.md`, `pipeline/stages.py`
+- `scripts/check_repo_limits.py`: `README.md`, `learnings/INVENTORY.md`, `learnings/PHASE2.md`, `learnings/process.md`
+- `scripts/install_runtime.sh`: `README.md`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `infra/sky/halo_container.sh`, `learnings/INVENTORY.md`, `packages/abc-halo-env/src/abc_halo/environment.py`, `train_abc_grpo.py`
+- `scripts/make_dataset.py`: `README.md`, `baseline-sample/signal/configs/signal-v2-frozen.yaml`, `baseline-sample/signal/configs/signal-v3.yaml`, `baseline-sample/warmstart/run.sh`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `configs/signal-v3-cap20.yaml`, `experiments/gemma-rl/run.sh`, `infra/sft/teacher_v4.sh`, `infra/sft/teacher_v5.sh`, `learnings/INVENTORY.md`, `pipeline/judged_eval.py`, `pipeline/stages.py`, `scripts/make_teacher_dataset.py`, `tests/test_reset_rows.py`
+- `scripts/make_reset_states.py`: `README.md`, `learnings/INVENTORY.md`, `pipeline/stages.py`
+- `scripts/make_teacher_dataset.py`: `README.md`, `configs/sft-teacher-qwen3.5-9b.yaml`, `infra/sft/build_v6b.sh`, `infra/sft/build_v7.sh`, `infra/sft/pinned_code.sh`, `infra/sft/render_c3.sh`, `infra/sft/teacher_v4.sh`, `infra/sft/teacher_v5.sh`, `infra/sft/teacher_v6.sh`, `learnings/INVENTORY.md`, `learnings/teacher-data.md`, `pipeline/stages.py`
+- `train_abc_grpo.py`: `README.md`, `configs/grpo-abc-image-smoke.yaml`, `configs/grpo-abc-text-smoke.yaml`, `configs/grpo-abc-text.yaml`, `experiments/gemma-rl/run.sh`, `learnings/INVENTORY.md`, `learnings/LAYOUT.md`, `pipeline/stages.py`
 
 Paths built in code (not visible as strings; found by reading each `sys.path` / `importlib` / `parents[n]` use):
 
@@ -377,6 +434,16 @@ Paths built in code (not visible as strings; found by reading each `sys.path` / 
 - `pipeline/stages.py`: subprocess paths to `scripts/make_*.py`, `train_abc_grpo.py`, `eval_abc.py`, `infra/sft/check_sft_config.py`, `scripts/check_config.py`.
 - `pipeline/profiles/*.toml`: `configs/...` and `baseline-sample/signal/configs/...` strings.
 - `infra/sky/halo_container.sh`: an inline copy of `install_runtime.sh`; make it call `infra/install_runtime.sh`.
+
+## The ABC-recordings-to-code conversion (dropped, user decision Dec 7)
+
+- **Who imports `abc_rl.traj2code`:** `scripts/make_traj_dataset.py`, `tests/test_traj_dataset.py` and `packages/abc-rl/tests/test_traj2code.py`, all DROP. Nothing in the teacher, the env, the eval or the pipeline imports a symbol from it, so no function has to move. `abc_rl/teacher/replay_verify.py` only names it in its docstring (an earlier version of this plan said it imported it; it does not).
+- **What stays:** `teacher/replay_verify.py` and `make_teacher_dataset.py replay`. They replay any recorded full-task episode with the detector off and add a verify turn; besides traj-v2 they produced `teacher-v6b-v5/traj` (teacher-v5's own successful full episodes), which is in v6c and in v6e's stage 2b (REVIEW-3: v6b-v5 rows kept). Edit their prose (`replay_verify.py` docstring; `make_teacher_dataset.py` docstrings at the `replay` command, `_REAL_ATTEMPT` and the contamination comment). Keep the literal values `metadata["source"] = "traj-v2"` and `tags.origin = "traj-v2-replay"`: they are written into the published v6b-v5 records, and changing them makes `compare_records.py` report every regenerated record as different. Say so on the dataset card.
+- **`infra/sft/teacher_v6.sh`:** its `traj` stage is the replay stage; rename `TRAJ_SRC`/`TRAJ_LIST` to `REPLAY_SRC`/`REPLAY_LIST`, describe it as replaying teacher-v5 episodes, and drop `traj` from the `STAGES` and `RENDER_STAGES` defaults. The `teacher-v6/traj` run (traj-v2 input) is no longer reproducible and is not needed. The exact `REPLAY_SRC` / list that produced `teacher-v6b-v5/traj` is in no committed script (Board `[teacher] v6b item 3 done` says only "replayed under v6's stop"): the teacher agent writes it down.
+- **`infra/sft/build_v6b.sh`:** drop `traj` from `for s in scratch goal bottle student traj` (the `v6-traj` source); keep `EXTRA=... v6b-v5:teacher-v6b-v5/traj`. `build_v7.sh`'s header ("traj ... rows kept"): edit.
+- **Stage-2b code (`dataset/curate/`, v6e only):** `common.py` `STAGES` drops `traj`; `sources.py` drops `v6-traj`; `restore_traj.py` drops the `row["mix_tag"] == "v6-traj"` clause; `revise.py` `{"v6-traj", "v6b-v5"}` becomes `{"v6b-v5"}`. Keep `detect_backward_probe`: it audits every source for back-solved probes, not only v6-traj.
+- **Acceptance:** stage 2b excluded every v6-traj row (REVIEW-2: 0 of 1,080 train rows kept), so the rebuild without that source must reproduce the published pair byte for byte (sha256 in `runs/frontier-astra/v6c/stage2b/uploaded.json`). If it does not, keep `v6-traj` as an excluded input read from its published rows (data only, no converter code) and record the difference.
+- **Not affected:** w1's mix has no traj rows (`experiments/gemma-warm/README.md`, mix table). The README's traj-v1/v2 sections ("Demonstrations from ABC trajectories", the `traj` stage bullet, the contents line) go with the rewrite to one page; `baseline-sample/warmstart/split_rows.py`'s docstring mention is edited when it moves.
 
 ## Pointers that dangle after the drops
 
@@ -395,6 +462,15 @@ Files that survive and name a path that goes. Edit the text (a docstring, an err
 - `experiments/gemma-warm/run.sh` → `baseline-sample/percept`
 - `general_check/README.md` → `general_check/general.sky.yaml`
 - `infra/sft/build_v6b.sh` → `experiments/gemma-v6`
+- `learnings/INVENTORY.md` → `baseline-sample/README.md`, `baseline-sample/candidates.json`, `baseline-sample/depth/README.md`, `baseline-sample/depth/bench_latency.py`, `baseline-sample/depth/capture.py`, `baseline-sample/depth/evaluate.py` …
+- `learnings/PHASE2.md` → `baseline-sample/bigbase/results`, `baseline-sample/depth/images`, `baseline-sample/depth/results`, `baseline-sample/percept/used_pairs.json`, `baseline-sample/probe/results`, `baseline-sample/reasoning/results` …
+- `learnings/base-model.md` → `baseline-sample/bigbase/README.md`, `baseline-sample/probe`, `baseline-sample/reasoning/README.md`, `experiments/gemma-warm/README.md`
+- `learnings/harness-contract.md` → `baseline-sample/depth/README.md`, `baseline-sample/signal/README.md`, `experiments/gemma-v6/README.md`, `experiments/gemma-warm/README.md`
+- `learnings/history-strip-paths.txt` → `baseline-sample/bigbase/results`, `baseline-sample/depth/images`, `baseline-sample/depth/results`, `baseline-sample/percept/used_pairs.json`, `baseline-sample/probe/results`, `baseline-sample/reasoning/results` …
+- `learnings/infrastructure.md` → `configs/grpo-pilot-9b-reach.yaml`, `experiments/gemma-grpo/README.md`, `experiments/gemma-v6/README.md`, `experiments/gemma-v6c/README.md`, `experiments/gemma-warm/README.md`
+- `learnings/results.md` → `configs/grpo-pilot-9b-reach.yaml`, `experiments/gemma-rl/README.md`, `experiments/gemma-v6/README.md`, `experiments/gemma-v6c/README.md`, `experiments/gemma-v6c/results/compare.md`, `experiments/gemma-v6d/results/analysis.md` …
+- `learnings/rl.md` → `experiments/gemma-grpo/README.md`, `experiments/gemma-rl/README.md`
+- `learnings/teacher-data.md` → `experiments/frontier/astra/v6c/STAGE-2B.md`, `experiments/gemma-v6/README.md`, `experiments/gemma-v6c/README.md`, `experiments/gemma-v6d/README.md`, `experiments/gemma-warm/README.md`
 - `packages/abc-harness/src/abc_harness/markers.py` → `baseline-sample/signal/marker_check.py`
 - `packages/abc-rl/README.md` → `scripts/fetch_abc.sh`
 - `packages/abc-rl/src/abc_rl/adapters/bridge.py` → `scripts/bridge_wait.py`

@@ -1,5 +1,5 @@
-# Paths stripped from every commit of work by git filter-repo (see PHASE2.md, step 3). One path per line;
-# a trailing slash strips the whole directory. Freed in history: 79.82 MB of 96.01 MB (221 blobs), measured Dec 7.
+# Paths stripped from every commit of work by git filter-repo (see PHASE2.md, step C). One path per line;
+# a trailing slash strips the whole directory. Freed in history: 79.82 MB of 96.29 MB (211 blobs), measured Dec 7 at a68bc1d8.
 abc-halo/baseline-sample/probe/results/
 abc-halo/baseline-sample/rollouts/results/
 abc-halo/baseline-sample/signal/results/

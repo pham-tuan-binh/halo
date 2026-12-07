@@ -21,7 +21,7 @@ abc-halo/
 ├── README.md            one page: what it is, the five commands, link to results and writeup (see "Markdown")
 ├── run.py               the only entry point: setup | smoke | data | sft | grpo | eval | judged-eval | report
 ├── pyproject.toml  uv.lock  .python-version  .gitignore
-├── packages/            the library (unchanged): abc-harness, abc-rl, abc-halo-env
+├── packages/            the library: abc-harness, abc-rl (without traj2code/), abc-halo-env
 ├── configs/             every YAML a stage reads, flat: contracts (signal-v2-frozen, signal-v3, signal-v3-cap20),
 │                        recipes (sft-image-lora, grpo-gemma4-rl), smoke configs
 ├── templates/           gemma4-image-nothink.jinja (trainer, server, token counts and teacher share it)
@@ -44,8 +44,9 @@ abc-halo/
 ```
 
 Gone from the tree: `baseline-sample/`, `experiments/`, `scripts/`, `benchmarks/`, `general_check/` (moved),
-`space/` (outside), top-level `train_abc_grpo.py` and `eval_abc.py` (moved). Size: the KEEP+MOVE set is 2.74 MB
-(311 files) of the 72.56 MB tracked today; the largest kept file is `uv.lock` (173 KB); the only data files kept
+`space/` (outside), top-level `train_abc_grpo.py` and `eval_abc.py` (moved), and the ABC-recordings-to-code
+conversion (`abc_rl/traj2code/`, `make_traj_dataset.py`, their tests and study; user decision, Dec 7). Size: the
+KEEP+MOVE set is 2.76 MB (315 files, this folder included) of the 72.76 MB tracked at `a68bc1d8`; the largest kept file is `uv.lock` (173 KB); the only data files kept
 are `general_check/items.jsonl.xz` (49 KB) and the test fixture `heldout56.jsonl` (32 KB). Per-path verdicts:
 [INVENTORY.md](INVENTORY.md).
 
@@ -94,7 +95,8 @@ live mode, the robot client) is deployment and leaves.
 
 ## The packages, the old folders and the top-level scripts
 
-- `abc-harness`, `abc-rl`, `abc-halo-env`: kept as they are. They are the reusable part, imported by every job.
+- `abc-harness`, `abc-rl`, `abc-halo-env`: kept, minus `abc_rl/traj2code/` and its test (nothing else imports
+  it; see INVENTORY.md, "The ABC-recordings-to-code conversion"). They are the reusable part, imported by every job.
   A dead-module sweep inside `abc-rl` (e.g. the provider `adapters/` and the file bridge) is a later change with
   its own tests, not part of the move.
 - `baseline-sample/`: condensed and dropped. Kept pieces move: `rollouts/rollouts.py` → `evaluation/`, the two
@@ -114,7 +116,7 @@ live mode, the robot client) is deployment and leaves.
 
 | Piece | w1-2678 | v6e |
 |---|---|---|
-| `dataset/teacher/` | teacher_v4.sh, render_c3.sh, teacher_v5.sh | teacher_v5.sh, teacher_v6.sh, build_v6b.sh, teacher_v7.sh, build_v7.sh, **plus teacher-v7w and v7w2 scripts that do not exist yet** (the commands are only in Board posts, commits 6518d906 and 8093accc) |
+| `dataset/teacher/` | teacher_v4.sh, render_c3.sh, teacher_v5.sh | teacher_v5.sh, teacher_v6.sh (its replay stage made `teacher-v6b-v5/traj` from teacher-v5's own episodes), build_v6b.sh (without the `v6-traj` source), teacher_v7.sh, build_v7.sh, and from `a68bc1d8`: teacher_v7_repro.sh, teacher_v7w2.sh, pinned_code.sh, compare_records.py, which regenerate v7, v7w and v7w2 on the code of the commits that published them (57d0ad21, 6518d906, 8093accc) |
 | `dataset/recipes/` | w1.sh (= `gemma-warm/build.sh`), uses `select_rows.py` | v6e.sh (v6c mix → executed base → stage 2b) |
 | `dataset/curate/` | absent | the stage-2b code from `frontier/astra/v6c/` |
 | `configs/signal-v2-frozen.yaml` | needed (teacher-v4 generation) | smoke profiles only |

@@ -99,14 +99,29 @@ rewrite of v6c; v6e = stage 2b (`experiments/frontier/astra/v6c/STAGE-2B.md`). R
 - **Rule:** when a stage targets a behaviour, print a funnel of that behaviour through every filter and review
   each filter's removals before accepting the stage.
 
-## 8. Rows must not contain actions the model could not have derived
+## 8. Converting ABC's recorded demonstrations into code was dropped
 
-- **Happened:** the v6-traj rows (ABC trajectories replayed as code) included 1,134 probes flagged as
-  back-solved from the recorded outcome, among them 104 full unaided handovers; all were excluded from stage 2b
-  (Board `[frontier-astra] Second-review build A–D`; `[teacher] v7mix uploaded`: "the backward-solved handover
-  probes"). The teacher has no full-task policy for handover or spell, so those families have rung rows only.
+- **Tried:** traj-v1 and traj-v2 turned ABC's expert recordings (the `sim_224` release, Apache-2.0) into cells:
+  traj-v1 replayed the expert's key poses, traj-v2 kept only the recording's plan as a short program on five SDK
+  calls (`baseline-sample/traj2code/README.md`; `abc_rl/traj2code/`, `scripts/make_traj_dataset.py`).
+- **Happened:** a recording contributes "only discrete and scalar choices" (arm, grasp tilt, lift height, meeting
+  point, release point); every reading a turn states was written in from the simulator's true values at
+  generation time, and recordings hold no text, so no reasoning either (same README, "What the recording
+  contributes", "True readings"). Hand-overs lost much in conversion: with the receiver's grasp computed from the
+  giver's live pose, 11 of 33 measured runs succeeded, against 14 of 33 with the exact recorded relative pose (same
+  README). The calibration probe at the start of each episode was invented for the cells and solved backwards from
+  the recorded grasp: stage 2b's review excluded all 1,080 recorded-trajectory train rows (791 unaided with a
+  back-solved probe, 289 aided) (`experiments/frontier/astra/v6c/REVIEW-2.md`); of all 1,134 flagged v6-traj
+  rows (train and validation), 104 were full unaided hand-overs (Board `[frontier-astra] Second-review build A–D`). traj-v2 did give the 9B its first full-task
+  passes (put_relative 16/80, handover 10/80 completed; ledger Q7), but no Gemma adapter we would submit uses it:
+  w1's mix has no traj rows (`experiments/gemma-warm/README.md`), and v6e's stage 2b excludes them. v6 (1,229 traj
+  rows) and v6c (1,134) carried them.
+- **Why dropped:** decisions without the readings and reasoning behind them teach the model to act on numbers it
+  did not read; the probe that made them look grounded was solved from the answer; our results came from the
+  scripted teacher. The user removed the conversion from the final repository (Dec 7).
 - **Rule:** every number a cell uses must come from something the model saw in an earlier observation. A row
-  whose action was computed backward from the known result is privileged and is dropped.
+  whose action was computed backward from the known result is privileged and is dropped. The teacher has no
+  full-task policy for handover or spell, so those families have rung rows only.
 
 ## 9. Name every constant prior in the teacher
 

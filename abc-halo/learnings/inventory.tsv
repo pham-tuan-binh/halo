@@ -1,7 +1,7 @@
 path	kind	files	bytes	largest_file_bytes	verdict	destination	depends_on	reason
 abc-halo/.gitignore	file	1	90	90	KEEP			ignores runs/, data/, .venv*; extend with the new output dirs
 abc-halo/.python-version	file	1	5	5	KEEP			uv's interpreter pin (3.12, as the Halo image)
-abc-halo/README.md	file	1	82837	82837	KEEP			rewrite to one page (what, the five commands, results link); its long sections are in learnings/
+abc-halo/README.md	file	1	84895	84895	KEEP			rewrite to one page (what, the five commands, results link); its long sections are in learnings/; the traj-v1/v2 sections go
 abc-halo/baseline-sample/README.md	file	1	30516	30516	CONDENSE			base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive
 abc-halo/baseline-sample/bigbase	dir	12	226514	109479	CONDENSE			base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive
 abc-halo/baseline-sample/bigbase/rows.sha256	file	1	248	248	MOVE	abc-halo/evaluation/fixed-rows.sha256		checks the fixed eval rows byte for byte
@@ -78,7 +78,13 @@ abc-halo/baseline-sample/signal/results/v2f7	dir	4	974923	967591	CONDENSE			11 M
 abc-halo/baseline-sample/signal/results/v2g7	dir	3	972951	968751	CONDENSE			11 MB of interface-variant episodes; summaries in learnings/harness-contract.md
 abc-halo/baseline-sample/signal/results/v2h7	dir	3	974971	970771	CONDENSE			11 MB of interface-variant episodes; summaries in learnings/harness-contract.md
 abc-halo/baseline-sample/signal/results/validation_summary.json	file	1	1640	1640	CONDENSE			11 MB of interface-variant episodes; summaries in learnings/harness-contract.md
-abc-halo/baseline-sample/traj2code	dir	7	86025	49101	CONDENSE			base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive
+abc-halo/baseline-sample/traj2code/README.md	file	1	49101	49101	DROP			the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md
+abc-halo/baseline-sample/traj2code/manifest.json	file	1	24432	24432	DROP			the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md
+abc-halo/baseline-sample/traj2code/render_check.json	file	1	3254	3254	DROP			the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md
+abc-halo/baseline-sample/traj2code/report.json	file	1	4864	4864	DROP			the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md
+abc-halo/baseline-sample/traj2code/report.md	file	1	492	492	DROP			the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md
+abc-halo/baseline-sample/traj2code/run_stages.sh	file	1	2005	2005	DROP			the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md
+abc-halo/baseline-sample/traj2code/traj.sky.yaml	file	1	1877	1877	DROP			the converter's study, VM task and stage runner; lesson in learnings/teacher-data.md
 abc-halo/baseline-sample/warmstart	dir	52	364309	42690	CONDENSE			base-model studies (Q1-Q6, Q14, Q15, Q18-Q20); answers in learnings/, raw results optional on an HF archive
 abc-halo/baseline-sample/warmstart/analyze.py	file	1	5509	5509	MOVE	abc-halo/evaluation/analysis/warm_analyze.py		link in the paired-table chain (deploy_table -> compare -> v6d/v6e analyze)
 abc-halo/baseline-sample/warmstart/run.sh	file	1	24466	24466	MOVE	abc-halo/evaluation/suites.sh		its `data` target generates the fixed eval rows (seeds 1602-1604); keep that function, drop the study targets
@@ -195,11 +201,13 @@ abc-halo/infra/sft/abc-teacher.sky.yaml	file	1	1089	1089	CONDENSE			9B-era teach
 abc-halo/infra/sft/build_v6b.sh	file	1	6355	6355	MOVE	abc-halo/dataset/teacher/build_v6b.sh	v6e	v6b re-read reach, v5 replays, the v6c mix
 abc-halo/infra/sft/build_v7.sh	file	1	6526	6526	MOVE	abc-halo/dataset/teacher/build_v7.sh	v6e	the v7 mix (stage 2b source)
 abc-halo/infra/sft/check_sft_config.py	file	1	1653	1653	MOVE	abc-halo/pipeline/check_sft_config.py		the sft stage's config parse
+abc-halo/infra/sft/compare_records.py	file	1	2140	2140	MOVE	abc-halo/dataset/teacher/compare_records.py	v6e	compares regenerated episode records with the published ones
 abc-halo/infra/sft/container.sh	file	1	1014	1014	CONDENSE			9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container)
 abc-halo/infra/sft/count_tokens.py	file	1	4671	4671	MOVE	abc-halo/dataset/rows/count_tokens.py		exact Gemma token counts that drive the max_length filter
 abc-halo/infra/sft/inspect_labels.py	file	1	4283	4283	MOVE	abc-halo/dataset/rows/inspect_labels.py		checks Halo's VLM collator trains exactly the assistant spans
 abc-halo/infra/sft/match_rows.py	file	1	2980	2980	CONDENSE			9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container)
 abc-halo/infra/sft/mix_rows.py	file	1	3041	3041	MOVE	abc-halo/dataset/rows/mix_rows.py		builds the v6c mix (v6e's base)
+abc-halo/infra/sft/pinned_code.sh	file	1	1925	1925	MOVE	abc-halo/dataset/teacher/pinned_code.sh	v6e	runs a stage on the code of the commit that published it (git worktree); its pinned hashes change with the history rewrite
 abc-halo/infra/sft/pipeline.sh	file	1	1282	1282	CONDENSE			9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container)
 abc-halo/infra/sft/relocate_rows.py	file	1	2427	2427	MOVE	abc-halo/dataset/rows/relocate_rows.py		re-roots image paths at prep; train/sft.sh and the teacher use it
 abc-halo/infra/sft/render_c3.sh	file	1	1608	1608	MOVE	abc-halo/dataset/teacher/render_c3.sh	w1	renders teacher-v4 rows under contract v3 (teacher-v4-c3, w1 mix)
@@ -211,6 +219,8 @@ abc-halo/infra/sft/teacher_v5.sh	file	1	7545	7545	MOVE	abc-halo/dataset/teacher/
 abc-halo/infra/sft/teacher_v6.sh	file	1	8709	8709	MOVE	abc-halo/dataset/teacher/teacher_v6.sh	v6e	teacher-v6 stages, sourced by teacher_v7.sh
 abc-halo/infra/sft/teacher_v7.sh	file	1	2949	2949	MOVE	abc-halo/dataset/teacher/teacher_v7.sh	v6e	teacher-v7 wrist moments (in stage 2b)
 abc-halo/infra/sft/teacher_v7_kin.sh	file	1	7958	7958	CONDENSE			9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container)
+abc-halo/infra/sft/teacher_v7_repro.sh	file	1	4118	4118	MOVE	abc-halo/dataset/teacher/teacher_v7_repro.sh	v6e	regenerates teacher-v7 and the v7 mix at commit 57d0ad21
+abc-halo/infra/sft/teacher_v7w2.sh	file	1	4635	4635	MOVE	abc-halo/dataset/teacher/teacher_v7w2.sh	v6e	regenerates teacher-v7w2 / v7w at their publishing commits (stage 2b sources)
 abc-halo/infra/sky/cpu.sky.yaml	file	1	1465	1465	KEEP			one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path
 abc-halo/infra/sky/gpu.sky.yaml	file	1	1611	1611	KEEP			one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path
 abc-halo/infra/sky/halo_container.sh	file	1	2641	2641	KEEP			one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path
@@ -221,6 +231,19 @@ abc-halo/infra/sky/scratch.sh	file	1	541	541	KEEP			one SkyPilot task per machin
 abc-halo/infra/sky/serve_halo.sh	file	1	2249	2249	KEEP			one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path
 abc-halo/infra/sky/serve_vllm.sh	file	1	2022	2022	KEEP			one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path
 abc-halo/infra/sky/train-h100x2.sky.yaml	file	1	2157	2157	DROP			the 9B 2x H100 GRPO layout; replaced by infra/sky/sft-gemma.sky.yaml and grpo-gemma.sky.yaml
+abc-halo/learnings/INVENTORY.md	file	1	59167	59167	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/LAYOUT.md	file	1	11359	11359	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/PHASE2.md	file	1	16853	16853	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/README.md	file	1	3042	3042	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/base-model.md	file	1	4386	4386	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/harness-contract.md	file	1	6207	6207	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/history-strip-paths.txt	file	1	808	808	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/infrastructure.md	file	1	7232	7232	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/inventory.tsv	file	1	47920	47920	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/process.md	file	1	3824	3824	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/results.md	file	1	7202	7202	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/rl.md	file	1	6589	6589	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
+abc-halo/learnings/teacher-data.md	file	1	10497	10497	KEEP			lessons, results table, layout, inventory, phase-2 plan; final location per the markdown decision (LAYOUT.md)
 abc-halo/packages/abc-halo-env/pyproject.toml	file	1	410	410	KEEP			the Halo environment abc_code; training and eval import it
 abc-halo/packages/abc-halo-env/src	dir	4	41936	26192	KEEP			the Halo environment abc_code; training and eval import it
 abc-halo/packages/abc-harness/README.md	file	1	18986	18986	KEEP			model-facing SDK, sandbox, SDK profiles; imported by env, teacher and eval; README is read by tests/test_readme.py
@@ -229,8 +252,21 @@ abc-halo/packages/abc-harness/src	dir	21	201541	27729	KEEP			model-facing SDK, s
 abc-halo/packages/abc-harness/tests	dir	7	50856	12924	KEEP			model-facing SDK, sandbox, SDK profiles; imported by env, teacher and eval; README is read by tests/test_readme.py
 abc-halo/packages/abc-rl/README.md	file	1	8017	8017	KEEP			episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change)
 abc-halo/packages/abc-rl/pyproject.toml	file	1	917	917	KEEP			episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change)
-abc-halo/packages/abc-rl/src	dir	98	993188	66088	KEEP			episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change)
-abc-halo/packages/abc-rl/tests	dir	32	210757	14858	KEEP			episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change)
+abc-halo/packages/abc-rl/src	dir	86	813190	66088	KEEP			episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/__init__.py	file	1	116	116	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/checks.py	file	1	4996	4996	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/chunk.py	file	1	15832	15832	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/demo.py	file	1	54249	54249	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/demo2.py	file	1	38317	38317	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/expert.py	file	1	8459	8459	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/offpath.py	file	1	10806	10806	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/oracle.py	file	1	3914	3914	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/script.py	file	1	13699	13699	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/source.py	file	1	8174	8174	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/stages.py	file	1	15146	15146	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/src/abc_rl/traj2code/starts.py	file	1	6290	6290	DROP			the recordings-to-code converter; nothing in the recipe imports it (only make_traj_dataset.py and two tests do)
+abc-halo/packages/abc-rl/tests	dir	31	203610	14858	KEEP			episode env, ABC backend, tasks, teacher, resets, rungs; every stage imports it (dead-module sweep is a later, separate change)
+abc-halo/packages/abc-rl/tests/test_traj2code.py	file	1	7147	7147	DROP			tests the dropped converter
 abc-halo/pipeline/__init__.py	file	1	104	104	KEEP			run.py's stages, records, report, profiles, ABC fetch, stub server
 abc-halo/pipeline/fetch_abc.py	file	1	6151	6151	KEEP			run.py's stages, records, report, profiles, ABC fetch, stub server
 abc-halo/pipeline/gl_debs.json	file	1	1985	1985	MOVE	abc-halo/evaluation/gl_debs.json		the pinned OSMesa packages only the judged eval downloads
@@ -254,7 +290,7 @@ abc-halo/scripts/install_runtime.sh	file	1	1833	1833	MOVE	abc-halo/infra/install
 abc-halo/scripts/make_dataset.py	file	1	19294	19294	MOVE	abc-halo/dataset/make_dataset.py		task rows and the eval/held-out item generator the judges rerun
 abc-halo/scripts/make_reset_states.py	file	1	7328	7328	MOVE	abc-halo/dataset/make_reset_states.py		reset-state rows (pipeline stage reset-states)
 abc-halo/scripts/make_teacher_dataset.py	file	1	78909	78909	MOVE	abc-halo/dataset/make_teacher_dataset.py		the scripted teacher: generate, check, rows, select-rows; every teacher stage
-abc-halo/scripts/make_traj_dataset.py	file	1	47936	47936	CONDENSE			traj-v1/v2 (ABC trajectories to code) fed only 9B arms and the v6-traj rows that v6e excludes; abc_rl.traj2code stays (the teacher's replay check imports it)
+abc-halo/scripts/make_traj_dataset.py	file	1	47936	47936	DROP			ABC-recordings-to-code conversion (traj-v1/v2), dropped by the user's decision; lesson in learnings/teacher-data.md
 abc-halo/scripts/measure_rungs.py	file	1	9242	9242	CONDENSE			depth study (Q18), answered: depth dropped
 abc-halo/scripts/wrist_visibility.py	file	1	8641	8641	CONDENSE			teacher's wrist-visibility study, answered (learnings/teacher-data.md)
 abc-halo/space/Dockerfile	file	1	1212	1212	OUTSIDE	HF Space repo (built from the public fork by its build.py)		deployment-only demo; nothing in the recipe or the eval imports it
