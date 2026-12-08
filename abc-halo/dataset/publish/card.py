@@ -324,7 +324,7 @@ redistributed here. Token counts use the `google/gemma-4-26B-A4B-it` tokenizer a
 ## Citation
 
 ```bibtex
-@misc{{abc_halo_teacher_one,
+@misc{{abc_code_as_policy,
   title  = {{{cfg["card"]["pretty_name"]}}},
   note   = {{Dataset for the White Circle Halo Competition}},
   howpublished = {{\\url{{https://huggingface.co/datasets/{repo}}}}},

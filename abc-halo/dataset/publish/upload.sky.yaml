@@ -1,21 +1,26 @@
-# Upload the staged folder to a Hugging Face dataset repo. Run ONLY on the participant's word. From the checkout root:
+# Upload the staged folder to a Hugging Face dataset repo. Run ONLY on the participant's word. From the checkout root,
+# with the local `hf auth login` passed as a secret (never on a command line):
 #
+#   HF_TOKEN=$(python -c "from huggingface_hub import get_token; print(get_token())") \
 #   sky launch -c abc-hfupload abc-halo/dataset/publish/upload.sky.yaml -i 10 --down -y --secret HF_TOKEN \
-#       --env ARGS="--repo pham-tuan-binh/abc-halo-teacher-one --private --i-confirm-upload"
+#       --env ARGS="--repo binhpham/abc-code-as-policy --private --i-confirm-upload"
 #
-# upload.py refuses without --i-confirm-upload, without --private or --public, when checks/validation.json is not
-# ok, and when --repo is not the repo the card names.
+# It pulls the staged folder, rewrites the card for `repo_id` in publish.yaml (card and dry-run stages), uploads, then
+# checks the repo from outside (verify.py). upload.py refuses without --i-confirm-upload, without --private or
+# --public, when checks/validation.json is not ok, and when --repo is not the repo the card names.
 name: abc-hfupload
 
 resources:
   infra: gcp/us-central1
   cpus: 8+
-  disk_size: 400
+  memory: 32+
+  disk_size: 300
 
 workdir: .
 
 envs:
-  HUB: gs://abc-hfdata-stage-0/teacher-one-r2/hub
+  STAGED: gs://abc-hfdata-stage-0/teacher-one-r2
+  SOURCE: gs://abc-teacher-v6-0/teacher-one/bulk-fixed-r2   # the two files the card reads from the generator's output
   ARGS: ""                  # --repo OWNER/NAME (--private | --public) --i-confirm-upload
 
 secrets:
@@ -26,10 +31,18 @@ setup: |
   export PATH="$HOME/.local/bin:$PATH"
   command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
   [ -x ~/pubenv/bin/python ] || uv venv -q -p 3.12 ~/pubenv
-  uv pip install -q -p ~/pubenv huggingface_hub==1.33.0
+  uv pip install -q -p ~/pubenv datasets==5.2.0 pyarrow==24.0.0 huggingface_hub==1.33.0 pillow==13.0.0 pyyaml==6.0.4 requests
 
 run: |
   set -euo pipefail
-  gcloud storage rsync -r "$HUB" ~/hub
+  mkdir -p ~/stage/source/data
+  gcloud storage rsync -r "$STAGED/hub" ~/stage/hub
+  gcloud storage rsync -r -x '^hf-cache/.*' "$STAGED/work" ~/stage/work
+  gcloud storage cp "$SOURCE/data/report.json" ~/stage/source/data/report.json
+  gcloud storage cp "$SOURCE/handoff.json" ~/stage/source/handoff.json
   cd abc-halo
-  ~/pubenv/bin/python -m dataset.publish.upload ~/hub $ARGS
+  for s in card dryrun; do ~/pubenv/bin/python -m dataset.publish.publish dataset/publish/publish.yaml ~/stage --stage $s; done
+  ~/pubenv/bin/python -m dataset.publish.upload ~/stage/hub $ARGS
+  gcloud storage cp ~/stage/hub/README.md "$STAGED/hub/README.md"
+  repo=$(sed -n 's/^repo_id: \([^ ]*\).*/\1/p' dataset/publish/publish.yaml)
+  ~/pubenv/bin/python -m dataset.publish.verify "$repo"

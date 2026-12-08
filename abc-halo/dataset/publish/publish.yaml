@@ -3,7 +3,7 @@
 #   python -m dataset.publish.publish dataset/publish/publish.yaml STAGE      # every stage, into the folder STAGE
 #
 # Nothing here uploads. The upload is `upload.py`, run by hand on the participant's word.
-repo_id: pham-tuan-binh/abc-halo-teacher-one   # the card's load snippet; upload.py refuses any other --repo
+repo_id: binhpham/abc-code-as-policy   # Hub account binhpham; the card names it and upload.py refuses any other --repo
 source: gs://abc-teacher-v6-0/teacher-one/bulk-fixed-r2   # generate.sh's OUT (a local folder or gs://)
 viewer_timelines: gs://abc-teacher-v6-0/teacher-one/bulk-fixed/episodes   # <id>/state_timeline.* of the played episodes
 generator_config: dataset/teacher.yaml               # the config the card's regenerate command names
@@ -31,5 +31,5 @@ general_check:
   sources: general_check/sources.json
 
 card:
-  pretty_name: "ABC-Sim code-as-policy teacher episodes (one version)"
+  pretty_name: "ABC Code-as-Policy: teacher episodes for ABC-Sim"
   sample_rows: 100            # rows rendered to sample.html for the read-through (not uploaded)
