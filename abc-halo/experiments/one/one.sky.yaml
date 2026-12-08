@@ -32,8 +32,8 @@ resources:
 
 workdir: .
 
-file_mounts:
-  ~/scratch/gwckpt:
+file_mounts:   # not under ~/scratch: a mount there is created root-owned before setup
+  ~/gwckpt:
     name: abc-one-ckpt-0
     store: gcs
     mode: MOUNT_CACHED
@@ -45,7 +45,7 @@ envs:
   TRAIN_MAXLEN: 24576
   SHUFFLE: 1
   OUT: /home/gcpuser/scratch/abc-runs/one
-  CKPT: /home/gcpuser/scratch/gwckpt
+  CKPT: /home/gcpuser/gwckpt
   # The handoff (set at launch with --env): rows folder, their sha256, the images' bucket prefix and the prefix in the rows.
   ROWS_SRC: ""
   TRAIN_SHA: ""
@@ -59,6 +59,7 @@ envs:
 
 setup: |
   set -euo pipefail
+  sudo mkdir -p ~/scratch && sudo chown "$(id -u):$(id -g)" ~/scratch
   bash abc-halo/infra/sky/host_setup.sh halo
 
 run: |

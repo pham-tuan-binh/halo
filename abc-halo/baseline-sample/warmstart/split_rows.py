@@ -31,6 +31,16 @@ from datasets import Dataset, DatasetDict
 _KEEP = ("messages", "id", "episode", "task", "seed", "turn", "n_assistant", "n_images")
 
 
+def _fill_counts(row: dict) -> None:
+    """Derive ``n_assistant`` / ``n_images`` from the messages where a row does not carry them (single-question rows)."""
+    if "n_assistant" in row and "n_images" in row:
+        return
+    messages = json.loads(row["messages"]) if isinstance(row["messages"], str) else row["messages"]
+    row.setdefault("n_assistant", sum(m["role"] == "assistant" for m in messages))
+    row.setdefault("n_images", sum(isinstance(part, dict) and part.get("type") == "image" for m in messages
+                                   if isinstance(m["content"], list) for part in m["content"]))
+
+
 def _weights(rows: list[dict]) -> dict:
     """How often each distinct assistant turn is trained across the rows of its episode."""
     per_turn: Counter = Counter()
@@ -68,6 +78,9 @@ def main() -> None:
 
     def load(path: Path) -> list[dict]:
         rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        for r in rows:
+            if "messages" in r:
+                _fill_counts(r)
         if keep is not None:
             rows = [r for r in rows if "phases" not in r or set(r["phases"]) <= keep]
         return rows
