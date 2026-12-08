@@ -646,8 +646,10 @@ def _collisions(source: Path, metas: list[dict]) -> dict[str, Any]:
 def _contamination(metas: list[dict], items: dict[str, list[dict]], source: Path) -> dict[str, Any]:
     """Training episodes against the eval items, on (scene, seed): the scene a task builds and the seed that
     draws it (an episode's start, perturbation and objects all follow from them)."""
-    played = [r for r in _jsonl(source / "episodes.jsonl") if r.get("task")]
-    train = {(_scene(r["task"]), int(r["seed"])) for r in played} | {
+    records = [
+        r for r in _jsonl(source / "episodes.jsonl") if r.get("task")
+    ]  # every spec, played or not
+    train = {(_scene(r["task"]), int(r["seed"])) for r in records} | {
         (_scene(m["task"]), int(m["seed"])) for m in metas
     }
     train_seeds = [s for _, s in train]
@@ -655,7 +657,7 @@ def _contamination(metas: list[dict], items: dict[str, list[dict]], source: Path
         "key": "(scene, seed): scene = task name without its rung suffix; seed = the simulator seed",
         "training_pairs": len(train),
         "training_seed_range": [min(train_seeds), max(train_seeds)],
-        "played_episodes_compared": len(played),
+        "episode_records_compared": len(records),
         "rows_compared": len(metas),
         "items": {},
     }

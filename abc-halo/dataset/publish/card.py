@@ -246,7 +246,7 @@ Results in `checks/validation.json`.
   questions, episodes): {"all equal" if val["counts_vs_generator_report"]["ok"] else "DIFFERENT, see checks"}.
 - **Contamination:** key (scene, seed), where the scene is the task without its rung suffix (a rung task and its full
   task build the same scene from the same seed) and the seed draws the objects, the perturbation and the start. All
-  {_fmt(con["played_episodes_compared"])} played episodes and {_fmt(con["rows_compared"])} rows were compared,
+  {_fmt(con["episode_records_compared"])} episode records (every spec, played or not) and {_fmt(con["rows_compared"])} rows were compared,
   {_fmt(con["training_pairs"])} distinct pairs, seeds {con["training_seed_range"][0]}-{con["training_seed_range"][1]}.
   Shared with the eval items: {sum(v["shared"] for v in con["items"].values())} pairs; seeds shared regardless of
   scene: {sum(v["shared_seed_any_scene"] for v in con["items"].values())}. Evaluation items draw seeds from
