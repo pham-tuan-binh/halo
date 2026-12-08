@@ -59,10 +59,14 @@ def main() -> None:
     fs = HfFileSystem()
     base = f"datasets/{a.repo}"
     t1 = time.perf_counter()
-    with fs.open(f"{base}/episodes/{ep_file}", block_size=0) as f:
+    with fs.open(
+        f"{base}/episodes/{ep_file}"
+    ) as f:  # seekable: footer and row group by HTTP range reads
         rec = pq.ParquetFile(f).read_row_group(ep_rg).to_pylist()[ep_i]
     t2 = time.perf_counter()
-    with fs.open(f"{base}/sft/{sft_file}", block_size=0) as f:
+    with fs.open(
+        f"{base}/sft/{sft_file}"
+    ) as f:  # seekable: footer and row group by HTTP range reads
         imgs = pq.ParquetFile(f).read_row_group(sft_rg, columns=["id", "images"]).to_pylist()[sft_i]
     t3 = time.perf_counter()
     qpos = gzip.decompress(rec["state_timeline"])
