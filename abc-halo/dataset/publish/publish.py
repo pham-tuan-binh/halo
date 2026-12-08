@@ -46,7 +46,13 @@ STAGES = ("collect", "convert", "validate", "card", "dryrun")
 SPLITS = ("train", "validation")
 #: What `collect` fetches from a gs:// source: the rows, their images, the kept episodes' records and timelines,
 #: the generator's report and checks. Episode frames are left out: the rows carry the frames they read.
-COLLECT_EXCLUDE = r"^(episodes/[^/]+/images/.*|perception/perception\.jsonl|data/all/.*|contamination/.*|prefixes/.*)$"
+COLLECT_EXCLUDE = (
+    r"^episodes/[^/]+/images/.*",
+    r"^perception/perception\.jsonl$",
+    r"^data/all/.*",
+    r"^contamination/.*",
+    r"^prefixes/.*",
+)
 #: Patterns no published string may contain (the secrets scan).
 SECRET_PATTERNS = {
     "hf_token": r"\bhf_[A-Za-z0-9]{30,}",
@@ -140,9 +146,8 @@ def stage_collect(cfg: dict, stage: Path) -> None:
     local = stage / "source"
     if src.startswith("gs://"):
         local.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["gcloud", "storage", "rsync", "-r", "-x", COLLECT_EXCLUDE, src, str(local)], check=True
-        )
+        excludes = [a for x in COLLECT_EXCLUDE for a in ("-x", x)]  # gcloud splits one -x on "|"
+        subprocess.run(["gcloud", "storage", "rsync", "-r", *excludes, src, str(local)], check=True)
     else:
         local = Path(src).resolve()
     (stage / "work").mkdir(parents=True, exist_ok=True)
