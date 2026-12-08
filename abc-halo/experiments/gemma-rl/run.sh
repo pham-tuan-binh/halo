@@ -368,6 +368,10 @@ mix) mix "$2" "$3" ;;
 data) data ;;
 eval) shift; evaluate "$@" ;;
 final) start; final "$2" "$3" ;;
+memprobe)  # memory_probe.py on GPU 0 (one rank's activation memory against row length), result to the bucket
+    "${EXEC[@]}" python "$HERE/memory_probe.py" --lengths ${PROBE_LENGTHS:-8000 15000 20000 25000 30000 35000 41000} \
+        --out "$OUT/memprobe.json" 2>&1 | grep -vE "Warning|warn" | tee -a "$OUT/memprobe.log" | tail -12
+    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/memprobe.json" "$OUT/memprobe.log" "$RLCKPT/state/" ;;
 evalpoint)  # evalpoint NAME...: the mid-run paired evals on a separate 1-2 GPU job (start, or RUN:stepN once that
     # checkpoint is in the bucket): deployment cap 7, T 0.7, the three fixed suites; with 2 GPUs main runs beside the rest
     shift; start; data   # the rows once, before two evaluate streams could both build them
