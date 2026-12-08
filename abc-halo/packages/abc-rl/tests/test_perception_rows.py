@@ -175,20 +175,17 @@ def test_full_history_rows_rebuild_each_turn_with_its_own_images():
     assert out[0]["unseen_image_readings"] == 0 and out[0]["n_images"] == 2
 
 
-def test_absent_questions_name_objects_of_the_same_scene_only():
-    def ep(task, labels):
-        truth = {"labels": labels}
-        turn = {"policy_output": {"teacher": {"image_truth": [truth]}}}
-        return {"task": task, "turns": [turn]}
+def test_absent_questions_never_use_a_relative_designator():
+    def ep(labels):
+        turn = {"policy_output": {"teacher": {"image_truth": [{"labels": labels}]}}}
+        return {"turns": [turn]}
 
     pool = label_pool(
         [
-            ep("bottle_placement.reach", ["the bottle closest to the bin"]),
-            ep("put_relative.full", ["the red cube"]),
-            ep("put_relative.reach", ["the blue bowl"]),
+            ep(["the bottle closest to the bin", "the last bottle"]),
+            ep(["the object closest to the box", "the lemon"]),
+            ep(["the block with the letter J", "the letter block farthest to the left"]),
         ]
     )
-    assert pool == {
-        "bottle_placement": ["the bottle closest to the bin"],
-        "put_relative": ["the blue bowl", "the red cube"],
-    }
+    # a relative designator can pick out an object that is in the asked scene: never "absent"
+    assert pool == ["the block with the letter J", "the lemon"]

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import shutil
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -198,7 +199,7 @@ def perception_rows(
     max_turns: int,
     image_prefix: str,
     per_turn: int,
-    absent_pool: dict[str, list[str]] | list[str],
+    absent_pool: list[str],
     seed: int,
     kinds: Sequence[str] | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
@@ -233,9 +234,6 @@ def perception_rows(
             max_turns=max_turns,
             image_prefix=image_prefix,
         )
-    absent_names = (
-        absent_pool.get(_scene(episode), []) if isinstance(absent_pool, dict) else absent_pool
-    )
     for k, turn, messages, _used in views:
         truth = {
             float(x["time_s"]): x
@@ -262,7 +260,7 @@ def perception_rows(
         while len(chosen) < per_turn + at_check and pool:
             kind = rng.choices(pool, weights=[weights[x] for x in pool])[0]
             pool.remove(kind)
-            qa = _qa(kind, truths, rng, absent_names)
+            qa = _qa(kind, truths, rng, absent_pool)
             if qa is None:
                 continue
             chosen.append(kind)
@@ -295,20 +293,21 @@ def perception_rows(
     return rows, used_all
 
 
-def _scene(episode: dict[str, Any]) -> str:
-    """The scene an episode is set in: its task without the rung (``spell.reach`` -> ``spell``)."""
-    return str(episode.get("task", "")).split(".")[0]
+#: A designator that picks an object by its place among others ("the bottle farthest to the left",
+#: "the object closest to the box"): in another scene it can name an object that is in view.
+_RELATIVE = re.compile(r"\b(closest|farthest|nearest|last|left|right|middle|object)\b")
 
 
-def label_pool(episodes: Sequence[dict[str, Any]]) -> dict[str, list[str]]:
-    """Every object name seen in each scene's truths: an "absent" question names an object of the
-    same kind of scene, never one that cannot be there (a bin's bottle in a scene with no bin)."""
-    names: dict[str, set[str]] = defaultdict(set)
+def label_pool(episodes: Sequence[dict[str, Any]]) -> list[str]:
+    """Object names an "absent" question may use: every concrete name seen in any episode's truths
+    ("the lemon", "the block with the letter J"), never a relative designator, which in the asked
+    scene could pick out an object that is there."""
+    names = set()
     for ep in episodes:
         for t in ep.get("turns") or []:
             for x in ((t.get("policy_output") or {}).get("teacher") or {}).get("image_truth") or []:
-                names[_scene(ep)].update(x.get("labels") or [])
-    return {k: sorted(v) for k, v in sorted(names.items())}
+                names.update(n for n in x.get("labels") or [] if not _RELATIVE.search(n))
+    return sorted(names)
 
 
 def blind_baseline(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
