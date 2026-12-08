@@ -445,7 +445,6 @@ def _copy_generator_files(cfg: dict, source: Path, hub: Path) -> list[str]:
         "contamination.json",
         "config-as-run.yaml",
         "code-commit.txt",
-        "handoff.json",
     ):
         if (source / rel).exists():
             shutil.copyfile(source / rel, d / Path(rel).name)

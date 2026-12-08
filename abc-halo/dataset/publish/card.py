@@ -101,7 +101,7 @@ def write_card(cfg: dict[str, Any], stage: Path) -> None:
     ep = rep["episodes"]
     con = val["contamination"]
     commit = (hub / "generator/code-commit.txt").read_text().strip()
-    handoff = hub / "generator/handoff.json"
+    handoff = src / "handoff.json"  # not published: it names buckets and paths of the run machine
     if handoff.exists() and json.loads(handoff.read_text())["code_commit"] != commit:
         raise SystemExit("handoff.json and code-commit.txt name different commits")
     col = val["episode_id_collisions"]
