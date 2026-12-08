@@ -164,7 +164,10 @@ class Phrases:
                     + ", ".join(f"{s} in {lab}" for s, lab in zip(seen, labels, strict=True))
                     + ".",
                     "Gripper sightings: "
-                    + "; ".join(f"{lab} {s}" for s, lab in zip(seen, labels, strict=True))
+                    + "; ".join(
+                        f"{lab} {s.removeprefix('image coordinates ')}"
+                        for s, lab in zip(seen, labels, strict=True)
+                    )
                     + ".",
                 ]
             )
@@ -530,12 +533,13 @@ class Phrases:
         )
 
     def settle(self, what: str) -> str:
-        """teacher-v6: after a final motion, the stop is decided in the next image."""
+        """After a final motion the stop is decided in the next image; a clause, not a sentence (it is
+        followed by the plan's ", otherwise ...")."""
         return self.pick(
             [
-                f"{what}, then check it in the new image before stopping.",
-                f"{what}; whether to stop is decided from the next image, not assumed.",
-                f"{what}. The next look decides: within tolerance, I stop; otherwise I correct again.",
+                f"{what}, then check it in the new image before stopping",
+                f"{what}, and decide whether to stop from the next image",
+                f"{what}, and let the next look decide whether I stop",
             ]
         )
 

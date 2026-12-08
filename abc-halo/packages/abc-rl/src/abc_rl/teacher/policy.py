@@ -747,7 +747,7 @@ class TeacherPolicy:
         body = self.writer.descend_block(fmt(z), then_close=True)
         return (
             body,
-            f"descend to {z * 100:.1f} cm , taking out the small remaining error, and close the fingers",
+            f"descend to {z * 100:.1f} cm, taking out the small remaining error, and close the fingers",
             "grasp",
         )
 
