@@ -233,6 +233,9 @@ def perception_rows(
             max_turns=max_turns,
             image_prefix=image_prefix,
         )
+    absent_names = (
+        absent_pool.get(_scene(episode), []) if isinstance(absent_pool, dict) else absent_pool
+    )
     for k, turn, messages, _used in views:
         truth = {
             float(x["time_s"]): x
@@ -259,12 +262,7 @@ def perception_rows(
         while len(chosen) < per_turn + at_check and pool:
             kind = rng.choices(pool, weights=[weights[x] for x in pool])[0]
             pool.remove(kind)
-            pool = (
-                absent_pool.get(_scene(episode), [])
-                if isinstance(absent_pool, dict)
-                else absent_pool
-            )
-            qa = _qa(kind, truths, rng, pool)
+            qa = _qa(kind, truths, rng, absent_names)
             if qa is None:
                 continue
             chosen.append(kind)
