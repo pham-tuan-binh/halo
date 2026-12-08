@@ -8,18 +8,20 @@ v6e: fresh from base Gemma, one epoch, LoRA r32/a64 on q/k/v/o + native expert L
 ## Commands (from the checkout root)
 
 ```bash
-Y=abc-halo/experiments/one/one.sky.yaml      # DATA_PREFIX and LINKS set from the handoff
-sky launch -c abc-one $Y --use-spot -i 20 --down -y -d --env STEP=train
-S=step<last>; X="--gpus H100:1"
-sky exec abc-one $Y --env STEP="prepare $S" -d
-sky exec abc-one $Y $X --env GPU=0 --env PORT=8000 --env STEP="eval $S main rungs2 full" -d
-sky exec abc-one $Y $X --env GPU=1 --env PORT=8001 --env TAG=-deploy7 --env DEPLOY=1 --env MAX_TURNS=7 --env STEP="eval $S main rungs2 full" -d
-sky exec abc-one $Y $X --env GPU=2 --env PORT=8002 --env MAXLEN=65536 --env TAG=-deploy20 --env DEPLOY=1 --env MAX_TURNS=20 --env STEP="eval $S main" -d
-sky exec abc-one $Y $X --env GPU=3 --env PORT=8003 --env MAXLEN=65536 --env TAG=-deploy20 --env DEPLOY=1 --env MAX_TURNS=20 --env STEP="eval $S rungs2 full" -d
-sky exec abc-one $Y $X --env GPU=0 --env PORT=8000 --env JUDGED_MERGED=1 --env STEP="judged $S" -d    # after the GPU-0 eval
-sky exec abc-one $Y $X --env GPU=2 --env PORT=8002 --env STEP="general $S" -d                        # after the GPU-2 eval
+# everything (copy, train, merge, four evals, judged, general check) as one managed spot job; resumes after preemption
+sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml -y -d --env STEP=pipeline \
+    --env ROWS_SRC=gs://<handoff>/data --env TRAIN_SHA=<sha256> --env VAL_SHA=<sha256> \
+    --env IMG_SRC=gs://<handoff> --env ROW_PREFIX=<absolute image prefix in the rows>/
+# the small end-to-end test of the same pipeline on one H100 (200 rows, 6 steps, 2 rows per eval suite)
+sky launch -c abc-onetest abc-halo/experiments/one/one-test.sky.yaml -i 20 --down -y -d --env STEP=pipeline
 python3 abc-halo/experiments/one/analyze.py --one-step <last> --json results/analysis.json > results/analysis.md
 ```
+
+`pipeline.sh` stages: data (rows hash-checked, image prefix rewritten, the episode folders the rows read copied by
+parallel `gcloud storage cp`), train, prepare (eval rows, merge), then std + judged, cap 7, cap 20 (two parts) +
+general check. Each finished stage is copied to `$CKPT/results/<stage>/` and skipped on a rerun; run.sh's exit code
+is not trusted (jobs end 141 from SkyPilot's wrapper even when the script exits 0), each stage is checked by its
+outputs.
 
 `analyze.py` pairs one against w1 (step 2678) and v6e (step 3462) on the fixed rows (deployment cap 20 headline), the
 judged eval on the cap-20 default, the wrist table, 20-turn loops, false claims and the general check.
