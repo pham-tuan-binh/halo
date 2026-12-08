@@ -101,6 +101,7 @@ def write_card(cfg: dict[str, Any], stage: Path) -> None:
     ep = rep["episodes"]
     con = val["contamination"]
     col = val["episode_id_collisions"]
+    cl, ck = rep["closes_teacher_all_played"], rep["closes_in_kept_rows"]
     ept = val["eval_prompt_text_in_training"]
     items = conv["eval_items"]
     toks = rep["tokens"]
@@ -197,7 +198,13 @@ the rows were cut from is the same play as that last record (summaries compared 
 episodes, {_fmt(ep["played"])} were played (outcomes: {", ".join(f"{k} {_fmt(v)}" for k, v in ep["outcomes"].items())}).
 Tokens per action row: median {_fmt(toks["action"]["median"])}, 95th percentile {_fmt(toks["action"]["p95"])}, maximum
 {_fmt(toks["action"]["max"])}. Wrist questions: {_fmt(wq["rows"])} rows, negative share {wq["negative_share"]}.
-Pre-close wrist verdicts in the action rows: {neg.get("negative", "n/a")} negative of {neg.get("decisions", "n/a")}.
+Pre-close wrist verdicts in the action rows: {_fmt(neg["negative"])} "not lined up" of {_fmt(neg["decisions"])}.
+
+Rows are stored in the order of the generator's token budget ({_fmt(rep["budget"]["budget_tokens"])} tokens): recovery and
+prefix rows, full tasks, grasp and carry, touch, then reach rows and top-view questions (the group subsampled to fit), then the
+wrist questions. The viewer's first page therefore shows long recovery episodes; shuffle before training. Before the budget the
+selection had {_fmt(rep["before_budget"]["rows"])} rows and {_fmt(rep["before_budget"]["tokens"])} tokens; those rows are
+not published here and the generator command rebuilds them.
 
 ## One row
 
@@ -270,11 +277,14 @@ Results in `checks/validation.json`.
   a reading and check it; it does not show a model's own reading errors, except the deliberate misjudged first
   readings the config mixes in (`stale_first_read`) and their correction.
 - Handover and spelling have no full-task teacher policy: those families have rung rows only.
-- Few rows show a wrist view that says "not lined up" before closing (counts above): most of the teacher's own
-  recoveries after such a view do not end in a settled pass, and only passes are kept as whole episodes. The prefix
-  rows and the wrist questions add negatives.
-- Grasps come back empty in the teacher's own episodes too (thin handles, round bottles); kept rows reopen and look
-  again after an empty close.
+- Few action rows say "not lined up" before closing: {_fmt(neg["negative"])} of {_fmt(neg["decisions"])} pre-close
+  verdicts. Whole episodes are kept only when they end in a settled pass ({_fmt(rep["wrist"]["negative_then_pass_rows"])}
+  rows recover after a "not lined up" view, {rep["wrist"]["negative_then_pass_full_tasks"]} of them in full tasks); the
+  prefix rows and the wrist questions add negatives.
+- Grasps come back empty in the teacher's own episodes too: {_fmt(cl["empty"])} of {_fmt(cl["closes"])} closes in all
+  played episodes, {_fmt(cl["empty_after_a_positive_wrist_call"])} of them after a wrist view called lined up. In the published rows {_fmt(ck["empty"])} closes come
+  back empty; {_fmt(ck["empty_then_reopen_and_look"])} are followed by a reopen-and-look and {ck["empty_then_claim"]}
+  by a claim of success.
 - Every episode is simulated; nothing here was recorded on a real robot.
 
 ## Regenerate
