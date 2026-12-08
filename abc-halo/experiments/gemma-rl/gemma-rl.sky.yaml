@@ -66,5 +66,6 @@ setup: |
 
 run: |
   set -euo pipefail
-  sudo docker inspect abc-halo >/dev/null 2>&1 || bash abc-halo/infra/sky/halo_container.sh
+  sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
+      || bash abc-halo/infra/sky/halo_container.sh   # a container left created-but-not-running is rebuilt (run one)
   [ "$STEP" = none ] || bash abc-halo/experiments/gemma-rl/run.sh $STEP
