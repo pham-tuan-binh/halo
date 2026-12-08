@@ -151,6 +151,15 @@ def stage_collect(cfg: dict, stage: Path) -> None:
         subprocess.run(["gcloud", "storage", "rsync", "-r", *excludes, src, str(local)], check=True)
     else:
         local = Path(src).resolve()
+    timelines = str(cfg["viewer_timelines"]).rstrip("/")
+    if timelines != str(
+        local / "episodes"
+    ):  # only the timelines: records and frames come from the source
+        only = ("-x", r".*/images/.*", "-x", r".*/episode\.json$", "-x", r".*/timeline\.json$")
+        subprocess.run(
+            ["gcloud", "storage", "rsync", "-r", *only, timelines, str(local / "episodes")],
+            check=True,
+        )
     for rel, want in cfg["source_sha256"].items():
         if _sha256(local / rel) != want:
             raise SystemExit(
