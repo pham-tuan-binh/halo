@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import os
 import random
 import statistics
 from pathlib import Path
@@ -74,6 +75,10 @@ def report(args: argparse.Namespace) -> None:
             "pass_var_groups": round(statistics.mean(len(set(g)) > 1 for g in passes), 3),
             "within_std": round(statistics.mean(statistics.pstdev(g) for g in rewards), 3),
             "turns": round(statistics.mean(e.get("turns") or 0 for g in gs for e in g), 2),
+            # Episodes the silent turn cap ended (not done(), not the physics budget).
+            "cap_share": round(
+                statistics.mean(e.get("terminal_reason") == "turn_budget" for g in gs for e in g), 3
+            ),
         }
     keys = [
         "groups",
@@ -84,6 +89,7 @@ def report(args: argparse.Namespace) -> None:
         "pass_var_groups",
         "within_std",
         "turns",
+        "cap_share",
     ]
     print("| task | " + " | ".join(keys) + " |")
     print("|---" * (len(keys) + 1) + "|")
@@ -134,13 +140,18 @@ def mix(args: argparse.Namespace) -> None:
 
 
 def cells(args: argparse.Namespace) -> None:
-    """The mix weights: each task's share of groups with reward variance (tasks with none are left out)."""
+    """The mix weights: each task's share of groups with reward variance. Tasks with none are left out, and so are
+    tasks whose episodes the turn cap ends more often than MIX_CAP_SHARE_MAX (unset: no limit): training on rows
+    that nearly all end at the cap rewards hurrying."""
     table = json.loads(args.table.read_text())
+    cap_max = (
+        float(os.environ["MIX_CAP_SHARE_MAX"]) if os.environ.get("MIX_CAP_SHARE_MAX") else None
+    )
     print(
         ",".join(
             f"{task}={row['var_groups']}"
             for task, row in sorted(table.items())
-            if row["var_groups"] > 0
+            if row["var_groups"] > 0 and (cap_max is None or row.get("cap_share", 0.0) <= cap_max)
         )
     )
 
