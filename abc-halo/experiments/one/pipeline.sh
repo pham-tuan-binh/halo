@@ -26,6 +26,7 @@ save() {  # save STAGE PATH...: copy the stage's outputs to the bucket, then mar
 # 0. The rows, hash-checked, with their image prefix rewritten to this host's copy (so NO_RELOCATE=1), and the image
 # folders they use, copied once per host onto the scratch volume the training container mounts.
 if [ ! -f "$DST/.copied" ]; then
+    T0=$(date +%s)
     mkdir -p "$DST/data"
     gcloud storage cp "$ROWS_SRC/train.jsonl" "$ROWS_SRC/validation.jsonl" "$DST/data/" --quiet || { log "rows copy failed"; exit 1; }
     (cd "$DST/data" && printf '%s  train.jsonl\n%s  validation.jsonl\n' "$TRAIN_SHA" "$VAL_SHA" | sha256sum -c) \
@@ -45,10 +46,16 @@ for path in sys.argv[1:3]:
 for f in sorted(folders):
     print(f)
 PY
+    # One `cp -I` streams its list nearly serially (27 files/s measured); P of them in parallel scale almost linearly
+    # (16 gave 276 files/s, about 100 MB/s, on one H100 host).
+    P=$(( $(nproc) / 2 )); [ "$P" -lt 8 ] && P=8; [ "$P" -gt 48 ] && P=48
     for parent in $(sed 's|/[^/]*$||' "$DST/folders.txt" | sort -u); do
-        mkdir -p "$DST/$parent"
-        grep "^$parent/[^/]*$" "$DST/folders.txt" | sed "s|^|$IMG_SRC/|" \
-            | gcloud storage cp -r -I "$DST/$parent/" --quiet || { log "image copy of $parent failed"; exit 1; }
+        mkdir -p "$DST/$parent" "$DST/chunks"
+        rm -f "$DST/chunks/"*
+        grep "^$parent/[^/]*$" "$DST/folders.txt" | sed "s|^|$IMG_SRC/|" | split -n r/$P - "$DST/chunks/c."
+        for c in "$DST/chunks/"c.*; do gcloud storage cp -r -I "$DST/$parent/" --quiet < "$c" > "$c.log" 2>&1 & done
+        wait
+        ! grep -qi error "$DST/chunks/"*.log || { log "image copy of $parent failed"; cat "$DST/chunks/"*.log | grep -i error | head -3; exit 1; }
     done
     python3 - "$DST/data/train.one.jsonl" "$DST/data/validation.one.jsonl" <<'PY' || { log "images missing"; exit 1; }
 import json, os, sys
@@ -59,7 +66,7 @@ print(f"missing images: {missing}")
 sys.exit(1 if missing else 0)
 PY
     touch "$DST/.copied"
-    log "data copied: $(wc -l < "$DST/folders.txt") folders"
+    log "data copied: $(wc -l < "$DST/folders.txt") folders, $(du -sh "$DST" | cut -f1), $(( $(date +%s) - T0 )) s"
 fi
 
 # run.sh's own exit code is not trusted (a finished job has exited 141 from a closed pipe); each stage is checked by
