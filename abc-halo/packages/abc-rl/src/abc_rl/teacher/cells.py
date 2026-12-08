@@ -351,9 +351,12 @@ class CellWriter:
         home: Reading | None,
         to_h: tuple[float, float, float],
         steps: list[tuple[float, float, float]],
+        rise: float | None = None,
     ) -> str:
         """One probe cell: the home pose (seen in the first image) is sighting 0; lower to
-        working height (image A, 1), step (image B, 2), step again (automatic view, 3)."""
+        working height (image A, 1), step (image B, 2), step again (automatic view, 3). With
+        ``rise`` the first move goes that far up from the start pose instead (a restored start,
+        where no height of the object is known yet)."""
         n = self.n
         lines = []
         if self.s.comments:
@@ -369,7 +372,8 @@ class CellWriter:
             )
         lines.append(f"s = {n['log']}[0]")
         dx, dy, z = to_h
-        lines.append(self.move(f"({_plus('s[0]', dx)}, {_plus('s[1]', dy)}, {fmt(z)})", grip="1.0"))
+        hz = fmt(z) if rise is None else f"min({_plus('s[2]', rise)}, 0.3)"
+        lines.append(self.move(f"({_plus('s[0]', dx)}, {_plus('s[1]', dy)}, {hz})", grip="1.0"))
         lines += self._log_view("A")
         lines.append(f"p = {n['log']}[-1]")
         lines.append(self.move(_offset("p", steps[0])))

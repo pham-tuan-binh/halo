@@ -107,6 +107,14 @@ def test_every_cell_style_compiles(seed):
             w.probe_fast(
                 Readings(), g(9), g(0), (0.0, -0.02, 0.11), [(0.1, 0.0, 0.0), (0.0, 0.1, 0.0)]
             ),
+            w.probe_fast(
+                Readings(),
+                g(9),
+                g(0),
+                (0.0, 0.0, 0.11),
+                [(0.03, 0.0, 0.0), (0.0, 0.03, 0.0)],
+                rise=0.03,
+            ),
             w.lift(0.1),
             w.regrasp(0.07),
             w.carry(Readings(), 4, g(4), g(5), Reading("gh", "height", (0.04,), (0.04,)), 0.15),

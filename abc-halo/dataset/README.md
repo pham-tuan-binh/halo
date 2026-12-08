@@ -29,7 +29,10 @@ The eight steps, and the function that does each:
    - settled successes, and honest give-ups after a real attempt, at most 10 % per rung × family;
    - at most 5 checks per pickup approach;
    - no recovery that re-read an object that had already moved;
-   - no assert, no check without a correcting branch, no claim without a live check.
+   - no assert, no check without a correcting branch, no claim without a live check;
+   - no number the model has not seen (`select.privileged_numbers`): before the object's height is first
+     measured, no literal height equal to its true top plus a teacher constant, and no plan stating a
+     distance in cm to an object (a restored start's first cell rises from the start pose instead).
 8. **Cut into training examples.** `rows.make_rows`: one row per kept episode under the training contract;
    exact Gemma tokens; rows over the token limit or reading an image past the image cap are dropped.
    `rows.make_perception` adds the perception questions, and `rows.split_by_seed` writes

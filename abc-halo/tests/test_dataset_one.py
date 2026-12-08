@@ -11,7 +11,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dataset.draw import draw_specs  # noqa: E402
-from dataset.select import checks_per_approach, content_problems, outcome  # noqa: E402
+from dataset.select import (  # noqa: E402
+    checks_per_approach,
+    content_problems,
+    outcome,
+    privileged_numbers,
+)
 
 CFG = {
     "generator_seed": 7,
@@ -113,6 +118,44 @@ def test_the_content_scan_refuses_asserts_one_sided_checks_and_unchecked_claims(
     assert content_problems(["done('Holding the cube.')"]) == ["claim without a live check"]
     good = "w = getattr(robot.state(), ARM).gripper_width_m\nif w > 0.005:\n    done('Holding it.')\nelse:\n    done('x')"
     assert content_problems([good]) == []
+
+
+def _probe_doc(cell: str, plan: str, top: float = 0.0447) -> dict:
+    episode = {
+        "target": {"top_z_m": top},
+        "params": {"work_h_m": 0.11, "above_m": 0.075, "servo_above_m": 0.035},
+    }
+    first = {"episode": episode, "readings": [{"kind": "object", "value": [295, 517]}]}
+    return {
+        "turns": [
+            {"input_cell": cell, "policy_output": {"raw_text": plan, "teacher": first}},
+            {
+                "input_cell": "go((p[0], p[1], 0.08))",  # after the height reading: allowed
+                "policy_output": {
+                    "raw_text": "8 cm above its top",
+                    "teacher": {"readings": [{"kind": "height", "value": [0.045]}]},
+                },
+            },
+        ]
+    }
+
+
+def test_the_scan_flags_heights_and_distances_the_model_has_not_measured():
+    # the bulk-36k first cell: probe height = true top + servo_above, and a metric offset in the plan
+    leak = _probe_doc(
+        "s = track[0]\ngo((s[0], s[1], 0.08), grip=1.0)",
+        "In this view the left gripper is 2 cm to its left, 8 cm above its top.",
+    )
+    assert [p.split(" ")[0] for p in privileged_numbers(leak)] == ["height", "metric"]
+    # the fixed first cell: a rise from the start pose, a situation in image terms
+    fixed = _probe_doc(
+        "s = track[0]\ngo((s[0], s[1], min(s[2] + 0.03, 0.3)), grip=1.0)",
+        "In the first image the left grasp point appears left of and above the bottle.",
+    )
+    assert privileged_numbers(fixed) == []
+    # the configured working height is no leak even when it equals top + a constant
+    assert privileged_numbers(_probe_doc("go((s[0], s[1], 0.11))", "", top=0.035)) == []
+    assert privileged_numbers(_probe_doc("go((s[0], s[1], 0.115))", "", top=0.04))
 
 
 def _turn(cell="", stdout="", wrist=(), readings=()):

@@ -3,7 +3,8 @@
 Episode rules (in order, the first failed one is the recorded reason): the episode ran; it ended in a settled
 success or an honest give-up after a real attempt; no pickup approach took more than ``max_checks_per_approach``
 check turns; no recovery re-read an object that had moved more than ``max_object_move_before_reread_m``; every
-executed cell passes the content scan. Then honest give-ups are capped at ``give_up_share`` of the successes of
+executed cell passes the content scan, and no number comes from what the model has not seen
+(``privileged_numbers``). Then honest give-ups are capped at ``give_up_share`` of the successes of
 their rung x family. The token limit and the image cap apply to rendered rows (``rows.py``).
 """
 
@@ -23,6 +24,15 @@ REAL_ATTEMPT = ("slipped", "rests ", "no longer in", "closed to", "outside ", "n
 APPROACH_ENDS = ("wrist_grasp", "grasp", "lifted")
 _ASSERT = re.compile(r"^\s*assert\b", re.M)
 _CLAIM = re.compile(r"done\(f?['\"](Holding|Placed|Touching)")
+#: A literal height: the third element of a position tuple, ``(x, y, 0.085)``.
+_LITERAL_Z = re.compile(r"\(\s*[^(),]+,\s*[^(),]+,\s*(\d+\.\d+)\s*\)")
+#: A distance in a plan, in metric units, from the gripper to an object ("2 cm to its left").
+_METRIC_OFFSET = re.compile(
+    r"\d+(?:\.\d+)? cm (?:short of|past|to its (?:left|right)|above its top|below its top)"
+)
+#: Teacher constants a height may be built from (m): a literal equal to the object's true top plus one of
+#: these, written before the object's height was measured, is a privileged number.
+_HEIGHT_PARAMS = ("above_m", "servo_above_m", "tol_hover_m", "tol_m", "lift_m")
 
 
 def settled_success(rec: dict[str, Any]) -> bool:
@@ -74,9 +84,33 @@ def content_problems(cells: list[str]) -> list[str]:
     return bad
 
 
-def episode_cells(out: Path, episode: str) -> list[str]:
-    doc = json.loads((out / "episodes" / episode / "episode.json").read_text())
-    return [t.get("input_cell") or "" for t in doc.get("turns") or []]
+def privileged_numbers(doc: dict[str, Any]) -> list[str]:
+    """Numbers the model could not have derived: in the turns before the object's height is first
+    measured, a literal in the cell equal to the object's true top plus a teacher constant, or a metric
+    distance to an object in the plan (the image scale is unknown before the probe)."""
+    turns = doc.get("turns") or []
+    teacher = [(t.get("policy_output") or {}).get("teacher") or {} for t in turns]
+    episode = next((te.get("episode") for te in teacher if te.get("episode")), None) or {}
+    top = (episode.get("target") or {}).get("top_z_m")
+    params = episode.get("params") or {}
+    offsets = [float(params[k]) for k in _HEIGHT_PARAMS if k in params]
+    bad = []
+    for t, te in zip(turns, teacher, strict=True):
+        if any(r.get("kind") == "height" for r in te.get("readings") or []):
+            break
+        if top is not None:
+            for lit in _LITERAL_Z.findall(t.get("input_cell") or ""):
+                v = float(lit)
+                # heights are written on a 5 mm grid; the configured working height is no leak
+                if v != params.get("work_h_m") and any(
+                    abs(v - (top + c)) <= 0.0026 for c in offsets
+                ):
+                    bad.append(f"height {lit} = object top + a constant before any height reading")
+        text = ((t.get("policy_output") or {}).get("raw_text") or "").partition("```")[0]
+        m = _METRIC_OFFSET.search(text)
+        if m:
+            bad.append(f"metric offset before the probe: '{m.group(0)}'")
+    return bad
 
 
 def select_episodes(
@@ -104,7 +138,10 @@ def select_episodes(
         ):
             reason = "object moved before the re-read"
         else:
-            problems = content_problems(episode_cells(out, rec["id"]))
+            doc = json.loads((out / "episodes" / rec["id"] / "episode.json").read_text())
+            problems = content_problems(
+                [t.get("input_cell") or "" for t in doc.get("turns") or []]
+            ) + privileged_numbers(doc)
             reason = f"content: {problems[0]}" if problems else None
         if kind != "not_played":
             seen.add(pair)

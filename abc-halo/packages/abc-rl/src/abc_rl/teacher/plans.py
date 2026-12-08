@@ -22,6 +22,11 @@ _AXIS_WORDS = {
 }
 
 
+def _flat(text: str) -> str:
+    """A region phrase without its own parenthesis, so it can sit inside a sentence."""
+    return text.replace(" (", ", ").replace(")", "")
+
+
 class Phrases:
     """Seeded phrase choices for one episode."""
 
@@ -285,23 +290,28 @@ class Phrases:
             ]
         )
 
-    def situation(self, arm: str, where: str, height: str) -> str:
+    def situation(self, arm: str, where: str, designator: str) -> str:
+        """The start, in image terms: where the grasp point appears relative to the target."""
+        if not where:
+            return f"In the first image the {arm} grasp point appears right over {designator}."
         return self.pick(
             [
-                f"In this view the {arm} gripper is {where}, {height}.",
-                f"Starting from here: the {arm} gripper sits {where}, {height}.",
-                f"The top view shows the {arm} gripper {where}, {height}.",
+                f"In the first image the {arm} grasp point appears {where} {designator}.",
+                f"The first image shows the {arm} grasp point {where} {designator}.",
             ]
         )
 
+    def situation_unseen(self, arm: str, designator: str) -> str:
+        return f"The {arm} gripper starts somewhere near {designator}."
+
     def local_probe(
-        self, target_at: str, gripper_at: str | None, z_m: float, steps: list[str]
+        self, target_at: str, gripper_at: str | None, rise_m: float, steps: list[str]
     ) -> str:
         g = f" and the gripper at {gripper_at}" if gripper_at else ""
         return self.pick(
             [
-                f"I read the target at {target_at}{g}. I have no map of this view yet, so one short local probe: go to {z_m * 100:.1f} cm (image A), then {steps[0]} (image B) and {steps[1]}; three nearby sightings give the local scale, then I correct.",
-                f"Target at {target_at}{g}. Before correcting I measure the local image scale with small known moves: down or up to {z_m * 100:.1f} cm (A), {steps[0]} (B), {steps[1]}.",
+                f"I read the target at {target_at}{g}. I have no map of this view yet and do not know the object's height, so one short local probe: rise {rise_m * 100:.0f} cm from where the gripper starts (image A), then {steps[0]} (image B) and {steps[1]}; three nearby sightings give the local scale, then I correct.",
+                f"Target at {target_at}{g}. Before correcting I measure the local image scale with small known moves, starting {rise_m * 100:.0f} cm above the start pose to stay clear of the object: (A), {steps[0]} (B), {steps[1]}.",
             ]
         )
 
@@ -343,16 +353,25 @@ class Phrases:
     def carried(self, designator: str, earlier: str) -> str:
         return self.pick(
             [
-                f"{designator[0].upper() + designator[1:]} has not moved, so its reading from the earlier clear view ({earlier}) stands; only the gripper is re-read.",
+                f"{designator[0].upper() + designator[1:]} has not moved, so its reading from the earlier clear view stands, {earlier}; only the gripper is re-read.",
                 f"The target is static: I keep {earlier} for {designator} from the clear view and re-read the gripper.",
                 f"Nothing has disturbed {designator}; I carry its earlier reading {earlier} forward and read only where the gripper is now.",
             ]
         )
 
+    def reread_compare(self, designator: str, before: str, now: str, same: bool) -> str:
+        """After a negative wrist call: the fresh reading against the one the approach used."""
+        if same:
+            return f"Fresh look: {designator} reads {now}, the same as before, so the reading was right and the miss came from where the move landed; I correct from this view."
+        return f"Fresh look: {designator} reads {now}, not {before} as I had it, so that earlier reading was off; I correct from this one."
+
+    def goal_covered(self, earlier: str) -> str:
+        return f"The gripper is over the goal spot now, so I keep the goal's reading from the earlier, separated view: {earlier}."
+
     def occluded(self, designator: str, earlier: str) -> str:
         return self.pick(
             [
-                f"The gripper now hides most of {designator}, so I keep the reading from the earlier, separated view ({earlier}).",
+                f"The gripper now hides most of {designator}, so I keep the reading from the earlier, separated view: {earlier}.",
                 f"{designator[0].upper() + designator[1:]} is under the gripper in this image; its earlier reading {earlier} stands.",
             ]
         )
@@ -374,7 +393,7 @@ class Phrases:
         )
         return self.pick(
             [
-                f"{designator[0].upper() + designator[1:]} is held. The goal ({region}) is at {goal_at} in this view, {h}; the gripper reads {gripper_at}. The cell refits the map from {pairs} pose-reading pairs and carries it there at {z_m * 100:.0f} cm.",
+                f"{designator[0].upper() + designator[1:]} is held. The goal, {_flat(region)}, is at {goal_at} in this view, {h}; the gripper reads {gripper_at}. The cell refits the map from {pairs} pose-reading pairs and carries it there at {z_m * 100:.0f} cm.",
                 f"Holding {designator}. Goal {region}: centre at {goal_at}, {h}. Gripper at {gripper_at}; refit from {pairs} pairs, then carry at {z_m * 100:.0f} cm.",
             ]
         )
@@ -445,8 +464,8 @@ class Phrases:
         )
         return self.pick(
             [
-                f"The wrist image {where}, so closing now would miss and my target reading must be off. I rise to the hover height and read the target afresh in the top view.",
-                f"Not lined up: the wrist camera {where}. Back up to the hover height and re-read the target in the top image instead of trusting the earlier reading.",
+                f"The wrist image {where}, so closing now could miss: either my target reading or where the last move landed is off. I rise to the hover height and read the target afresh in the top view.",
+                f"Not lined up: the wrist camera {where}. Back up to the hover height and read the target again in the top image, to see whether the reading or the landing was off.",
             ]
         )
 

@@ -57,6 +57,8 @@ RUNGS = ("reach_above", "reach", "touch", "grasp_lift", "carry_to", "full")
 #: camera (percept: < 50 % visible in 60 % of states at 2.5 cm hover): keep the earlier reading.
 _OCCLUDED_M = 0.05
 UNREACHABLE_MARK = "cannot reach:"
+#: A restored start's first move: this far up from the start pose (no object height is known yet).
+_LOCAL_PROBE_RISE_M = 0.03
 #: Wrist-image pixels (640x480) of the target between the fingers for "between", and anywhere in
 #: the image for "seen": the segmentation thresholds behind a wrist reading.
 _WRIST_BETWEEN_PX = 200
@@ -475,11 +477,13 @@ class TeacherPolicy:
 
     # ------------------------------------------------------------------ turns
     def _local_probe_plan(self) -> None:
-        """From a restored state: go to just above the object's top here, then two small known
-        steps toward the target, so one cell gives a local map (privileged reachability check)."""
+        """From a restored state: rise 3 cm from the start pose, then two small known steps toward the
+        target, so one cell gives a local map (privileged reachability check)."""
         start = np.asarray(self.oracle.tool(self.arm))
         c = np.asarray(self.target.center)
-        z = _grid(self.noise.height(self.target.top_z_m) + self.params["servo_above_m"])
+        # 3 cm above where the grasp point starts (the robot state the model sees), never a height
+        # taken from the object: nothing about the object has been measured yet.
+        z = min(float(start[2]) + _LOCAL_PROBE_RISE_M, 0.30)
         self.derived.append(z)
         sx = 1.0 if c[0] > start[0] else -1.0
         sy = 1.0 if c[1] > start[1] else -1.0
@@ -574,44 +578,37 @@ class TeacherPolicy:
             [self.say.step_words(a, sum(st)) for a, st in flat],
         )
         off = self.probe["offset"]
+        rise = None
         if self.restored:
+            rise = _LOCAL_PROBE_RISE_M
             plan = (
-                self._situation()
+                self._situation(t.value, home.value if home else None)
                 + " "
                 + self.say.local_probe(
                     self._coords(self.target_reading),
                     self._coords(home.value) if home else None,
-                    off[2],
+                    rise,
                     [self.say.step_words(a, sum(st)) for a, st in flat],
                 )
             )
-            cell = self.writer.probe_fast(
-                r, t, home, (off[0], off[1], off[2]), [st for _, st in flat]
-            )
-        else:
-            cell = self.writer.probe_fast(
-                r, t, home, (off[0], off[1], off[2]), [st for _, st in flat]
-            )
+        cell = self.writer.probe_fast(
+            r, t, home, (off[0], off[1], off[2]), [st for _, st in flat], rise=rise
+        )
         self.phase = "go"
         return plan, cell
 
-    def _situation(self) -> str:
-        """What the camera shows of the start: the gripper's place relative to the target."""
-        p = np.asarray(self.oracle.tool(self.arm))
-        c = np.asarray(self.target.center)
-        dx, dy = (c[:2] - p[:2]) * 100
-        up = (p[2] - self.target.top_z_m) * 100
+    def _situation(self, target_uv: tuple, gripper_uv: tuple | None) -> str:
+        """What the first image shows, in image terms only: where the grasp point appears relative
+        to the target (both read in this image); no distance before a map is measured."""
+        if gripper_uv is None:
+            return self.say.situation_unseen(self.arm, self.designator)
+        du, dv = gripper_uv[0] - target_uv[0], gripper_uv[1] - target_uv[1]
         parts = []
-        if abs(dx) >= 1:
-            parts.append(
-                f"about {abs(dx):.0f} cm {'short of' if dx > 0 else 'past'} {self.designator}"
-            )
-        if abs(dy) >= 1:
-            parts.append(f"{abs(dy):.0f} cm to its {'right' if dy > 0 else 'left'}")
-        if not parts:
-            parts.append(f"almost over {self.designator}")
-        where = f"{up:.0f} cm above its top" if up >= 0 else f"{-up:.0f} cm below its top"
-        return self.say.situation(self.arm, ", ".join(parts), where)
+        if abs(du) > 30:
+            parts.append("left of" if du < 0 else "right of")
+        if abs(dv) > 30:
+            parts.append("above" if dv < 0 else "below")
+        return self.say.situation(self.arm, " and ".join(parts), self.designator)
 
     def _turn_probe2(self, obs: Observation, r: Readings) -> tuple[str, str]:
         g0, g1 = self._read_gripper(0), self._read_gripper(1)
@@ -638,7 +635,10 @@ class TeacherPolicy:
         if self.rng.random() < self.config.reread_target_prob:
             first = np.asarray(self.target_reading, float)
             target = self._read_target()
-            self.target_reading = tuple((first + np.asarray(target.value, float)) / 2)
+            # both readings were stated in whole grid units; so is their average
+            self.target_reading = tuple(
+                int(round(v)) for v in (first + np.asarray(target.value, float)) / 2
+            )
         height = self._read_height()
         new_yaw = None
         angle = None
@@ -852,6 +852,7 @@ class TeacherPolicy:
             self.config.keep_occluded_target and self.oracle.target_error_m(self.arm) < _OCCLUDED_M
         )
         fresh = (self.config.verify_reread_target and self.phase == "verify") or self.reread_next
+        recovery, before = self.reread_next, self.target_reading
         if self.reread_next:
             # How far the object moved since the reset when a recovery re-reads it (selection drops
             # recoveries whose object was pushed before the fresh look).
@@ -881,6 +882,15 @@ class TeacherPolicy:
             words,
             fresh=t is not None,
         )
+        if recovery and t is not None and before is not None:
+            moved = math.dist(before, t.value)
+            plan = (
+                self.say.reread_compare(
+                    self.designator, self._coords(before), self._coords(t.value), moved <= 15
+                )
+                + " "
+                + plan
+            )
         if hidden:
             self.events.append("target_kept_occluded")
             plan = (
@@ -1137,7 +1147,7 @@ class TeacherPolicy:
             fresh=goal is not None,
         )
         if hidden:
-            plan = self.say.occluded("the goal", self._coords(self.goal_reading)) + " " + plan
+            plan = self.say.goal_covered(self._coords(self.goal_reading)) + " " + plan
         elif carried:
             plan = self.say.carried("the goal", self._coords(self.goal_reading)) + " " + plan
         cell = self.writer.check(

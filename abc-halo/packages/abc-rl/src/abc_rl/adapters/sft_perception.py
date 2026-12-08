@@ -198,7 +198,7 @@ def perception_rows(
     max_turns: int,
     image_prefix: str,
     per_turn: int,
-    absent_pool: list[str],
+    absent_pool: dict[str, list[str]] | list[str],
     seed: int,
     kinds: Sequence[str] | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
@@ -259,7 +259,12 @@ def perception_rows(
         while len(chosen) < per_turn + at_check and pool:
             kind = rng.choices(pool, weights=[weights[x] for x in pool])[0]
             pool.remove(kind)
-            qa = _qa(kind, truths, rng, absent_pool)
+            pool = (
+                absent_pool.get(_scene(episode), [])
+                if isinstance(absent_pool, dict)
+                else absent_pool
+            )
+            qa = _qa(kind, truths, rng, pool)
             if qa is None:
                 continue
             chosen.append(kind)
@@ -292,14 +297,20 @@ def perception_rows(
     return rows, used_all
 
 
-def label_pool(episodes: Sequence[dict[str, Any]]) -> list[str]:
-    """Every object name seen in any episode's truths (negatives draw from it)."""
-    names = set()
+def _scene(episode: dict[str, Any]) -> str:
+    """The scene an episode is set in: its task without the rung (``spell.reach`` -> ``spell``)."""
+    return str(episode.get("task", "")).split(".")[0]
+
+
+def label_pool(episodes: Sequence[dict[str, Any]]) -> dict[str, list[str]]:
+    """Every object name seen in each scene's truths: an "absent" question names an object of the
+    same kind of scene, never one that cannot be there (a bin's bottle in a scene with no bin)."""
+    names: dict[str, set[str]] = defaultdict(set)
     for ep in episodes:
         for t in ep.get("turns") or []:
             for x in ((t.get("policy_output") or {}).get("teacher") or {}).get("image_truth") or []:
-                names.update(x.get("labels") or [])
-    return sorted(names)
+                names[_scene(ep)].update(x.get("labels") or [])
+    return {k: sorted(v) for k, v in sorted(names.items())}
 
 
 def blind_baseline(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
