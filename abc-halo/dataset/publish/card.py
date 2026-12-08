@@ -100,6 +100,7 @@ def write_card(cfg: dict[str, Any], stage: Path) -> None:
     sft_bytes = sum(f.stat().st_size for f in (hub / "sft").glob("*.parquet"))
     ep = rep["episodes"]
     con = val["contamination"]
+    col = val["episode_id_collisions"]
     ept = val["eval_prompt_text_in_training"]
     items = conv["eval_items"]
     toks = rep["tokens"]
@@ -187,7 +188,13 @@ off the object and the next turn re-read the target and re-approached), `empty_c
 back empty and the next turn reopened and looked again), `perception` (one image and one question about it; the
 wrist questions have `question = "wrist_between"`).
 
-The generator played {_fmt(ep["played"])} of {_fmt(ep["drawn"])} drawn episodes (outcomes: {", ".join(f"{k} {_fmt(v)}" for k, v in ep["outcomes"].items())}).
+The generator drew {_fmt(col["specs"])} episode specs. {_fmt(col["ids_written_by_more_than_one_spec"])} episode ids were
+written by more than one spec (a scene that could not be built gets a new seed, and the new seed can give another spec's
+id), so {_fmt(col["specs_lost_to_a_collision"])} specs left no episode of their own and {_fmt(col["distinct_episode_ids"])}
+distinct episodes remain; the generator keeps the last record of each id. {_fmt(col["collided_ids_behind_published_rows"])}
+of the collided ids are behind published rows, and for {_fmt(col["folder_is_the_last_record"])} of them the episode folder
+the rows were cut from is the same play as that last record (summaries compared field for field). Of the distinct
+episodes, {_fmt(ep["played"])} were played (outcomes: {", ".join(f"{k} {_fmt(v)}" for k, v in ep["outcomes"].items())}).
 Tokens per action row: median {_fmt(toks["action"]["median"])}, 95th percentile {_fmt(toks["action"]["p95"])}, maximum
 {_fmt(toks["action"]["max"])}. Wrist questions: {_fmt(wq["rows"])} rows, negative share {wq["negative_share"]}.
 Pre-close wrist verdicts in the action rows: {neg.get("negative", "n/a")} negative of {neg.get("decisions", "n/a")}.

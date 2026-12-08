@@ -6,6 +6,9 @@
 repo_id: pham-tuan-binh/abc-halo-teacher-one   # the card's load snippet; upload.py refuses any other --repo
 source: gs://abc-teacher-v6-0/teacher-one/bulk-36k   # generate.sh's OUT (a local folder or gs://)
 generator_config: dataset/teacher.yaml               # the config the card's regenerate command names
+source_sha256:              # the files the model is trained on (the teacher's handoff); collect refuses others
+  data/train.jsonl: 39108365a92f6de570f3cce2ade31ae78aca4b40cf9e821aadc9cb3889901601
+  data/validation.jsonl: f6096be8ca688f454edffd6906fc8d75142db40a332ce9ca1d14f255768eeefc
 
 shards:
   max_bytes: 500000000        # bytes per Parquet file (the Hub viewer and streaming read pieces of it)

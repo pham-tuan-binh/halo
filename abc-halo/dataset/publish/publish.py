@@ -150,9 +150,14 @@ def stage_collect(cfg: dict, stage: Path) -> None:
         subprocess.run(["gcloud", "storage", "rsync", "-r", *excludes, src, str(local)], check=True)
     else:
         local = Path(src).resolve()
+    for rel, want in cfg["source_sha256"].items():
+        if _sha256(local / rel) != want:
+            raise SystemExit(
+                f"{rel}: sha256 differs from the config's {want}; not the handed-over training set"
+            )
     (stage / "work").mkdir(parents=True, exist_ok=True)
     (stage / "work/source.json").write_text(
-        json.dumps({"source": src, "local": str(local)}, indent=1)
+        json.dumps({"source": src, "local": str(local), "sha256": cfg["source_sha256"]}, indent=1)
     )
     items = stage / "work/eval_items"
     for name, it in cfg["eval_items"]["splits"].items():
@@ -332,6 +337,10 @@ def _write_episodes(
                 "state_timeline": (ep / "state_timeline.bin.gz").read_bytes(),
                 "state_timeline_index": (ep / "state_timeline.json").read_text(),
             }
+        )
+    if len({r["episode"] for r in out}) != len(out):
+        raise SystemExit(
+            "two episode rows share an episode id: the episodes config needs one row per episode"
         )
     files, where = {}, {}
     for split in splits:
@@ -604,6 +613,36 @@ def _scan_meta(path: Path) -> list[dict]:
     return [{k: v for k, v in json.loads(line).items() if k != "messages"} for line in path.open()]
 
 
+def _collisions(source: Path, metas: list[dict]) -> dict[str, Any]:
+    """Episode ids that more than one spec wrote (a seed re-draw can land on another spec's id): the folder keeps
+    one play, the generator reads the last record. Every published row from such an id must come from a folder
+    that is the play of that last record, else its selection verdict belongs to another play."""
+    by_id: dict[str, list[dict]] = collections.defaultdict(list)
+    for r in _jsonl(source / "episodes.jsonl"):
+        by_id[r.get("id")].append(r)
+    dup = {k: v for k, v in by_id.items() if len(v) > 1}
+    hit = sorted({m["episode"] for m in metas} & set(dup))
+    matches_last, matches_other, matches_none = [], [], []
+    for ep in hit:
+        folder = json.loads((source / "episodes" / ep / "episode.json").read_text())["summary"]
+        same = [
+            json.dumps(r["summary"], sort_keys=True) == json.dumps(folder, sort_keys=True)
+            for r in dup[ep]
+        ]
+        (matches_last if same[-1] else matches_other if any(same) else matches_none).append(ep)
+    return {
+        "specs": sum(len(v) for v in by_id.values()),
+        "distinct_episode_ids": len(by_id),
+        "ids_written_by_more_than_one_spec": len(dup),
+        "specs_lost_to_a_collision": sum(len(v) - 1 for v in dup.values()),
+        "collided_ids_behind_published_rows": len(hit),
+        "folder_is_the_last_record": len(matches_last),
+        "folder_is_another_record": matches_other,
+        "folder_matches_no_record": matches_none,
+        "ok": not matches_other and not matches_none,
+    }
+
+
 def _contamination(metas: list[dict], items: dict[str, list[dict]], source: Path) -> dict[str, Any]:
     """Training episodes against the eval items, on (scene, seed): the scene a task builds and the seed that
     draws it (an episode's start, perturbation and objects all follow from them)."""
@@ -752,6 +791,7 @@ def stage_validate(cfg: dict, stage: Path, workers: int) -> None:
         "ok": all(a == b for a, b in counts.values()),
     }
 
+    checks["episode_id_collisions"] = _collisions(source, metas)
     checks["contamination"] = _contamination(metas, items, source)
     gen = source / "contamination.json"
     checks["contamination"]["generator_check"] = (
