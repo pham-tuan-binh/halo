@@ -100,6 +100,7 @@ def write_card(cfg: dict[str, Any], stage: Path) -> None:
     sft_bytes = sum(f.stat().st_size for f in (hub / "sft").glob("*.parquet"))
     ep = rep["episodes"]
     con = val["contamination"]
+    commit = (hub / "generator/code-commit.txt").read_text().strip()
     col = val["episode_id_collisions"]
     cl, ck = rep["closes_teacher_all_played"], rep["closes_in_kept_rows"]
     ept = val["eval_prompt_text_in_training"]
@@ -296,8 +297,10 @@ bash abc-halo/dataset/generate.sh abc-halo/dataset/teacher.yaml OUT             
 python -m dataset.publish.publish dataset/publish/publish.yaml STAGE   # from abc-halo/: this repository's files
 ```
 
-Episode i is drawn from the generator seed and i alone, so a run reproduces the same specs; the generator's commit is
-in `generator/`.
+Episode i is drawn from the generator seed and i alone, so a run reproduces the same specs. These files were made
+by generator commit `{commit}` (`generator/code-commit.txt`; the config as run is `generator/config-as-run.yaml`). {_fmt(conv["episodes"]["records_from_revised"])} of the {_fmt(sum(conv["episodes"]["rows"].values()))}
+episode records in `episodes` are the generator's revised records (`revised/`), the plan text the rows were rendered
+from; the rest were not revised.
 
 ## Load it
 

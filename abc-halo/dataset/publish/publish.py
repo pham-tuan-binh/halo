@@ -309,7 +309,7 @@ def _write_episodes(
     """One row per episode that became an action row: its record, its state timeline and where its frames are."""
     records = {r["id"]: r for r in _jsonl(source / "episodes.jsonl")}
     out = []
-    redactions = 0
+    redactions = from_revised = 0
     for meta in rows_meta:
         if _row_kind(meta) != "episode":
             continue
@@ -319,8 +319,11 @@ def _write_episodes(
                 raise SystemExit(
                     f"{ep / f} is missing: the viewer needs every kept episode's record and timeline"
                 )
-        doc, n = _redact((ep / "episode.json").read_text(), prefix)
+        # The record the row was rendered from: the generator's revised plans when it revised them.
+        revised = source / "revised" / meta["episode"] / "episode.json"
+        doc, n = _redact((revised if revised.exists() else ep / "episode.json").read_text(), prefix)
         redactions += n
+        from_revised += revised.exists()
         rec = records[meta["episode"]]
         out.append(
             {
@@ -379,6 +382,7 @@ def _write_episodes(
     return {
         "rows": {s: sum(r["split"] == s for r in out) for s in splits},
         "redactions": redactions,
+        "records_from_revised": from_revised,
     }
 
 
@@ -431,6 +435,7 @@ def _copy_generator_files(cfg: dict, source: Path, hub: Path) -> list[str]:
         "contamination.json",
         "config-as-run.yaml",
         "code-commit.txt",
+        "handoff.json",
     ):
         if (source / rel).exists():
             shutil.copyfile(source / rel, d / Path(rel).name)
