@@ -3,8 +3,9 @@
 Episode rules (in order, the first failed one is the recorded reason): the episode ran; it ended in a settled
 success or an honest give-up after a real attempt; no pickup approach took more than ``max_checks_per_approach``
 check turns; no recovery re-read an object that had moved more than ``max_object_move_before_reread_m``; every
-executed cell passes the content scan, and no number comes from what the model has not seen
-(``privileged_numbers``). Then honest give-ups are capped at ``give_up_share`` of the successes of
+executed cell passes the content scan, no number comes from what the model has not seen
+(``privileged_numbers``), and no re-read is called the same as a different earlier reading
+(``misstated_rereads``). Then honest give-ups are capped at ``give_up_share`` of the successes of
 their rung x family. The token limit and the image cap apply to rendered rows (``rows.py``).
 """
 
@@ -84,6 +85,44 @@ def content_problems(cells: list[str]) -> list[str]:
     return bad
 
 
+_XY = r"(?:image coordinates )?(?:\((\d+), (\d+)\)|x=(\d+), y=(\d+))"
+#: The re-read after a negative wrist call, when it calls the fresh reading the same as the earlier one.
+_SAME_REREAD = re.compile(
+    r"Read again from the top view, .+? is at " + _XY + r", the same as before"
+)
+#: Where a plan states the target reading the approach uses.
+_TARGET_STATED = re.compile(
+    r"(?:earlier reading|separated view:|target|stands,|I read the target at|Target at) " + _XY
+)
+
+
+def _xy(groups: tuple) -> tuple[int, int]:
+    a, b = [int(v) for v in groups if v][:2]
+    return a, b
+
+
+def misstated_rereads(doc: dict[str, Any]) -> list[str]:
+    """A re-read that says "the same as before" while its numbers differ from the target reading
+    the plans stated last: the stated cause would not match the stated readings."""
+    texts = [
+        ((t.get("policy_output") or {}).get("raw_text") or "").partition("```")[0]
+        for t in doc.get("turns") or []
+    ]
+    bad = []
+    for i, text in enumerate(texts):
+        m = _SAME_REREAD.search(text)
+        if not m:
+            continue
+        before = None
+        for earlier in texts[:i]:
+            for s in _TARGET_STATED.finditer(earlier):
+                before = _xy(s.groups())
+        now = _xy(m.groups())
+        if before is not None and before != now:
+            bad.append(f"re-read {now} called the same as {before}")
+    return bad
+
+
 def privileged_numbers(doc: dict[str, Any]) -> list[str]:
     """Numbers the model could not have derived: in the turns before the object's height is first
     measured, a literal in the cell equal to the object's true top plus a teacher constant, or a metric
@@ -139,9 +178,11 @@ def select_episodes(
             reason = "object moved before the re-read"
         else:
             doc = json.loads((out / "episodes" / rec["id"] / "episode.json").read_text())
-            problems = content_problems(
-                [t.get("input_cell") or "" for t in doc.get("turns") or []]
-            ) + privileged_numbers(doc)
+            problems = (
+                content_problems([t.get("input_cell") or "" for t in doc.get("turns") or []])
+                + privileged_numbers(doc)
+                + misstated_rereads(doc)
+            )
             reason = f"content: {problems[0]}" if problems else None
         if kind != "not_played":
             seen.add(pair)

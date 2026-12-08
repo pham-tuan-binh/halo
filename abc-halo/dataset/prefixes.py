@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .select import content_problems, privileged_numbers
+from .select import content_problems, misstated_rereads, privileged_numbers
 
 _GAP = re.compile(r"finger gap \(mm\): ([0-9.]+)")
 
@@ -84,8 +84,11 @@ def _clean(turns: list[dict[str, Any]], allow_stale_first_reading: bool = False)
                 abs(float(a) - float(b)) > tol for a, b in zip(value, truth, strict=True)
             ):
                 return False
-    return not content_problems([t.get("input_cell") or "" for t in turns]) and not (
-        privileged_numbers({"turns": turns})
+    doc = {"turns": turns}
+    return not (
+        content_problems([t.get("input_cell") or "" for t in turns])
+        or privileged_numbers(doc)
+        or misstated_rereads(doc)
     )
 
 

@@ -14,6 +14,7 @@ from dataset.draw import draw_specs  # noqa: E402
 from dataset.select import (  # noqa: E402
     checks_per_approach,
     content_problems,
+    misstated_rereads,
     outcome,
     privileged_numbers,
 )
@@ -156,6 +157,23 @@ def test_the_scan_flags_heights_and_distances_the_model_has_not_measured():
     # the configured working height is no leak even when it equals top + a constant
     assert privileged_numbers(_probe_doc("go((s[0], s[1], 0.11))", "", top=0.035)) == []
     assert privileged_numbers(_probe_doc("go((s[0], s[1], 0.115))", "", top=0.04))
+
+
+def test_a_re_read_called_the_same_must_state_the_same_numbers():
+    def doc(now: str) -> dict:
+        texts = [
+            "The gripper now hides most of the apple, so I keep the reading from the earlier, "
+            "separated view: x=359, y=566.",
+            "Not lined up: the wrist camera shows the apple, but not between the fingers.",
+            f"Read again from the top view, the apple is at {now}, the same as before, so the "
+            "reading was right and the miss came from where the move landed.",
+        ]
+        return {"turns": [{"policy_output": {"raw_text": t}} for t in texts]}
+
+    assert misstated_rereads(doc("(372, 563)")) == [
+        "re-read (372, 563) called the same as (359, 566)"
+    ]
+    assert misstated_rereads(doc("image coordinates (359, 566)")) == []
 
 
 def _turn(cell="", stdout="", wrist=(), readings=()):
