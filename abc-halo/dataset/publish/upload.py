@@ -82,7 +82,14 @@ def main() -> None:
         ("eval_items", "fixed_eval", "eval_items/fixed_eval.parquet"),
         ("general_check", "items", "general_check/items.parquet"),
     ):
-        got = sum(1 for _ in datasets.load_dataset(a.repo, name, split=split, streaming=True))
+        # The files themselves: the card's configs cannot load until every config's files are on the Hub.
+        remote = f"hf://datasets/{a.repo}/{path}"
+        got = sum(
+            1
+            for _ in datasets.load_dataset(
+                "parquet", data_files=remote, split="train", streaming=True
+            )
+        )
         want = pq.ParquetFile(a.hub / path).metadata.num_rows
         if got != want:
             raise SystemExit(f"{name}/{split} read back {got} rows from the Hub, {want} staged")

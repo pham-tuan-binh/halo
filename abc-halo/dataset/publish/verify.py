@@ -36,6 +36,9 @@ def main() -> None:
     if any(s not in (401, 403, 404) for s in anon.values()):
         raise SystemExit(f"an anonymous request was answered {anon}: the repo is not private")
 
+    out["eval_items_fixed_eval_rows"] = sum(
+        1 for _ in datasets.load_dataset(a.repo, "eval_items", split="fixed_eval", streaming=True)
+    )
     rows = datasets.load_dataset(a.repo, "sft", split="validation", streaming=True)
     first = [r for _, r in zip(range(3), rows, strict=False)]
     out["sft_validation_first_rows"] = [
