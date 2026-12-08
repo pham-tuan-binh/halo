@@ -105,7 +105,8 @@ def _play_one(job: tuple[dict[str, Any], str, int, dict[str, Any]]) -> dict[str,
             seed = random.Random(
                 f"{seeds['generator_seed']}:{spec['start_index_draw']}:{k}"
             ).randrange(*seeds["train"])
-            s["id"] = spec["id"].replace(f"-s{spec['seed']}-", f"-s{seed}-")
+            # a re-drawn seed can repeat another spec's task and seed: the attempt suffix keeps ids unique
+            s["id"] = spec["id"].replace(f"-s{spec['seed']}-", f"-s{seed}-") + f"-r{k}"
             s["seed"] = seed
             s["split"] = "validation" if seed % int(seeds["validation_every"]) == 0 else "train"
             s["tags"] = {**s["tags"], "split": s["split"]}
