@@ -46,8 +46,9 @@ STAGES = ("collect", "convert", "validate", "card", "dryrun")
 SPLITS = ("train", "validation")
 #: What `collect` fetches from a gs:// source: the rows, their images, the kept episodes' records and timelines,
 #: the generator's report and checks. Episode frames are left out: the rows carry the frames they read.
-COLLECT_EXCLUDE = (
-    r"^episodes/[^/]+/images/.*",
+COLLECT_EXCLUDE = (  # gcloud mishandles character classes such as [^/]: plain .* only
+    r"^episodes/.*/images/.*",
+    r"^revised/.*/images/.*",
     r"^perception/perception\.jsonl$",
     r"^data/all/.*",
     r"^contamination/.*",
