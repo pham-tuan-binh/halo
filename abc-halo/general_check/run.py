@@ -48,6 +48,8 @@ def _ask(base_url: str, model: str, prompt: str) -> str:
 
 def run(a) -> None:
     items = [json.loads(x) for x in lzma.decompress(ITEMS.read_bytes()).decode().splitlines() if x.strip()]
+    if a.limit:  # the first N items of each category (a small test)
+        items = [it for c in CATEGORIES for it in [i for i in items if i["category"] == c][:a.limit]]
     with ThreadPoolExecutor(a.workers) as pool:
         replies = list(pool.map(lambda it: _ask(a.base_url, a.model, it["prompt"]), items))
     a.out.mkdir(parents=True, exist_ok=True)
@@ -108,6 +110,7 @@ def main() -> None:
     r.add_argument("--model", required=True)
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--workers", type=int, default=32)
+    r.add_argument("--limit", type=int, default=0, help="Only the first N items per category (a small test).")
     c = sub.add_parser("compare")
     c.add_argument("dirs", type=Path, nargs="+")
     a = p.parse_args()

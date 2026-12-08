@@ -21,7 +21,7 @@
 # SHUFFLE=1: shuffle each split's rows (seed 0) after membership is fixed, so image-heavy rows do not sit together in one
 # writer batch of Halo's VLM map (2 GB Arrow column cap; a source-ordered mix overflows it).
 # Environment: OUT (<scratch>/abc-runs/gemma-warm), DATA (<scratch>/gwdata: the data bucket), CKPT (<scratch>/gwckpt:
-# the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8); evals: GPU/PORT (0/8000), MAXLEN
+# the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8), EVAL_ROWS (all); evals: GPU/PORT (0/8000), MAXLEN
 # (vLLM context, 32768), TAG, MAX_TURNS, DEPLOY (see rollouts()). Every step appends a line to
 # $OUT/record.jsonl (step, commit, start, seconds, rc); GPU memory is sampled every 2 s during training.
 set -euo pipefail
@@ -272,6 +272,9 @@ rollouts() {  # rollouts NAME SUITE ROWS; TAG names the result directory (NAME$T
         grep -q "^max_turns: $MAX_TURNS$" "$contract" || { log "no max_turns in $CONTRACT"; return 1; }
     fi
     [ "${DEPLOY:-0}" = 1 ] && kwargs='{"end_on_success": false}'
+    local rows="$3"   # EVAL_ROWS=N: only the suite's first N rows (a small test of the stages)
+    if [ -n "${EVAL_ROWS:-}" ]; then rows="$OUT/eval/$tag/$2.rows.jsonl"; head -n "$EVAL_ROWS" "$3" | sudo tee "$rows" > /dev/null; fi
+    set -- "$1" "$2" "$rows"
     log "$tag/$2: $(wc -l < "$3") rows x $SAMPLES, unaided, $contract, env_kwargs $kwargs, port $PORT"
     record "eval-$tag-$2" "${EXEC[@]}" bash -c "python abc-halo/baseline-sample/rollouts/rollouts.py \
         --rows '$3' --samples $SAMPLES --model '$SERVED' --contract-model '$HUB' --observation image \
@@ -308,7 +311,7 @@ general() {  # general NAME: the general-ability check (abc-halo/general_check) 
     local tag="$1-$([ "${HUB_TEMPLATE:-1}" = 1 ] && echo hub || echo ours)"
     log "general $tag"
     record "general-$tag" python3 abc-halo/general_check/run.py run --base-url "http://127.0.0.1:$PORT/v1" \
-        --model "$SERVED" --out "$OUT/general/$tag" > "$OUT/general-$tag.log" 2>&1
+        --model "$SERVED" --out "$OUT/general/$tag" ${GENERAL_ARGS:-} > "$OUT/general-$tag.log" 2>&1
     log "general $tag: $(tail -1 "$OUT/general-$tag.log")"
 }
 

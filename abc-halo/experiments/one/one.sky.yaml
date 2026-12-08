@@ -1,11 +1,13 @@
 # Run `one`: Gemma-4-26B-A4B SFT on the one-teacher-version training set (abc-halo/dataset/generate.sh with
 # dataset/teacher.yaml). Recipe = v6c / v6e: fresh from base, one epoch, LoRA r32/a64 + native expert LoRA, lr 1e-4
 # cosine, 8 rows/step on 4x H100 ZeRO-3, max_length 24,576, rows shuffled after the explicit split is fixed.
-# Data: the teacher's handoff gs://abc-teacher-v6-0/teacher-one/bulk-36k/ (data/ + the four image folders), copied
-# and hash-checked by pipeline.sh. Everything (train, merge, four evals, judged, general check) as one managed spot job
+# Data: the teacher's handoff (rows + the image folders they read), copied once per host and hash-checked by
+# pipeline.sh. Everything (train, merge, four evals, judged, general check) as one managed spot job
 # that recovers from preemption and resumes from the bucket (checkpoints and finished stages):
 #
-#   sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml --env STEP=pipeline -y -d
+#   sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml -y -d --env STEP=pipeline \
+#       --env ROWS_SRC=gs://<handoff>/data --env TRAIN_SHA=<sha256> --env VAL_SHA=<sha256> \
+#       --env IMG_SRC=gs://<handoff> --env ROW_PREFIX=<absolute image prefix in the rows, with a trailing slash>
 #
 # Checkpoints go to their own persistent bucket every 250 steps (resume after preemption).
 name: abc-one
@@ -17,9 +19,16 @@ resources:
   disk_size: 1000
   disk_tier: high
   use_spot: true
-  ordered:                       # the two cheapest spot regions listed for a3-highgpu-4g ($12.89/h, Dec 7)
-    - infra: gcp/europe-west2
-    - infra: gcp/asia-northeast1
+  ordered:   # every GCP region listing spot a3-highgpu-4g at or under $18/h, cheapest first (sky show-gpus, Dec 8);
+    # the ceiling keeps ~17 h (train, evals and a preemption) under the run's $320 cap
+    - infra: gcp/europe-north1          # $4.35
+    - infra: gcp/australia-southeast2   # $5.18
+    - infra: gcp/asia-northeast1        # $12.89
+    - infra: gcp/europe-west2           # $12.89
+    - infra: gcp/australia-southeast1   # $15.01
+    - infra: gcp/asia-south2            # $16.80
+    - infra: gcp/europe-west9           # $17.33
+    - infra: gcp/us-east5               # $17.86
 
 workdir: .
 
@@ -37,6 +46,12 @@ envs:
   SHUFFLE: 1
   OUT: /home/gcpuser/scratch/abc-runs/one
   CKPT: /home/gcpuser/scratch/gwckpt
+  # The handoff (set at launch with --env): rows folder, their sha256, the images' bucket prefix and the prefix in the rows.
+  ROWS_SRC: ""
+  TRAIN_SHA: ""
+  VAL_SHA: ""
+  IMG_SRC: ""
+  ROW_PREFIX: ""
   ROWS_FILE: /home/gcpuser/scratch/bulk/data/train.one.jsonl      # pipeline.sh copies and re-roots the handoff
   VAL_FILE: /home/gcpuser/scratch/bulk/data/validation.one.jsonl
   NO_RELOCATE: 1
