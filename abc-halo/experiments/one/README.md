@@ -17,6 +17,34 @@ sky launch -c abc-onetest abc-halo/experiments/one/one-test.sky.yaml -i 20 --dow
 python3 abc-halo/experiments/one/analyze.py --one-step <last> --json results/analysis.json > results/analysis.md
 ```
 
+## Retrain from the public dataset (no access to our buckets)
+
+The training rows and their PNGs are the `sft` config of the Hugging Face dataset `binhpham/abc-code-as-policy`,
+pinned to Hub commit `573899af241a6c0439f968f2708b1afebe813fea`. With `ROWS_SRC=hf://datasets/...@<commit>` the data
+stage downloads its Parquet files and writes them back as the rows and PNGs the trainer reads
+(`dataset/publish/materialize.py`), then checks the two row files' sha256; everything after it is unchanged. Bring a
+GCP project with SkyPilot, spot H100 quota, and a checkpoint bucket name of your own:
+
+```bash
+sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml -y -d --env STEP=pipeline \
+    --env ROWS_SRC=hf://datasets/binhpham/abc-code-as-policy@573899af241a6c0439f968f2708b1afebe813fea \
+    --env TRAIN_SHA=d38f3b210f5717128fc6f714d1465599715fa886b9462f1aa1f4b847dcb8ea69 \
+    --env VAL_SHA=513a955e19ed86caadfa86813dc419bac64aaec9457622a301c30b9e5eb68fc6 \
+    --env CKPT_BUCKET=<a new bucket name of yours>
+```
+
+While the dataset is private, add `--secret HF_TOKEN` with a token that can read it; once it is public no token is
+needed. Measured on a 16-vCPU GCP VM in us-central1 (Dec 8), twice from an empty folder: the data stage took 418 s and
+384 s (155 Parquet files, 31,840 + 1,721 rows, 212,162 PNGs) and needed 78.6 GB and 78.4 GB of free disk at its peak;
+the second run reproduced both sha256 above and found every image the rows read.
+
+**Same data as the bucket run.** Against the generator's own `data/train.jsonl` and `data/validation.jsonl` (sha256
+`48adedc9…` and `33339169…`, re-rooted as the bucket path does), every one of the 31,840 + 1,721 rows is equal in every
+field, at the same position, with an identical `messages` string, and all 211,858 distinct images are byte-identical.
+The row files are not byte-identical (hence their own hashes): the Parquet keeps one column order for all row kinds,
+so 14,712 train and 834 validation rows (the perception and wrist questions) list their keys in another order. The
+trainer parses each row and keeps fixed fields (`split_rows.py`), so key order does not reach training.
+
 `pipeline.sh` stages: data (rows hash-checked, image prefix rewritten, the episode folders the rows read copied by
 parallel `gcloud storage cp`), train, prepare (eval rows, merge), then std + judged, cap 7, cap 20 (two parts) +
 general check. Each finished stage is copied to `$CKPT/results/<stage>/` and skipped on a rerun; run.sh's exit code

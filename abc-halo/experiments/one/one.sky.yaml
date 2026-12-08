@@ -34,13 +34,14 @@ workdir: .
 
 file_mounts:   # not under ~/scratch: a mount there is created root-owned before setup
   ~/gwckpt:
-    name: abc-one-ckpt-0
+    name: ${CKPT_BUCKET}
     store: gcs
     mode: MOUNT_CACHED
     persistent: true
 
 envs:
   STEP: none
+  CKPT_BUCKET: abc-one-ckpt-0   # the checkpoint bucket (created if missing); a judge sets one of their own
   NGPU: 4
   TRAIN_MAXLEN: 24576
   SHUFFLE: 1

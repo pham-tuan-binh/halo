@@ -6,6 +6,9 @@
 #
 # Data (envs): ROWS_SRC (gs:// folder holding train.jsonl and validation.jsonl), TRAIN_SHA / VAL_SHA (their sha256),
 # IMG_SRC (gs:// prefix the rows' images live under), ROW_PREFIX (the absolute image prefix written in the rows).
+# Or ROWS_SRC=hf://datasets/OWNER/NAME@REVISION: the published dataset's `sft` config, written back as the same rows
+# and PNGs under $DST (dataset/publish/materialize.py); TRAIN_SHA / VAL_SHA are then the written files' sha256, and
+# IMG_SRC / ROW_PREFIX are unused. A private repo needs HF_TOKEN (sky ... --secret HF_TOKEN).
 # Small test: EVAL_ROWS (rows per eval suite), GENERAL_ARGS="--limit N", JUDGED_ARGS="--rows N", TRAIN_ARGS
 # (e.g. --max_steps=6), SERIAL=1.
 set -uo pipefail
@@ -28,6 +31,15 @@ save() {  # save STAGE PATH...: copy the stage's outputs to the bucket, then mar
 if [ ! -f "$DST/.copied" ]; then
     T0=$(date +%s)
     mkdir -p "$DST/data"
+    if [[ "$ROWS_SRC" == hf://* ]]; then
+    (cd abc-halo && PATH="$HOME/.local/bin:$PATH" uv run --no-project --python 3.12 --with datasets==5.2.0 --with pyarrow==24.0.0 \
+        --with huggingface_hub==1.33.0 --with pillow==13.0.0 --with pyyaml==6.0.4 \
+        python -m dataset.publish.materialize "$ROWS_SRC" "$DST") || { log "hub download failed"; exit 1; }
+    (cd "$DST/data" && printf '%s  train.jsonl\n%s  validation.jsonl\n' "$TRAIN_SHA" "$VAL_SHA" | sha256sum -c) \
+        || { log "data hash mismatch: $(cd "$DST/data" && sha256sum train.jsonl validation.jsonl | tr '\n' ' ')"; exit 1; }
+    for f in train validation; do cp "$DST/data/$f.jsonl" "$DST/data/$f.one.jsonl"; done
+    find "$DST" -mindepth 3 -maxdepth 3 -path "$DST/*/images/*" -type d > "$DST/folders.txt"   # for the log line
+    else
     gcloud storage cp "$ROWS_SRC/train.jsonl" "$ROWS_SRC/validation.jsonl" "$DST/data/" --quiet || { log "rows copy failed"; exit 1; }
     (cd "$DST/data" && printf '%s  train.jsonl\n%s  validation.jsonl\n' "$TRAIN_SHA" "$VAL_SHA" | sha256sum -c) \
         || { log "data hash mismatch"; exit 1; }
@@ -57,6 +69,7 @@ PY
         wait
         ! grep -qi error "$DST/chunks/"*.log || { log "image copy of $parent failed"; cat "$DST/chunks/"*.log | grep -i error | head -3; exit 1; }
     done
+    fi
     python3 - "$DST/data/train.one.jsonl" "$DST/data/validation.one.jsonl" <<'PY' || { log "images missing"; exit 1; }
 import json, os, sys
 missing = sum(not os.path.exists(part["image"]) for path in sys.argv[1:] for line in open(path)
