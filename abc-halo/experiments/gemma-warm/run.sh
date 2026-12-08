@@ -86,8 +86,11 @@ with open(dst, "w") as f:
 print(f"prep: max_length {maxlen}: kept {kept}, dropped {sum(dropped.values())} " + json.dumps({f"{k[0]}:{k[1]}turns": v for k, v in sorted(dropped.items())}))
 PY
     done
-    python3 abc-halo/infra/sft/relocate_rows.py "$OUT/rows.jsonl" "$IMAGE_ROOT"
-    [ -n "$VAL_FILE" ] && python3 abc-halo/infra/sft/relocate_rows.py "$OUT/val.jsonl" "$IMAGE_ROOT"
+    # NO_RELOCATE=1: the rows' absolute image paths already exist on this host (the data was copied to the same path).
+    if [ "${NO_RELOCATE:-0}" != 1 ]; then
+        python3 abc-halo/infra/sft/relocate_rows.py "$OUT/rows.jsonl" "$IMAGE_ROOT"
+        [ -n "$VAL_FILE" ] && python3 abc-halo/infra/sft/relocate_rows.py "$OUT/val.jsonl" "$IMAGE_ROOT"
+    fi
     cp "$(dirname "$ROWS_FILE")/tokens.json" "$DATA/select.log" "$OUT/" 2>/dev/null || true
     local rows_arg="$OUT/rows.jsonl"
     [ -n "$VAL_FILE" ] && rows_arg="$OUT/rows.jsonl=$OUT/val.jsonl"
