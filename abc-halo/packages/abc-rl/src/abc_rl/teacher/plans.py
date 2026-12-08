@@ -365,8 +365,8 @@ class Phrases:
     def reread_compare(self, designator: str, before: str, now: str, same: bool) -> str:
         """After a negative wrist call: the fresh reading against the one the approach used."""
         if same:
-            return f"Fresh look: {designator} reads {now}, the same as before, so the reading was right and the miss came from where the move landed; I correct from this view."
-        return f"Fresh look: {designator} reads {now}, not {before} as I had it, so that earlier reading was off; I correct from this one."
+            return f"Read again from the top view, {designator} is at {now}, the same as before, so the reading was right and the miss came from where the move landed; I correct from this view."
+        return f"Read again from the top view, {designator} is at {now}, not {before} as I had it, so that earlier reading was off; I correct from this one."
 
     def goal_covered(self, earlier: str) -> str:
         return f"The gripper is over the goal spot now, so I keep the goal's reading from the earlier, separated view: {earlier}."
