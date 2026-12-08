@@ -21,6 +21,7 @@ import json
 import os
 import random
 import statistics
+import time
 from pathlib import Path
 
 RUNGS = ("reach", "touch", "grasp_lift")
@@ -142,7 +143,15 @@ def mix(args: argparse.Namespace) -> None:
 def cells(args: argparse.Namespace) -> None:
     """The mix weights: each task's share of groups with reward variance. Tasks with none are left out, and so are
     tasks whose episodes the turn cap ends more often than MIX_CAP_SHARE_MAX (unset: no limit): training on rows
-    that nearly all end at the cap rewards hurrying."""
+    that nearly all end at the cap rewards hurrying. With MIX_OVERRIDE_WAIT seconds set, a ~/cells.override written
+    within them replaces the computed weights (a reviewed mix)."""
+    override = Path.home() / "cells.override"
+    deadline = time.time() + float(os.environ.get("MIX_OVERRIDE_WAIT") or 0)
+    while time.time() < deadline and not override.exists():
+        time.sleep(10)
+    if override.exists():
+        print(override.read_text().strip())
+        return
     table = json.loads(args.table.read_text())
     cap_max = (
         float(os.environ["MIX_CAP_SHARE_MAX"]) if os.environ.get("MIX_CAP_SHARE_MAX") else None

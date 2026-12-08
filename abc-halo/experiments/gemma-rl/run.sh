@@ -100,7 +100,8 @@ serve() {  # serve GPU PORT [LORA "name=dir ..."]: the merged start on GPU, adap
     local gpu="$1" port="$2" lora="${3:-}" tpl="$S/templates/$(basename "$TEMPLATE")" t0
     local compose=(docker compose -f docker-compose.vllm.yml)
     [ "$port" = 8000 ] || compose=(docker compose -p "abc-vllm-$port" -f docker-compose.vllm.yml)
-    mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl"
+    # Atomic: several servers start at once, and concurrent cp onto one path fails ("File exists").
+    mkdir -p "$S/templates" && cp "$TEMPLATE" "$tpl.$BASHPID" && mv -f "$tpl.$BASHPID" "$tpl"
     local extra="--chat-template $tpl --max-model-len ${MAXLEN:-32768} --limit-mm-per-prompt.image 24 ${SERVE_ARGS:-}"
     [ -n "$lora" ] && extra="$extra --enable-lora --max-lora-rank 64 --max-loras 2 --lora-modules $lora"
     stop_server "$port"
@@ -348,11 +349,16 @@ pipeline)  # pipeline RUN: everything RUN needs, idempotent (a managed job rerun
     # and MIX_ROWS name the mix, the other knobs as for train
     start & a=$!; rows & b=$!; wait "$a"; wait "$b"
     cells="${MIX_CELLS:?MIX_CELLS}"
-    if [ "$cells" = auto ]; then  # weights = this start's share of groups with reward variance, measured first
+    saved_cells="$RLCKPT/state/cells-$2.txt"   # the mix a run trained on, so a recovery trains on the same one
+    if [ -s "$saved_cells" ]; then
+        cells=$(cat "$saved_cells"); log "mix $2: cells restored from the bucket"
+    elif [ "$cells" = auto ]; then  # weights = this start's share of groups with reward variance, measured first;
+        # MIX_CAP_SHARE_MAX drops cap-truncated tasks, MIX_OVERRIDE_WAIT holds for a reviewed ~/cells.override
         variance
         cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START.json")
         log "mix $2: cells from the variance of $START: $cells"
     fi
+    sudo mkdir -p "$RLCKPT/state" && echo "$cells" | sudo tee "$saved_cells" > /dev/null
     mix "$2" "$cells"
     train "$2" "$OUT/mix/$2/train.jsonl" ;;
 prep) start & a=$!; rows & b=$!; wait "$a"; wait "$b"; variance ;;
