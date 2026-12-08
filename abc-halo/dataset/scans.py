@@ -68,6 +68,8 @@ def empty_gaps(doc: dict[str, Any]) -> list[bool]:
         or {}
     )
     arm = episode.get("arm")
+    if not turns:
+        return []
     out = [False]
     for t in turns[:-1]:
         state = ((t.get("observation_after") or {}).get("robot_state") or {}).get(arm) or {}

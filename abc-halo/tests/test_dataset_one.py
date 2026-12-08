@@ -333,3 +333,11 @@ def test_each_wording_fix_gives_what_the_fixed_teacher_writes():
             == f"In this image {goal_name(region)} is at (598, 563) and the left grasp point at (1, 2)."
         )
         assert plan_problems(new) == [] and revise_plan(new, "carry_check", False)[1] == []
+
+
+def test_an_episode_with_no_turns_passes_the_wording_scans_and_revision():
+    from dataset.revise import revise_doc
+    from dataset.scans import episode_problems
+
+    assert episode_problems({"turns": []}) == []
+    assert revise_doc({"turns": []})[1] == {}
