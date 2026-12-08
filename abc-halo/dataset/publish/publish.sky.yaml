@@ -18,7 +18,7 @@ workdir: .
 envs:
   CONFIG: dataset/publish/publish.yaml
   STAGE: all
-  OUT: gs://abc-hfdata-stage-0/teacher-one
+  OUT: gs://abc-hfdata-stage-0/teacher-one-r2
 
 setup: |
   set -euo pipefail

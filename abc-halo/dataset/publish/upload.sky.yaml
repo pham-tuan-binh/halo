@@ -15,7 +15,7 @@ resources:
 workdir: .
 
 envs:
-  HUB: gs://abc-hfdata-stage-0/teacher-one/hub
+  HUB: gs://abc-hfdata-stage-0/teacher-one-r2/hub
   ARGS: ""                  # --repo OWNER/NAME (--private | --public) --i-confirm-upload
 
 secrets:
