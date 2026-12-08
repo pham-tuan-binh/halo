@@ -369,12 +369,15 @@ evalpoint)  # evalpoint NAME...: the mid-run paired evals on a separate 1-2 GPU 
         if [ "$name" != start ]; then
             until [ -f "$RLCKPT/${name%%:*}/checkpoint-${name##*:step}/trainer_state.json" ]; do sleep 60; done
         fi
+        # Deployment cap 7 (the training contract) and cap 20 (the evaluation contract: the one start's full-task
+        # episodes run out of turns at 7), main (reach, what the judges score) first in each.
         if [ "$(nvidia-smi -L | wc -l)" -ge 2 ]; then
-            ( GPU=0 PORT=8000 DEPLOY=1 TAG=-deploy7 evaluate "$name" main ) & a=$!
-            ( GPU=1 PORT=8001 DEPLOY=1 TAG=-deploy7 evaluate "$name" rungs2 full ) & b=$!
+            ( GPU=0 PORT=8000 DEPLOY=1 TAG=-deploy7 evaluate "$name" main rungs2 full ) & a=$!
+            ( GPU=1 PORT=8001 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$name" main rungs2 full ) & b=$!
             wait "$a" || true; wait "$b" || true
         else
             GPU=0 PORT=8000 DEPLOY=1 TAG=-deploy7 evaluate "$name" main rungs2 full || true
+            GPU=0 PORT=8000 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$name" main rungs2 full || true
         fi
     done ;;
 dryfinal)  # final on the control's step 40, 2-row slices and 2 judged items a split, under dryrun/ prefixes in the bucket
