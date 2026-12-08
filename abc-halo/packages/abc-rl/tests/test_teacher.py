@@ -250,7 +250,7 @@ def test_diversity_reports_phases_and_overlap():
 
 
 def test_v6_stop_cells_compile_and_decide_from_readings():
-    from abc_rl.teacher.policy import NOMINAL_SCALE, compose_reply  # noqa: PLC0415
+    from abc_rl.teacher.rules import NOMINAL_SCALE, compose_reply  # noqa: PLC0415
 
     w = CellWriter(
         Style.sample(np.random.default_rng(0)), get_interface("minimal_v2_unaided"), "left"

@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from .cells import Reading, Readings
-from .policy import compose_reply
+from .rules import compose_reply
 from .truth import to_grid
 
 #: Handover goal: past the centre line by 10 cm (the task's rule) up to this far, and this deep.

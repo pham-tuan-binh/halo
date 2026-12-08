@@ -30,8 +30,8 @@ def goal_start(task: str, seed: int, perturbation: str, kind: str, index: int) -
     from ..backend.snapshot import capture_state  # noqa: PLC0415
     from ..env import AbcCodeEnv, EnvConfig, InfrastructureError  # noqa: PLC0415
     from ..tasks import get_task  # noqa: PLC0415
-    from .policy import _orients  # noqa: PLC0415
     from .privileged import Oracle  # noqa: PLC0415
+    from .rules import orients  # noqa: PLC0415
 
     if kind not in KINDS:
         raise ValueError(f"Expected kind in {list(KINDS)}, got {kind!r}")
@@ -62,7 +62,7 @@ def goal_start(task: str, seed: int, perturbation: str, kind: str, index: int) -
         z = target.top_z_m + rng.uniform(0.005, 0.015)
         before = oracle.other_objects("")
         moved = None
-        for q in _orients(0.0) + _orients(math.pi / 2):
+        for q in orients(0.0) + orients(math.pi / 2):
             path = [(x, y, z + 0.08), (x, y, z)]
             results = [
                 env.backend.execute([Waypoint(**{arm: ArmTarget(Pose(p, q), 1.0)})]) for p in path

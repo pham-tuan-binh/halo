@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from .interface import INTERFACES, Interface, get_interface
 from .noise import NoiseConfig, ReadingNoise
-from .policy import RUNGS, TeacherConfig, TeacherPolicy
+from .policy import TeacherConfig, TeacherPolicy
+from .rules import RUNGS
 
 __all__ = [
     "INTERFACES",

@@ -41,8 +41,8 @@ def offnominal_start(
     from ..backend.snapshot import capture_state  # noqa: PLC0415
     from ..env import AbcCodeEnv, EnvConfig, InfrastructureError  # noqa: PLC0415
     from ..tasks import get_task  # noqa: PLC0415
-    from .policy import _orients  # noqa: PLC0415
     from .privileged import FULL_TASKS, Oracle, attach_full_task_plan  # noqa: PLC0415
+    from .rules import orients  # noqa: PLC0415
 
     if kind not in KINDS:
         raise ValueError(f"Expected kind in {list(KINDS)}, got {kind!r}")
@@ -74,7 +74,7 @@ def offnominal_start(
         grip = 0.4 if kind == "half_closed" else 1.0
         before = oracle.other_objects("")
         moved = None
-        for q in _orients(0.0) + _orients(math.pi / 2):
+        for q in orients(0.0) + orients(math.pi / 2):
             path = [(x, y, max(z, target.top_z_m + 0.08)), (x, y, z)]
             results = [
                 env.backend.execute([Waypoint(**{arm: ArmTarget(Pose(p, q), 1.0)})]) for p in path

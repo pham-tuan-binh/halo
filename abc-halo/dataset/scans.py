@@ -15,7 +15,7 @@ import json
 import re
 from typing import Any
 
-#: The teacher's empty-gap threshold (``abc_rl.teacher.policy._EMPTY_GAP_M``), in mm.
+#: The teacher's empty-gap threshold (``abc_rl.teacher.rules.EMPTY_GAP_M``), in mm.
 EMPTY_GAP_MM = 4.0
 WRIST_BETWEEN = re.compile(r"In the wrist image (.+?) is between the fingers\.")
 STATED_GAP = re.compile(r"(?:closed to|Gap) ([0-9.]+) mm")
