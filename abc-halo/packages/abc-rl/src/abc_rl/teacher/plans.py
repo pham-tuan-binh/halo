@@ -27,6 +27,30 @@ def _flat(text: str) -> str:
     return text.replace(" (", ", ").replace(")", "")
 
 
+#: Region phrases that start with their own preposition; any other carry region reads "over the ...".
+GOAL_PREPOSITIONS = ("in ", "to the ", "behind ", "in front of ", "on ")
+
+
+def goal_name(region: str) -> str:
+    """The carry goal as the subject of a sentence: "the goal over the opening of the bin", "the goal
+    to the left of the mug" (a region's parenthesised detail was stated when the carry began)."""
+    words = region.split(" (")[0]
+    return "the goal" if words == "over the goal" else f"the goal {words}"
+
+
+#: The stale-reading catch that opens with "Fresh look:"; the check text after it then opens otherwise.
+FRESH_OPENER = "Fresh look: "
+SECOND_OPENER = "Reading this view: "
+
+
+def wrist_after_empty(designator: str) -> str:
+    """The after-close wrist call when the image lines the object up with the fingertips but the
+    finger gap reads empty."""
+    return (
+        f"In the wrist image {designator} lines up with the fingertips, but they closed on nothing."
+    )
+
+
 class Phrases:
     """Seeded phrase choices for one episode."""
 
@@ -490,8 +514,12 @@ class Phrases:
             "height and looks through the wrist camera again before closing."
         )
 
-    def wrist_after(self, designator: str, state: str, moment: str) -> str:
-        """After closing, lifting or releasing: what the wrist image shows of the object."""
+    def wrist_after(self, designator: str, state: str, moment: str, empty: bool = False) -> str:
+        """After closing, lifting or releasing: what the wrist image shows of the object. After an
+        ``empty`` close the object can still line up with the fingertips in the image; it was not
+        between the fingers, so the text says only what the view and the gap show."""
+        if empty and state == "between" and moment != "post_open":
+            return wrist_after_empty(designator)
         if moment == "post_open":  # the gripper rose after opening: the object is below it
             return {
                 "between": f"In the wrist image {designator} lies below the open fingers.",

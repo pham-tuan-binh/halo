@@ -275,3 +275,61 @@ def test_the_budget_keeps_tiers_in_priority_order():
         cut["subsampled_tier"] == 4
         and abs(sum(q["negative"] for q in kept_wq) - len(kept_wq) / 2) <= 1
     )
+
+
+def test_each_wording_fix_gives_what_the_fixed_teacher_writes():
+    from abc_rl.teacher.plans import goal_name
+
+    from dataset.revise import _region, revise_plan
+    from dataset.scans import plan_problems
+
+    # 1: "between" after an empty close says what the view and the gap show
+    old = (
+        "In the wrist image the jar is between the fingers. The fingers closed to 1.2 mm: nothing was "
+        "between them, so my position for the object is off."
+    )
+    assert plan_problems(old) == ["between, then empty"]
+    new, done = revise_plan(old, "grasp", empty_gap=True)
+    assert new.startswith(
+        "In the wrist image the jar lines up with the fingertips, but they closed on nothing. The fingers"
+    )
+    assert done == ["between, then empty"] and plan_problems(new) == []
+    # a held object after the close is still "between the fingers"
+    held = "In the wrist image the jar is between the fingers. Finger gap 55.7 mm, not closed."
+    assert revise_plan(held, "grasp", empty_gap=False) == (held, [])
+    # 2 and 4: the verify turn states its stop rule once and opens its second sentence afresh
+    old = (
+        "Fresh look: the can is at (287, 488), not at (343, 438). I trust this image over my earlier "
+        "reading. Fresh look: the can at x=287, y=488, the left grasp point at x=338, y=416. Offset = "
+        "target minus gripper, computed; under 2.0 cm I stop: call done() with the measured error, "
+        "otherwise I step by it and look again. The cell decides from these two readings: under 2.0 cm "
+        "I call done() stating the error, else I step by it."
+    )
+    assert set(plan_problems(old)) == {"stop rule twice", "'Fresh look:' twice"}
+    new, _ = revise_plan(old, "verify", empty_gap=False)
+    assert "earlier reading. Reading this view: the can at x=287" in new
+    assert new.endswith("otherwise I step by it and look again.") and plan_problems(new) == []
+    # 3: the carry goal is a noun phrase, whatever the region
+    for region, short in [
+        ("over the opening of the bin", "opening of the bin"),
+        ("in the bin", "in the bin"),
+        ("over the goal", "goal"),
+        (
+            "to the left of the mug (about one object width away from it, not off to the side)",
+            "to the left of the mug (about one object width away from it, not off to the side)",
+        ),
+        (
+            "over the middle of the table, between the two arms (within 5 cm of the line midway "
+            "between the arm bases)",
+            "middle of the table, between the two arms (within 5 cm of the line midway between "
+            "the arm bases)",
+        ),
+    ]:
+        assert _region(short).split(" (")[0] == region.split(" (")[0]
+        old = f"In this image {short} is at (598, 563) and the left grasp point at (1, 2)."
+        new, _ = revise_plan(old, "carry_check", empty_gap=False)
+        assert (
+            new
+            == f"In this image {goal_name(region)} is at (598, 563) and the left grasp point at (1, 2)."
+        )
+        assert plan_problems(new) == [] and revise_plan(new, "carry_check", False)[1] == []

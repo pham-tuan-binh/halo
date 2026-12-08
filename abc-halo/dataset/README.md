@@ -24,7 +24,9 @@ The eight steps, and the function that does each:
 5. **Run it for real.** `play.play_episodes`: every cell executes through the harness in the simulator, and the
    next turn sees the feedback it produced.
 6. **Check for cheating.** `generate.stage_check`: leak scan (no privileged number in any cell), causal replay
-   (changing a reading changes the cell's action), contamination against the eval and held-out seed bands.
+   (changing a reading changes the cell's action), contamination against the eval and held-out seed bands, and
+   the wording scans (`scans.py`: "between the fingers" after an empty close, the stop rule stated twice, a goal
+   region as a sentence's subject, "Fresh look:" twice) over the plans as played.
 7. **Keep the good ones.** `select.select_episodes`:
    - settled successes, and honest give-ups after a real attempt, at most 10 % per rung × family;
    - at most 5 checks per pickup approach;
@@ -33,10 +35,13 @@ The eight steps, and the function that does each:
    - no number the model has not seen (`select.privileged_numbers`): before the object's height is first
      measured, no literal height equal to its true top plus a teacher constant, and no plan stating a
      distance in cm to an object (a restored start's first cell rises from the start pose instead).
-8. **Cut into training examples.** `rows.make_rows`: one row per kept episode under the training contract;
+8. **Cut into training examples.** `revise.revise_episodes` first writes `revised/<id>`: the played plans with
+   the wording fixes applied, exactly as the current teacher writes them (a no-op for episodes it played), so a
+   wording fix needs no replay. `rows.make_rows`: one row per kept episode under the training contract;
    exact Gemma tokens; rows over the token limit or reading an image past the image cap are dropped.
    `rows.make_perception` adds the perception questions, and `rows.split_by_seed` writes
-   `data/train.jsonl` / `data/validation.jsonl`. `report.write_report` writes `data/report.json`.
+   `data/train.jsonl` / `data/validation.jsonl`. `report.write_report` writes `data/report.json`, with the
+   wording scans over the final rows (all 0).
 
 Each stage is a function with its inputs and outputs on disk (`specs.jsonl`, `episodes.jsonl` and `episodes/`,
 `checks/`, `selected.jsonl`, `data/`). `STAGE=<draw|play|check|select|rows>` reruns one stage from the previous

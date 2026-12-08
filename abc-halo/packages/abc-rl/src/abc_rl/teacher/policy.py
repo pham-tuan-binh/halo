@@ -47,7 +47,7 @@ from .cells import (
 from .interface import Interface, get_interface
 from .mapping import fit_affine, fit_jacobian, xy_under
 from .noise import NoiseConfig, ReadingNoise
-from .plans import Phrases
+from .plans import FRESH_OPENER, SECOND_OPENER, Phrases, goal_name
 from .privileged import FULL_TASKS, Oracle, attach_full_task_plan, region_goal
 from .truth import image_truth, long_axis
 from .visibility import wrist_view
@@ -290,8 +290,14 @@ class TeacherPolicy:
             shown, self.wrist_shown = self.wrist_shown, None
             plan, cell = getattr(self, f"_turn_{phase}")(observation, readings)
             if shown is not None and phase not in ("wrist_grasp", "wrist_place"):
+                gap = float(observation.robot_state.arm(self.arm).gripper_width_m)
                 plan = (
-                    self.say.wrist_after(self.designator, self._wrist_state(shown), shown)
+                    self.say.wrist_after(
+                        self.designator,
+                        self._wrist_state(shown),
+                        shown,
+                        empty=gap <= _EMPTY_GAP_M,
+                    )
                     + " "
                     + plan
                 )
@@ -1137,7 +1143,7 @@ class TeacherPolicy:
             else self._tol()
         )
         plan = self.say.subtract(
-            words.removeprefix("over ").removeprefix("the "),
+            goal_name(words),
             self._coords(goal.value if goal else self.goal_reading),
             self.arm,
             self._coords(g.value),
@@ -1319,7 +1325,9 @@ class TeacherPolicy:
             plan, cell = self._check_subtract(
                 idx, r, z_expr=self.final_z, body_close=close, clear_z=clear
             )
-        rule = self.say.verify_rule(self._tol(), success)
+        # The check text already states the stop rule; the rule is still drawn so the episode's
+        # later phrase choices stay what they were.
+        self.say.verify_rule(self._tol(), success)
         after = self.target_reading
         if (
             self.config.verify_reread_target
@@ -1328,13 +1336,14 @@ class TeacherPolicy:
             and math.dist(before, after) > 25
         ):
             # The fresh look disagrees with the earlier one: say so, and trust this image.
-            plan = (
-                self.say.reread_differs(self.designator, self._coords(after), self._coords(before))
-                + " "
-                + plan
+            caught = self.say.reread_differs(
+                self.designator, self._coords(after), self._coords(before)
             )
+            if caught.startswith(FRESH_OPENER) and plan.startswith(FRESH_OPENER):
+                plan = SECOND_OPENER + plan.removeprefix(FRESH_OPENER)
+            plan = caught + " " + plan
             self.events.append("verify_caught_reading")
-        return plan + " " + rule, cell
+        return plan, cell
 
     def _turn_verify0(self, obs: Observation, r: Readings) -> tuple[str, str]:
         """A start near the goal, no earlier look: judge from this image with the table scale."""

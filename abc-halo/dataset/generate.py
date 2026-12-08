@@ -30,7 +30,9 @@ from .draw import draw_specs
 from .play import play_episodes
 from .prefixes import make_prefix_dirs, pick_prefixes
 from .report import wrist_counts, write_report
+from .revise import revise_episodes
 from .rows import count_tokens, make_perception, make_rows, split_by_seed
+from .scans import SCANS, count_rows, episode_problems
 from .select import outcome, select_episodes
 from .wrist_questions import make_wrist_questions
 
@@ -62,8 +64,8 @@ def stage_play(cfg: dict, out: Path, shard: tuple[int, int], workers: int) -> No
 
 
 def stage_check(cfg: dict, out: Path, workers: int) -> None:
-    """Leak scan and causal replay of a sample (``make_teacher_dataset.py check``), and contamination against
-    the eval and held-out bands (``make_teacher_dataset.py contamination``)."""
+    """Leak scan and causal replay of a sample (``make_teacher_dataset.py check``), contamination against
+    the eval and held-out bands (``make_teacher_dataset.py contamination``), and the wording scans."""
     tool = str(ROOT / "scripts/make_teacher_dataset.py")
     (out / "checks").mkdir(exist_ok=True)
     for name, args in (
@@ -80,6 +82,19 @@ def stage_check(cfg: dict, out: Path, workers: int) -> None:
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
+    # the plans as played: the rows stage revises what these count (its report has the counts after)
+    (out / "checks" / "wording.log").write_text("wording " + json.dumps(wording_scan(out)) + "\n")
+
+
+def wording_scan(out: Path) -> dict[str, int]:
+    """Played episodes whose recorded plans fail each wording scan (``dataset/scans.py``), before revision."""
+    counts = dict.fromkeys(SCANS, 0)
+    for rec in _read(out / "episodes.jsonl"):
+        doc_path = out / "episodes" / rec["id"] / "episode.json"
+        if doc_path.exists():
+            for p in set(episode_problems(json.loads(doc_path.read_text()))):
+                counts[p] += 1
+    return counts
 
 
 def stage_select(cfg: dict, out: Path) -> None:
@@ -92,7 +107,9 @@ def stage_rows(cfg: dict, out: Path, workers: int) -> None:
     verdicts = _read(out / "selected.jsonl")
     kept = [v["id"] for v in verdicts if v["keep"]]
     played = [r for r in records if outcome(r) != "not_played"]
-    rows, dropped = make_rows([out / "episodes" / e for e in kept], out / "rows", cfg, workers)
+    # Rows are rendered from the played plans with the wording fixes applied (``dataset/revise.py``).
+    revisions = revise_episodes([r["id"] for r in played], out)
+    rows, dropped = make_rows([out / "revised" / e for e in kept], out / "rows", cfg, workers)
     for r in rows:
         r["row_kind"] = "episode"
 
@@ -106,6 +123,7 @@ def stage_rows(cfg: dict, out: Path, workers: int) -> None:
             out,
             float(pcfg["max_object_move_m"]),
             bool(pcfg.get("allow_stale_first_reading")),
+            source="revised",
         )
         d = n = 0
         for r in rows:
@@ -178,6 +196,8 @@ def stage_rows(cfg: dict, out: Path, workers: int) -> None:
         checks,
         before={"action": action, "perception": perception, "wrist": wrist_q},
         budget=budget,
+        revisions=dict(revisions),
+        scans={"before_budget": count_rows(action), "final": count_rows(final_action)},
     )
     print("report " + json.dumps(rep))
 

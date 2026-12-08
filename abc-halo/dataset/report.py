@@ -146,6 +146,8 @@ def write_report(
     checks: dict[str, Any],
     before: dict[str, list[dict]] | None = None,
     budget: dict[str, Any] | None = None,
+    revisions: dict[str, int] | None = None,
+    scans: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     by_id = {r["id"]: r for r in records}
     pos = neg = frames = 0
@@ -264,6 +266,10 @@ def write_report(
             **budget,
             "tokens_final": sum(r["tokens_exact"] for r in rows + perception + wrist_q),
         }
+    if revisions is not None:
+        rep["plan_revisions"] = revisions  # dataset/revise.py: fixes made to recorded plans
+    if scans is not None:
+        rep["wording_scans"] = scans  # dataset/scans.py: action rows failing each scan
     (out / "data").mkdir(parents=True, exist_ok=True)
     (out / "data/report.json").write_text(json.dumps(rep, indent=1))
     return rep

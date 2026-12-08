@@ -98,14 +98,16 @@ def make_prefix_dirs(
     out: Path,
     max_object_move_m: float,
     allow_stale_first_reading: bool = False,
+    source: str = "episodes",
 ) -> list[dict[str, Any]]:
-    """Write ``out/prefixes/<id>/episode.json`` (the episode cut at its prefix; images linked) for every
-    qualifying episode; return ``{"id", "kind", "turns", "family", "rung", "task", "seed"}`` per prefix."""
+    """Write ``out/prefixes/<id>/episode.json`` (the episode in ``out/<source>`` cut at its prefix; images
+    linked) for every qualifying episode; return ``{"id", "kind", "turns", "family", "rung", "task", "seed"}``
+    per prefix."""
     found = []
     for rec in records:
         if rec["id"] in kept:
             continue
-        src = out / "episodes" / rec["id"]
+        src = out / source / rec["id"]
         if not (src / "episode.json").exists():
             continue
         doc = json.loads((src / "episode.json").read_text())
