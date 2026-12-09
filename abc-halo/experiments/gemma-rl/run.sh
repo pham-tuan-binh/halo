@@ -420,6 +420,20 @@ dryfinal)  # final on the control's step 40, 2-row slices and 2 judged items a s
     EVAL_ROWS=2 SAMPLES=2 JUDGED_ARGS="--rows 2" EVAL_PREFIX=dryrun/eval JUDGED_PREFIX=dryrun/judged final ctl 40
     for d in "$OUT"/eval/*/; do log "dryfinal $(basename "$d"): $(for f in "$d"*.log; do printf '%s ' "$(basename "$f" .log)=$(grep -c run_done "$f")"; done)"; done
     for f in "$OUT"/judged-*.log; do log "dryfinal $(basename "$f" .log): $(grep '^result' "$f" | tail -1)"; done ;;
+b200smoke)  # B200 check under its own bucket prefix (rlckpt/b200smoke): memory_probe.py on GPU 0 at 15.5k/26k/35k, then
+    # the long run's checkpoint-5 (copied in beforehand) resumed on 6 ranks + 2 servers for one step of the cap-12 config
+    # at the 15.5k row cap, from the long run's pool and cells (read only)
+    start & a=$!; rows & b=$!
+    "${EXEC[@]}" python "$HERE/memory_probe.py" --lengths 15500 26000 35000 --out "$OUT/memprobe-b200.json" 2>&1 \
+        | grep -vE "Warning|warn" | tee -a "$OUT/memprobe-b200.log" | tail -6
+    sudo mkdir -p "$S/rlckpt/b200smoke" && sudo cp "$OUT/memprobe-b200.json" "$OUT/memprobe-b200.log" "$S/rlckpt/b200smoke/"
+    wait "$a"; wait "$b"
+    cells=$(cat "$RLCKPT/state/cells-$2.txt")
+    ( export RLCKPT="$S/rlckpt/b200smoke"
+      MIX_ROWS=72 mix b200smoke "$cells" \
+      && STOP_AT=6 ROW_CAPS=15500 TRAIN_ARGS="--save_steps=1 --rollout_actor_budget=96" \
+         train b200smoke "$OUT/mix/b200smoke/train.jsonl" ) || log "b200smoke: train part ended non-zero"
+    log "b200smoke: done" ;;
 smoke8)  # the long run's untested parts on 8x, small: variance (1 row a task, 8 servers) and auto mix weights, 3 steps
     # on 6 ranks, a side eval and final on 2-row slices (judged on 2 items a split), under their own bucket prefix; beside
     # final, the control's start and step 40 on the same rungs2 rows at the training sampling (T 1.0), 16 samples
