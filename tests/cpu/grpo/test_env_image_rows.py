@@ -271,6 +271,25 @@ def test_stacked_patch_positions_follow_their_rows_through_selection():
     assert IMAGE_GRID_KEY not in picked
 
 
+def test_a_round_keeps_its_patches_on_the_host_until_a_chunk_selects_them():
+    """Each turn row repeats its trajectory's image history, so a round on the device keeps its patches on the host and
+    a scoring chunk moves only its own rows' patches, to the device of the round's token ids."""
+    device = torch.device("meta")
+    image_row = text_row([4, 5])._replace(images=TurnImages(torch.ones(4, 3), torch.tensor([[1, 2, 2]])))
+    rows = [_row_on_device(r, device) for r in (image_row, text_row([6, 7]))]
+
+    assert rows[0].completion_ids.device == device
+    assert rows[0].images.pixel_values.device == CPU and rows[0].images.grid.device == CPU
+    ids = torch.tensor([[9, 4, 5], [0, 6, 7]], device=device)
+    family = types.SimpleNamespace(image_token_id=9, grid_key=IMAGE_GRID_KEY)
+    images = stack_turn_images([row.images for row in rows], ids, family)
+    assert images[PIXEL_VALUES_KEY].device == CPU, "the stacked round must not hold its patches on the device"
+    picked = select_image_rows(images, [1, 0])
+    assert picked[PIXEL_VALUES_KEY].device == device and picked[IMAGE_GRID_KEY].device == device
+    assert picked[NUM_IMAGES_KEY] == [0, 1]
+    assert picked[TOKEN_TYPES_KEY].device == device
+
+
 def test_the_step_batch_hands_the_loss_forward_its_images():
     """The batch TRL's loss reads carries the stacked image keys beside the rows, a text row counting no image."""
     image_row = text_row([4, 5])._replace(images=TurnImages(torch.ones(4, 3), torch.tensor([[1, 2, 2]])))

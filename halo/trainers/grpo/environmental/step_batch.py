@@ -141,13 +141,14 @@ class BatchBuildFence(DeferredRankFailure):
 
 
 def _row_on_device(row: TurnRow, device: torch.device) -> TurnRow:
-    """``row`` on ``device``, its loss mask as bool: the ``[rows, max_len]`` sink every mask stage reads."""
+    """``row`` on ``device``, its loss mask as bool: the ``[rows, max_len]`` sink every mask stage reads. Its images stay
+    on the host: each turn row repeats its trajectory's image history, and ``select_image_rows`` moves a scoring chunk's
+    own patches."""
     return row._replace(
         prompt_ids=row.prompt_ids.to(device),
         completion_ids=row.completion_ids.to(device),
         loss_mask=row.loss_mask.to(device=device, dtype=torch.bool),
         sampling_logps=None if row.sampling_logps is None else row.sampling_logps.to(device),
-        images=None if row.images is None else row.images.to(device),
     )
 
 

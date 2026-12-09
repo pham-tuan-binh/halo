@@ -37,9 +37,6 @@ class TurnImages(NamedTuple):
     pixel_values: torch.Tensor
     grid: torch.Tensor
 
-    def to(self, device: torch.device) -> "TurnImages":
-        return TurnImages(self.pixel_values.to(device), self.grid.to(device))
-
 
 def _grid_patches(grid: torch.Tensor) -> torch.Tensor:
     return grid.prod(dim=-1)
@@ -179,8 +176,8 @@ def stack_turn_images(
 
 
 def select_image_rows(images: dict[str, Any], rows: Sequence[int]) -> dict[str, Any] | None:
-    """The image keys of ``rows``, in that order; ``None`` where they show no image, as a vision tower given no patch
-    has nothing to encode."""
+    """The image keys of ``rows``, in that order, on the device of the round's token types (a round keeps its patches on
+    the host); ``None`` where they show no image, as a vision tower given no patch has nothing to encode."""
     num_images = [images[NUM_IMAGES_KEY][i] for i in rows]
     if not any(num_images):
         return None
@@ -190,6 +187,7 @@ def select_image_rows(images: dict[str, Any], rows: Sequence[int]) -> dict[str, 
     selected = unsplit_pixel_values_by_grid(
         {key: [split[key][i] for i in rows] for key in (PIXEL_VALUES_KEY, grid_key)}
     )
+    selected = {key: value.to(index.device) for key, value in selected.items()}
     return {**selected, NUM_IMAGES_KEY: num_images, TOKEN_TYPES_KEY: images[TOKEN_TYPES_KEY][index]}
 
 
