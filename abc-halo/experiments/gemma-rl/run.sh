@@ -15,7 +15,7 @@
 #
 # Environment: START (name, default w1-2678), START_CKPT (its SFT checkpoint dir, default the first warm start's
 # step 2678 in the bucket mount), OUT (<scratch>/abc-runs/gemma-rl), CONFIG (configs/grpo-gemma4-rl.yaml), STEPS
-# (max_steps), STOP_AT (end the trainer after that checkpoint: a prefix of the schedule), TRAIN_ARGS (--key=value overrides), EVAL_STEPS ("50 100 150 200"), EVAL_SUITES ("main rungs2 full"),
+# (max_steps), ROW_CAPS ("18000 15500": max_train_row_tokens, the next after an out-of-memory exit), STOP_AT (end the trainer after that checkpoint: a prefix of the schedule), TRAIN_ARGS (--key=value overrides), EVAL_STEPS ("50 100 150 200"), EVAL_SUITES ("main rungs2 full"),
 # SAMPLES (8), DEPLOY / MAX_TURNS / TAG (evals, as gemma-warm/run.sh: DEPLOY=1 is deployment mode). Every step appends
 # one line to $OUT/record.jsonl (step, commit, start, seconds, rc).
 set -euo pipefail
@@ -324,17 +324,38 @@ train() {  # train RUN ROWS
           log "train $run: checkpoint-$STOP_AT in the bucket, stopping (STOP_AT)"
           sudo docker exec abc-halo pkill -f train_abc_grpo.py ) &
     fi
-    log "train $run: $cfg rows=$rows start=$MERGED ${resume:-fresh} ${TRAIN_ARGS:-}"
-    # shellcheck disable=SC2086  # TRAIN_ARGS is a list of --key=value flags
-    record "train-$run" sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES="$(seq -s, 0 $((TRAINERS - 1)))" \
-        -e DIST_NCCL_TIMEOUT_MINUTES=60 -e NCCL_IB_DISABLE=1 -e NCCL_NET=Socket \
-        -e "NCCL_SOCKET_IFNAME=^docker,veth" -e NCCL_DEBUG=WARN abc-halo \
-        torchrun --nproc_per_node="$TRAINERS" abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" \
-        --model_name_or_path="$MERGED" --fsdp_reshard_after_forward=true ${STEPS:+--max_steps=$STEPS} $resume \
-        ${TRAIN_ARGS:-} >> "$dir.log" 2>&1 || rc=$?
+    # The train log and the GPU memory trace go to the bucket every 5 min, so a failed job (its VM gone) stays readable.
+    ( while true; do sudo mkdir -p "$RLCKPT/$run/logs" && sudo cp "$dir.log" "$dir.gpu.csv" "$RLCKPT/$run/logs/" 2>/dev/null
+      sleep 300; done ) &
+    local logsync=$! caps=(${ROW_CAPS:-""}) k=0 from
+    # ROW_CAPS "18000 15500": max_train_row_tokens, the next one taken after an out-of-memory exit (resuming from the
+    # newest checkpoint, with fresh servers); unset: the config's.
+    while true; do
+        log "train $run: $cfg rows=$rows start=$MERGED ${resume:-fresh} ${TRAIN_ARGS:-} ${caps[k]:+row cap ${caps[k]}}"
+        from=$(stat -c %s "$dir.log" 2>/dev/null || echo 0) rc=0
+        # shellcheck disable=SC2086  # TRAIN_ARGS is a list of --key=value flags
+        record "train-$run" sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES="$(seq -s, 0 $((TRAINERS - 1)))" \
+            -e DIST_NCCL_TIMEOUT_MINUTES=60 -e NCCL_IB_DISABLE=1 -e NCCL_NET=Socket \
+            -e "NCCL_SOCKET_IFNAME=^docker,veth" -e NCCL_DEBUG=WARN abc-halo \
+            torchrun --nproc_per_node="$TRAINERS" abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" \
+            --model_name_or_path="$MERGED" --fsdp_reshard_after_forward=true ${STEPS:+--max_steps=$STEPS} $resume \
+            ${TRAIN_ARGS:-} ${caps[k]:+--max_train_row_tokens=${caps[k]}} >> "$dir.log" 2>&1 || rc=$?
+        [ "$rc" != 0 ] && [ $((k + 1)) -lt ${#caps[@]} ] && tail -c +"$((from + 1))" "$dir.log" | grep -ac OutOfMemoryError > /dev/null \
+            || break
+        k=$((k + 1))
+        sudo docker exec abc-halo pkill -f train_abc_grpo.py 2>/dev/null || true
+        log "train $run: out of memory; row cap ${caps[k]} from $(basename "$(newest "$dir")" 2>/dev/null || echo the start)"
+        sleep 60   # the syncer's copy of a checkpoint just written
+        last=$(newest "$dir") resume=""
+        [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
+        pids=()
+        for ((i = 0; i < SERVERS; i++)); do serve $((SERVER_GPU + i)) $((8000 + i)) & pids+=($!); done
+        for i in "${pids[@]}"; do wait "$i"; done
+    done
     kill "$sampler" 2>/dev/null || true
     sleep 60   # the syncer's last copy
-    kill "$syncer" 2>/dev/null || true
+    kill "$syncer" "$logsync" 2>/dev/null || true
+    sudo cp "$dir.log" "$dir.gpu.csv" "$RLCKPT/$run/logs/" 2>/dev/null || true
     [ "$rc" = 0 ] && sudo touch "$OUT/train/$run.done"
     log "train $run: exit $rc; peak MiB per GPU $(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv")"
     sudo docker exec abc-halo pkill -f train_abc_grpo.py 2>/dev/null || true
