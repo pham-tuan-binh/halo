@@ -1,0 +1,47 @@
+# The judged eval at three seeds for one model, as a managed spot job on one H100 (judged3.sh; resumable per seed).
+#
+#   sky jobs launch -n judged3-base abc-halo/experiments/one/judged3.sky.yaml -y -d \
+#       --env TAG=base --env MODEL=google/gemma-4-26B-A4B-it --env REVISION=4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+#   sky jobs launch -n judged3-one abc-halo/experiments/one/judged3.sky.yaml -y -d \
+#       --env TAG=one-3980 --env ADAPTER=gs://abc-one-ckpt-0/checkpoint-3980 --env SEEDS="2 3"
+#   (an RL checkpoint: --env ADAPTER=gs://abc-ggrpo-ckpt-0/<run>/checkpoint-<N> --env BASE_SRC=gs://abc-ggrpo-ckpt-0/merged/one-3980)
+name: abc-judged3
+
+resources:
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 500
+  disk_tier: high
+  use_spot: true
+  ordered:   # every GCP region listing spot a3-highgpu-1g at or under $4.50/h, cheapest first (sky show-gpus, Dec 8)
+    - infra: gcp/europe-north1          # $1.09
+    - infra: gcp/australia-southeast2   # $1.30
+    - infra: gcp/asia-northeast1        # $3.22
+    - infra: gcp/europe-west2           # $3.22
+    - infra: gcp/australia-southeast1   # $3.75
+    - infra: gcp/asia-south2            # $4.20
+    - infra: gcp/europe-west9           # $4.33
+    - infra: gcp/us-east5               # $4.47
+
+workdir: .
+
+envs:
+  TAG: ""
+  SEEDS: "1 2 3"
+  RESULTS: gs://abc-one-ckpt-0/judged3
+  MODEL: ""
+  REVISION: ""
+  ADAPTER: ""
+  BASE_SRC: ""
+
+setup: |
+  set -euo pipefail
+  sudo mkdir -p ~/scratch && sudo chown "$(id -u):$(id -g)" ~/scratch
+  timeout 2400 bash abc-halo/infra/sky/host_setup.sh halo   # whitehalo 1.3.0: halo:hopper-1.3.0, halo:vllm-0.32.0
+  sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
+      || bash abc-halo/infra/sky/halo_container.sh
+
+run: |
+  set -euo pipefail
+  bash abc-halo/experiments/one/judged3.sh
