@@ -1,0 +1,1500 @@
+{
+ "reach: final pass, cap 20 deploy": {
+  "keys": 100,
+  "value": {
+   "w1": 0.4975,
+   "v6e": 0.58875,
+   "one": 0.62375
+  },
+  "ci": {
+   "w1": [
+    0.42625,
+    0.57125
+   ],
+   "v6e": [
+    0.51875,
+    0.65625
+   ],
+   "one": [
+    0.55375,
+    0.6925
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.12625000000000003,
+    "ci": [
+     0.06125000000000003,
+     0.19253124999999982
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.03500000000000003,
+    "ci": [
+     -0.02749999999999997,
+     0.09625000000000006
+    ]
+   }
+  }
+ },
+ "reach: final pass, cap 7 deploy": {
+  "keys": 100,
+  "value": {
+   "w1": 0.575,
+   "v6e": 0.57625,
+   "one": 0.62125
+  },
+  "ci": {
+   "w1": [
+    0.4975,
+    0.6425
+   ],
+   "v6e": [
+    0.49746875,
+    0.64625
+   ],
+   "one": [
+    0.55125,
+    0.6875
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.04625000000000001,
+    "ci": [
+     -0.010000000000000009,
+     0.10124999999999995
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.04499999999999993,
+    "ci": [
+     -0.01375000000000004,
+     0.10375000000000001
+    ]
+   }
+  }
+ },
+ "reach: final pass, cap 7 standard": {
+  "keys": 100,
+  "value": {
+   "w1": 0.61875,
+   "v6e": 0.5625,
+   "one": 0.57875
+  },
+  "ci": {
+   "w1": [
+    0.54625,
+    0.68875
+   ],
+   "v6e": [
+    0.49,
+    0.63125
+   ],
+   "one": [
+    0.51375,
+    0.6425
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": -0.040000000000000036,
+    "ci": [
+     -0.09875,
+     0.020000000000000018
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.016249999999999987,
+    "ci": [
+     -0.04378125000000006,
+     0.07750000000000001
+    ]
+   }
+  }
+ },
+ "reach: claim precision, cap 20 deploy": {
+  "keys": 100,
+  "value": {
+   "w1": 0.565,
+   "v6e": 0.5929203539823009,
+   "one": 0.6245306633291614
+  },
+  "ci": {
+   "w1": [
+    0.44913585002568057,
+    0.6746689320388349
+   ],
+   "v6e": [
+    0.5277033335805997,
+    0.6586599241466498
+   ],
+   "one": [
+    0.559439209501827,
+    0.6876077085947301
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.05953066332916146,
+    "ci": [
+     -0.04598930966064588,
+     0.1749115694017789
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.03161030934686049,
+    "ci": [
+     -0.027542970983419058,
+     0.09032720609511827
+    ]
+   }
+  }
+ },
+ "reach: claim precision, cap 7 deploy": {
+  "keys": 100,
+  "value": {
+   "w1": 0.5610972568578554,
+   "v6e": 0.598404255319149,
+   "one": 0.6353887399463807
+  },
+  "ci": {
+   "w1": [
+    0.45539661524291963,
+    0.6637468671679198
+   ],
+   "v6e": [
+    0.5284539420691433,
+    0.6666889185580773
+   ],
+   "one": [
+    0.5710524551996613,
+    0.701996609902239
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.07429148308852529,
+    "ci": [
+     -0.027039973550912644,
+     0.1758431304959733
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.036984484627231695,
+    "ci": [
+     -0.02165642447529284,
+     0.09734216364250234
+    ]
+   }
+  }
+ },
+ "touch + grasp_lift: final pass, cap 20 deploy": {
+  "keys": 32,
+  "value": {
+   "w1": 0.57421875,
+   "v6e": 0.58203125,
+   "one": 0.54296875
+  },
+  "ci": {
+   "w1": [
+    0.45693359375,
+    0.6915039062499995
+   ],
+   "v6e": [
+    0.45703125,
+    0.7109375
+   ],
+   "one": [
+    0.40625,
+    0.67578125
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": -0.03125,
+    "ci": [
+     -0.12890625,
+     0.0703125
+    ]
+   },
+   "one-v6e": {
+    "delta": -0.0390625,
+    "ci": [
+     -0.14853515625,
+     0.06259765624999947
+    ]
+   }
+  }
+ },
+ "touch + grasp_lift: final pass, cap 7 deploy": {
+  "keys": 32,
+  "value": {
+   "w1": 0.5390625,
+   "v6e": 0.4609375,
+   "one": 0.4921875
+  },
+  "ci": {
+   "w1": [
+    0.40625,
+    0.671875
+   ],
+   "v6e": [
+    0.3359375,
+    0.5859375
+   ],
+   "one": [
+    0.359375,
+    0.6171875
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": -0.046875,
+    "ci": [
+     -0.14072265625,
+     0.04697265624999947
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.03125,
+    "ci": [
+     -0.0234375,
+     0.0859375
+    ]
+   }
+  }
+ },
+ "touch + grasp_lift: final pass, cap 7 standard": {
+  "keys": 32,
+  "value": {
+   "w1": 0.5703125,
+   "v6e": 0.5390625,
+   "one": 0.5234375
+  },
+  "ci": {
+   "w1": [
+    0.4296875,
+    0.70703125
+   ],
+   "v6e": [
+    0.40625,
+    0.671875
+   ],
+   "one": [
+    0.390625,
+    0.66796875
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": -0.046875,
+    "ci": [
+     -0.12890625,
+     0.03125
+    ]
+   },
+   "one-v6e": {
+    "delta": -0.015625,
+    "ci": [
+     -0.0703125,
+     0.03515625
+    ]
+   }
+  }
+ },
+ "touch + grasp_lift: claim precision, cap 20 deploy": {
+  "keys": 32,
+  "value": {
+   "w1": 0.7333333333333333,
+   "v6e": 0.7163461538461539,
+   "one": 0.6984924623115578
+  },
+  "ci": {
+   "w1": [
+    0.42857142857142855,
+    1.0
+   ],
+   "v6e": [
+    0.5797734275084292,
+    0.8308457711442786
+   ],
+   "one": [
+    0.5522306500285459,
+    0.8116452569169958
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": -0.034840871021775466,
+    "ci": [
+     -0.2806281887755102,
+     0.25349054672909144
+    ]
+   },
+   "one-v6e": {
+    "delta": -0.01785369153459604,
+    "ci": [
+     -0.1321216152580482,
+     0.09435403114772015
+    ]
+   }
+  }
+ },
+ "touch + grasp_lift: claim precision, cap 7 deploy": {
+  "keys": 32,
+  "value": {
+   "w1": 0.8,
+   "v6e": 0.8076923076923077,
+   "one": 0.782258064516129
+  },
+  "ci": {
+   "w1": [
+    0.0,
+    1.0
+   ],
+   "v6e": [
+    0.6825132275132275,
+    0.8992805755395683
+   ],
+   "one": [
+    0.6428304904051173,
+    0.8918967528679759
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": -0.01774193548387104,
+    "ci": [
+     -0.3209048252678759,
+     0.6936987933859675
+    ]
+   },
+   "one-v6e": {
+    "delta": -0.025434243176178706,
+    "ci": [
+     -0.10917096413513173,
+     0.05294340463458112
+    ]
+   }
+  }
+ },
+ "full tasks: final pass, cap 20 deploy": {
+  "keys": 42,
+  "value": {
+   "w1": 0.05654761904761905,
+   "v6e": 0.13690476190476192,
+   "one": 0.11343283582089553
+  },
+  "ci": {
+   "w1": [
+    0.026711309523809526,
+    0.09226190476190477
+   ],
+   "v6e": [
+    0.06845238095238096,
+    0.21726190476190477
+   ],
+   "one": [
+    0.04804804804804805,
+    0.18452380952380953
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.05688521677327648,
+    "ci": [
+     0.0058907121407121375,
+     0.11755148005148003
+    ]
+   },
+   "one-v6e": {
+    "delta": -0.02347192608386639,
+    "ci": [
+     -0.08630952380952381,
+     0.03869780561478319
+    ]
+   }
+  }
+ },
+ "full tasks: final pass, cap 7 deploy": {
+  "keys": 42,
+  "value": {
+   "w1": 0.05952380952380952,
+   "v6e": 0.0744047619047619,
+   "one": 0.0625
+  },
+  "ci": {
+   "w1": [
+    0.020833333333333332,
+    0.10714285714285714
+   ],
+   "v6e": [
+    0.032663690476190485,
+    0.12797619047619047
+   ],
+   "one": [
+    0.023809523809523808,
+    0.1130952380952381
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.0029761904761904795,
+    "ci": [
+     -0.03273809523809524,
+     0.041666666666666664
+    ]
+   },
+   "one-v6e": {
+    "delta": -0.011904761904761904,
+    "ci": [
+     -0.047619047619047616,
+     0.029761904761904767
+    ]
+   }
+  }
+ },
+ "full tasks: final pass, cap 7 standard": {
+  "keys": 42,
+  "value": {
+   "w1": 0.050595238095238096,
+   "v6e": 0.07142857142857142,
+   "one": 0.044642857142857144
+  },
+  "ci": {
+   "w1": [
+    0.017782738095238098,
+    0.09523809523809523
+   ],
+   "v6e": [
+    0.03273809523809524,
+    0.11614583333333293
+   ],
+   "one": [
+    0.01488095238095238,
+    0.08333333333333333
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": -0.005952380952380952,
+    "ci": [
+     -0.029761904761904767,
+     0.01488095238095239
+    ]
+   },
+   "one-v6e": {
+    "delta": -0.02678571428571428,
+    "ci": [
+     -0.06547619047619047,
+     0.008928571428571425
+    ]
+   }
+  }
+ },
+ "full tasks: claim precision, cap 20 deploy": {
+  "keys": 42,
+  "value": {
+   "w1": 0.14,
+   "v6e": 0.2716049382716049,
+   "one": 0.27692307692307694
+  },
+  "ci": {
+   "w1": [
+    0.058823529411764705,
+    0.23017399267399258
+   ],
+   "v6e": [
+    0.1332894736842105,
+    0.43160028449502125
+   ],
+   "one": [
+    0.13789184952978056,
+    0.42592592592592593
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.13692307692307693,
+    "ci": [
+     -0.01267738480770214,
+     0.3048060770025264
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.005318138651472015,
+    "ci": [
+     -0.1410903050437934,
+     0.1565471583370188
+    ]
+   }
+  }
+ },
+ "full tasks: claim precision, cap 7 deploy": {
+  "keys": 42,
+  "value": {
+   "w1": 0.13636363636363635,
+   "v6e": 0.2222222222222222,
+   "one": NaN
+  },
+  "ci": {
+   "w1": [
+    0.0,
+    0.2826863354037263
+   ],
+   "v6e": [
+    0.0,
+    0.5714285714285714
+   ],
+   "one": [
+    NaN,
+    NaN
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": NaN,
+    "ci": [
+     NaN,
+     NaN
+    ]
+   },
+   "one-v6e": {
+    "delta": NaN,
+    "ci": [
+     NaN,
+     NaN
+    ]
+   }
+  }
+ },
+ "judged eval (cap-20 contract), all 200 items": {
+  "keys": 200,
+  "value": {
+   "w1": 0.55,
+   "v6e": 0.52,
+   "one": 0.57
+  },
+  "ci": {
+   "w1": [
+    0.48,
+    0.62
+   ],
+   "v6e": [
+    0.445,
+    0.59
+   ],
+   "one": [
+    0.505,
+    0.635
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.019999999999999907,
+    "ci": [
+     -0.05499999999999994,
+     0.09999999999999998
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.04999999999999993,
+    "ci": [
+     -0.030000000000000027,
+     0.13999999999999996
+    ]
+   }
+  }
+ },
+ "judged eval (cap-20 contract), held-out items": {
+  "keys": 50,
+  "value": {
+   "w1": 0.34,
+   "v6e": 0.38,
+   "one": 0.44
+  },
+  "ci": {
+   "w1": [
+    0.22,
+    0.48
+   ],
+   "v6e": [
+    0.24,
+    0.52
+   ],
+   "one": [
+    0.3,
+    0.58
+   ]
+  },
+  "diff": {
+   "one-w1": {
+    "delta": 0.09999999999999998,
+    "ci": [
+     -0.06,
+     0.26
+    ]
+   },
+   "one-v6e": {
+    "delta": 0.06,
+    "ci": [
+     -0.12050000000000002,
+     0.25999999999999995
+    ]
+   }
+  }
+ },
+ "by_task_cap20": {
+  "bottle_placement/w1": {
+   "episodes": 48,
+   "pass": 0.0,
+   "claims": 8,
+   "false_claims": 8,
+   "holding": 3,
+   "ran_20": 23
+  },
+  "bottle_placement/v6e": {
+   "episodes": 48,
+   "pass": 0.0,
+   "claims": 11,
+   "false_claims": 11,
+   "holding": 0,
+   "ran_20": 13
+  },
+  "bottle_placement/one": {
+   "episodes": 47,
+   "pass": 0.0,
+   "claims": 9,
+   "false_claims": 9,
+   "holding": 0,
+   "ran_20": 24
+  },
+  "bottle_placement.grasp_lift/w1": {
+   "episodes": 16,
+   "pass": 0.5625,
+   "claims": 3,
+   "false_claims": 1,
+   "holding": 3,
+   "ran_20": 1
+  },
+  "bottle_placement.grasp_lift/v6e": {
+   "episodes": 16,
+   "pass": 0.375,
+   "claims": 13,
+   "false_claims": 7,
+   "holding": 13,
+   "ran_20": 3
+  },
+  "bottle_placement.grasp_lift/one": {
+   "episodes": 16,
+   "pass": 0.125,
+   "claims": 11,
+   "false_claims": 9,
+   "holding": 11,
+   "ran_20": 4
+  },
+  "bottle_placement.reach/w1": {
+   "episodes": 40,
+   "pass": 0.3,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_placement.reach/v6e": {
+   "episodes": 40,
+   "pass": 0.35,
+   "claims": 40,
+   "false_claims": 26,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_placement.reach/one": {
+   "episodes": 40,
+   "pass": 0.4,
+   "claims": 40,
+   "false_claims": 24,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_placement.reach_above/w1": {
+   "episodes": 40,
+   "pass": 0.725,
+   "claims": 39,
+   "false_claims": 10,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_placement.reach_above/v6e": {
+   "episodes": 40,
+   "pass": 0.5,
+   "claims": 40,
+   "false_claims": 20,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_placement.reach_above/one": {
+   "episodes": 40,
+   "pass": 0.8,
+   "claims": 40,
+   "false_claims": 8,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_placement.touch/w1": {
+   "episodes": 16,
+   "pass": 0.375,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 2
+  },
+  "bottle_placement.touch/v6e": {
+   "episodes": 16,
+   "pass": 0.1875,
+   "claims": 14,
+   "false_claims": 11,
+   "holding": 0,
+   "ran_20": 2
+  },
+  "bottle_placement.touch/one": {
+   "episodes": 16,
+   "pass": 0.6875,
+   "claims": 15,
+   "false_claims": 4,
+   "holding": 0,
+   "ran_20": 1
+  },
+  "bottle_throw/w1": {
+   "episodes": 48,
+   "pass": 0.0,
+   "claims": 5,
+   "false_claims": 5,
+   "holding": 3,
+   "ran_20": 12
+  },
+  "bottle_throw/v6e": {
+   "episodes": 48,
+   "pass": 0.0,
+   "claims": 3,
+   "false_claims": 3,
+   "holding": 0,
+   "ran_20": 28
+  },
+  "bottle_throw/one": {
+   "episodes": 48,
+   "pass": 0.0,
+   "claims": 2,
+   "false_claims": 2,
+   "holding": 2,
+   "ran_20": 37
+  },
+  "bottle_throw.grasp_lift/w1": {
+   "episodes": 8,
+   "pass": 0.0,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 5
+  },
+  "bottle_throw.grasp_lift/v6e": {
+   "episodes": 8,
+   "pass": 0.125,
+   "claims": 2,
+   "false_claims": 1,
+   "holding": 2,
+   "ran_20": 6
+  },
+  "bottle_throw.grasp_lift/one": {
+   "episodes": 8,
+   "pass": 0.0,
+   "claims": 1,
+   "false_claims": 1,
+   "holding": 1,
+   "ran_20": 7
+  },
+  "bottle_throw.reach/w1": {
+   "episodes": 40,
+   "pass": 0.6,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 1
+  },
+  "bottle_throw.reach/v6e": {
+   "episodes": 40,
+   "pass": 0.575,
+   "claims": 40,
+   "false_claims": 17,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_throw.reach/one": {
+   "episodes": 40,
+   "pass": 0.75,
+   "claims": 40,
+   "false_claims": 10,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_throw.reach_above/w1": {
+   "episodes": 40,
+   "pass": 0.275,
+   "claims": 40,
+   "false_claims": 29,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "bottle_throw.reach_above/v6e": {
+   "episodes": 40,
+   "pass": 0.35,
+   "claims": 37,
+   "false_claims": 23,
+   "holding": 0,
+   "ran_20": 3
+  },
+  "bottle_throw.reach_above/one": {
+   "episodes": 40,
+   "pass": 0.225,
+   "claims": 39,
+   "false_claims": 30,
+   "holding": 0,
+   "ran_20": 1
+  },
+  "bottle_throw.touch/w1": {
+   "episodes": 16,
+   "pass": 0.4375,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 7
+  },
+  "bottle_throw.touch/v6e": {
+   "episodes": 16,
+   "pass": 0.6875,
+   "claims": 14,
+   "false_claims": 3,
+   "holding": 0,
+   "ran_20": 2
+  },
+  "bottle_throw.touch/one": {
+   "episodes": 16,
+   "pass": 0.8125,
+   "claims": 14,
+   "false_claims": 1,
+   "holding": 0,
+   "ran_20": 2
+  },
+  "grab_from_clutter/w1": {
+   "episodes": 80,
+   "pass": 0.1,
+   "claims": 26,
+   "false_claims": 21,
+   "holding": 0,
+   "ran_20": 24
+  },
+  "grab_from_clutter/v6e": {
+   "episodes": 80,
+   "pass": 0.1875,
+   "claims": 8,
+   "false_claims": 4,
+   "holding": 0,
+   "ran_20": 39
+  },
+  "grab_from_clutter/one": {
+   "episodes": 80,
+   "pass": 0.3,
+   "claims": 15,
+   "false_claims": 5,
+   "holding": 0,
+   "ran_20": 46
+  },
+  "grab_from_clutter.grasp_lift/w1": {
+   "episodes": 24,
+   "pass": 0.625,
+   "claims": 3,
+   "false_claims": 0,
+   "holding": 3,
+   "ran_20": 2
+  },
+  "grab_from_clutter.grasp_lift/v6e": {
+   "episodes": 24,
+   "pass": 0.5833333333333334,
+   "claims": 22,
+   "false_claims": 8,
+   "holding": 22,
+   "ran_20": 2
+  },
+  "grab_from_clutter.grasp_lift/one": {
+   "episodes": 24,
+   "pass": 0.4166666666666667,
+   "claims": 17,
+   "false_claims": 7,
+   "holding": 17,
+   "ran_20": 7
+  },
+  "grab_from_clutter.reach/w1": {
+   "episodes": 80,
+   "pass": 0.5,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 8
+  },
+  "grab_from_clutter.reach/v6e": {
+   "episodes": 80,
+   "pass": 0.725,
+   "claims": 79,
+   "false_claims": 22,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "grab_from_clutter.reach/one": {
+   "episodes": 80,
+   "pass": 0.675,
+   "claims": 80,
+   "false_claims": 26,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "grab_from_clutter.reach_above/w1": {
+   "episodes": 80,
+   "pass": 0.625,
+   "claims": 80,
+   "false_claims": 30,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "grab_from_clutter.reach_above/v6e": {
+   "episodes": 80,
+   "pass": 0.7375,
+   "claims": 79,
+   "false_claims": 21,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "grab_from_clutter.reach_above/one": {
+   "episodes": 80,
+   "pass": 0.7875,
+   "claims": 80,
+   "false_claims": 17,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "grab_from_clutter.touch/w1": {
+   "episodes": 24,
+   "pass": 1.0,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "grab_from_clutter.touch/v6e": {
+   "episodes": 24,
+   "pass": 0.9166666666666666,
+   "claims": 24,
+   "false_claims": 2,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "grab_from_clutter.touch/one": {
+   "episodes": 24,
+   "pass": 1.0,
+   "claims": 24,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "handover/w1": {
+   "episodes": 80,
+   "pass": 0.0375,
+   "claims": 18,
+   "false_claims": 17,
+   "holding": 0,
+   "ran_20": 23
+  },
+  "handover/v6e": {
+   "episodes": 80,
+   "pass": 0.0125,
+   "claims": 26,
+   "false_claims": 25,
+   "holding": 1,
+   "ran_20": 29
+  },
+  "handover/one": {
+   "episodes": 80,
+   "pass": 0.05,
+   "claims": 7,
+   "false_claims": 7,
+   "holding": 0,
+   "ran_20": 42
+  },
+  "handover.grasp_lift/w1": {
+   "episodes": 24,
+   "pass": 0.4583333333333333,
+   "claims": 3,
+   "false_claims": 0,
+   "holding": 3,
+   "ran_20": 9
+  },
+  "handover.grasp_lift/v6e": {
+   "episodes": 24,
+   "pass": 0.5833333333333334,
+   "claims": 14,
+   "false_claims": 0,
+   "holding": 14,
+   "ran_20": 9
+  },
+  "handover.grasp_lift/one": {
+   "episodes": 24,
+   "pass": 0.4583333333333333,
+   "claims": 11,
+   "false_claims": 0,
+   "holding": 11,
+   "ran_20": 13
+  },
+  "handover.reach/w1": {
+   "episodes": 80,
+   "pass": 0.5625,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 2
+  },
+  "handover.reach/v6e": {
+   "episodes": 80,
+   "pass": 0.825,
+   "claims": 80,
+   "false_claims": 14,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "handover.reach/one": {
+   "episodes": 80,
+   "pass": 0.75,
+   "claims": 80,
+   "false_claims": 20,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "handover.reach_above/w1": {
+   "episodes": 80,
+   "pass": 0.5,
+   "claims": 80,
+   "false_claims": 40,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "handover.reach_above/v6e": {
+   "episodes": 80,
+   "pass": 0.5625,
+   "claims": 80,
+   "false_claims": 35,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "handover.reach_above/one": {
+   "episodes": 80,
+   "pass": 0.55,
+   "claims": 80,
+   "false_claims": 36,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "handover.touch/w1": {
+   "episodes": 32,
+   "pass": 0.8125,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 5
+  },
+  "handover.touch/v6e": {
+   "episodes": 32,
+   "pass": 0.84375,
+   "claims": 27,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 3
+  },
+  "handover.touch/one": {
+   "episodes": 32,
+   "pass": 0.84375,
+   "claims": 27,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 5
+  },
+  "put_relative/w1": {
+   "episodes": 80,
+   "pass": 0.1,
+   "claims": 43,
+   "false_claims": 35,
+   "holding": 0,
+   "ran_20": 16
+  },
+  "put_relative/v6e": {
+   "episodes": 80,
+   "pass": 0.375,
+   "claims": 33,
+   "false_claims": 16,
+   "holding": 1,
+   "ran_20": 14
+  },
+  "put_relative/one": {
+   "episodes": 80,
+   "pass": 0.125,
+   "claims": 32,
+   "false_claims": 24,
+   "holding": 0,
+   "ran_20": 21
+  },
+  "put_relative.grasp_lift/w1": {
+   "episodes": 24,
+   "pass": 0.7083333333333334,
+   "claims": 3,
+   "false_claims": 0,
+   "holding": 3,
+   "ran_20": 5
+  },
+  "put_relative.grasp_lift/v6e": {
+   "episodes": 24,
+   "pass": 0.5833333333333334,
+   "claims": 16,
+   "false_claims": 2,
+   "holding": 16,
+   "ran_20": 8
+  },
+  "put_relative.grasp_lift/one": {
+   "episodes": 24,
+   "pass": 0.5,
+   "claims": 16,
+   "false_claims": 4,
+   "holding": 16,
+   "ran_20": 7
+  },
+  "put_relative.reach/w1": {
+   "episodes": 80,
+   "pass": 0.425,
+   "claims": 1,
+   "false_claims": 1,
+   "holding": 0,
+   "ran_20": 7
+  },
+  "put_relative.reach/v6e": {
+   "episodes": 80,
+   "pass": 0.8125,
+   "claims": 80,
+   "false_claims": 15,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "put_relative.reach/one": {
+   "episodes": 80,
+   "pass": 0.775,
+   "claims": 80,
+   "false_claims": 18,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "put_relative.reach_above/w1": {
+   "episodes": 80,
+   "pass": 0.6875,
+   "claims": 80,
+   "false_claims": 25,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "put_relative.reach_above/v6e": {
+   "episodes": 80,
+   "pass": 0.6125,
+   "claims": 80,
+   "false_claims": 31,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "put_relative.reach_above/one": {
+   "episodes": 80,
+   "pass": 0.775,
+   "claims": 80,
+   "false_claims": 18,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "put_relative.touch/w1": {
+   "episodes": 24,
+   "pass": 0.8333333333333334,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 1
+  },
+  "put_relative.touch/v6e": {
+   "episodes": 24,
+   "pass": 1.0,
+   "claims": 24,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "put_relative.touch/one": {
+   "episodes": 24,
+   "pass": 0.9583333333333334,
+   "claims": 24,
+   "false_claims": 1,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "spell.grasp_lift/w1": {
+   "episodes": 24,
+   "pass": 0.08333333333333333,
+   "claims": 3,
+   "false_claims": 3,
+   "holding": 3,
+   "ran_20": 3
+  },
+  "spell.grasp_lift/v6e": {
+   "episodes": 24,
+   "pass": 0.125,
+   "claims": 17,
+   "false_claims": 14,
+   "holding": 17,
+   "ran_20": 6
+  },
+  "spell.grasp_lift/one": {
+   "episodes": 24,
+   "pass": 0.16666666666666666,
+   "claims": 21,
+   "false_claims": 17,
+   "holding": 21,
+   "ran_20": 3
+  },
+  "spell.reach/w1": {
+   "episodes": 80,
+   "pass": 0.2125,
+   "claims": 1,
+   "false_claims": 1,
+   "holding": 0,
+   "ran_20": 7
+  },
+  "spell.reach/v6e": {
+   "episodes": 80,
+   "pass": 0.225,
+   "claims": 77,
+   "false_claims": 59,
+   "holding": 0,
+   "ran_20": 3
+  },
+  "spell.reach/one": {
+   "episodes": 80,
+   "pass": 0.275,
+   "claims": 80,
+   "false_claims": 58,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "spell.reach_above/w1": {
+   "episodes": 80,
+   "pass": 0.5125,
+   "claims": 79,
+   "false_claims": 38,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "spell.reach_above/v6e": {
+   "episodes": 80,
+   "pass": 0.5,
+   "claims": 79,
+   "false_claims": 39,
+   "holding": 0,
+   "ran_20": 1
+  },
+  "spell.reach_above/one": {
+   "episodes": 80,
+   "pass": 0.5625,
+   "claims": 80,
+   "false_claims": 35,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "spell.touch/w1": {
+   "episodes": 24,
+   "pass": 0.4166666666666667,
+   "claims": 0,
+   "false_claims": 0,
+   "holding": 0,
+   "ran_20": 0
+  },
+  "spell.touch/v6e": {
+   "episodes": 24,
+   "pass": 0.4166666666666667,
+   "claims": 21,
+   "false_claims": 11,
+   "holding": 0,
+   "ran_20": 3
+  },
+  "spell.touch/one": {
+   "episodes": 24,
+   "pass": 0.08333333333333333,
+   "claims": 18,
+   "false_claims": 16,
+   "holding": 0,
+   "ran_20": 6
+  }
+ },
+ "assert_errors": {
+  "dep20/w1": {
+   "trajectories": 1142,
+   "turns": 9650,
+   "assert_error_turns": 0,
+   "share": 0.0,
+   "next_turn": {}
+  },
+  "dep20/v6e": {
+   "trajectories": 1169,
+   "turns": 9140,
+   "assert_error_turns": 0,
+   "share": 0.0,
+   "next_turn": {}
+  },
+  "dep20/one": {
+   "trajectories": 1149,
+   "turns": 9456,
+   "assert_error_turns": 0,
+   "share": 0.0,
+   "next_turn": {}
+  },
+  "dep7/w1": {
+   "trajectories": 1138,
+   "turns": 6902,
+   "assert_error_turns": 0,
+   "share": 0.0,
+   "next_turn": {}
+  },
+  "dep7/v6e": {
+   "trajectories": 1137,
+   "turns": 6884,
+   "assert_error_turns": 0,
+   "share": 0.0,
+   "next_turn": {}
+  },
+  "dep7/one": {
+   "trajectories": 1143,
+   "turns": 6981,
+   "assert_error_turns": 0,
+   "share": 0.0,
+   "next_turn": {}
+  }
+ },
+ "wrist/full tasks/w1": {
+  "trajectories": 210,
+  "closing_turns": 305,
+  "closing_turns_after_wrist_look": 0,
+  "pre_close_wrist_decisions": 0,
+  "negative": 0,
+  "positive": 0,
+  "after_negative": {},
+  "closes_after_positive_call": 0,
+  "empty_after_positive_call": 0,
+  "after_empty_close": {
+   "calls done()": 29,
+   "retries at the stored target reading": 125,
+   "other": 11,
+   "re-reads the target": 1,
+   "episode ended": 1
+  }
+ },
+ "wrist/full tasks/v6e": {
+  "trajectories": 236,
+  "closing_turns": 499,
+  "closing_turns_after_wrist_look": 220,
+  "pre_close_wrist_decisions": 221,
+  "negative": 1,
+  "positive": 218,
+  "after_negative": {
+   "rises and re-reads": 1
+  },
+  "closes_after_positive_call": 218,
+  "empty_after_positive_call": 124,
+  "after_empty_close": {
+   "retries at the stored target reading": 211,
+   "other": 77,
+   "calls done()": 6,
+   "episode ended": 8,
+   "re-reads the target": 1
+  }
+ },
+ "wrist/full tasks/one": {
+  "trajectories": 211,
+  "closing_turns": 385,
+  "closing_turns_after_wrist_look": 366,
+  "pre_close_wrist_decisions": 532,
+  "negative": 165,
+  "positive": 352,
+  "after_negative": {
+   "rises and re-reads": 147,
+   "other": 18
+  },
+  "closes_after_positive_call": 351,
+  "empty_after_positive_call": 212,
+  "after_empty_close": {
+   "other": 166,
+   "re-reads the target": 50,
+   "episode ended": 10,
+   "calls done()": 1,
+   "retries at the stored target reading": 1
+  }
+ },
+ "wrist/grasp_lift/w1": {
+  "trajectories": 88,
+  "closing_turns": 108,
+  "closing_turns_after_wrist_look": 0,
+  "pre_close_wrist_decisions": 0,
+  "negative": 0,
+  "positive": 0,
+  "after_negative": {},
+  "closes_after_positive_call": 0,
+  "empty_after_positive_call": 0,
+  "after_empty_close": {
+   "retries at the stored target reading": 19,
+   "other": 5,
+   "calls done()": 1
+  }
+ },
+ "wrist/grasp_lift/v6e": {
+  "trajectories": 92,
+  "closing_turns": 140,
+  "closing_turns_after_wrist_look": 83,
+  "pre_close_wrist_decisions": 83,
+  "negative": 0,
+  "positive": 83,
+  "after_negative": {},
+  "closes_after_positive_call": 83,
+  "empty_after_positive_call": 22,
+  "after_empty_close": {
+   "retries at the stored target reading": 43,
+   "other": 11,
+   "episode ended": 2
+  }
+ },
+ "wrist/grasp_lift/one": {
+  "trajectories": 83,
+  "closing_turns": 108,
+  "closing_turns_after_wrist_look": 104,
+  "pre_close_wrist_decisions": 128,
+  "negative": 23,
+  "positive": 105,
+  "after_negative": {
+   "rises and re-reads": 17,
+   "other": 6
+  },
+  "closes_after_positive_call": 104,
+  "empty_after_positive_call": 33,
+  "after_empty_close": {
+   "other": 31,
+   "episode ended": 1,
+   "re-reads the target": 1
+  }
+ }
+}

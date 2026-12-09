@@ -53,3 +53,24 @@ outputs.
 
 `analyze.py` pairs one against w1 (step 2678) and v6e (step 3462) on the fixed rows (deployment cap 20 headline), the
 judged eval on the cap-20 default, the wrist table, 20-turn loops, false claims and the general check.
+
+## Results, step 3980 (`results/analysis.md`, `analysis.json`, `turns-cap20-*.md`)
+
+Data `gs://abc-teacher-v6-0/teacher-one/bulk-fixed-r2/` (handoff.json: train 48adedc9…, 31,838 / 1,721 rows used),
+3,980 steps, final validation loss 0.0743 at step 3,500 (last logged). Managed job 7, asia-south2-b, 08:54 to 00:09 UTC
+(15 h 15 min), 0 preemptions. Checkpoint: `gs://abc-one-ckpt-0/checkpoint-3980`.
+
+| cap 20 deploy, final pass | w1 (2678) | v6e (3462) | one (3980) | one − w1 | one − v6e |
+|---|---|---|---|---|---|
+| reach (100 rows) | 0.497 | 0.589 | **0.624** | +0.126 [+0.061, +0.193] | +0.035 [−0.027, +0.096] |
+| touch + grasp_lift (32) | 0.574 | 0.582 | 0.543 | −0.031 [−0.129, +0.070] | −0.039 [−0.149, +0.063] |
+| grasp_lift only (15) | 0.450 | 0.433 | 0.325 | −0.125 [−0.233, −0.025] | −0.108 [−0.250, +0.025] |
+| full tasks (42) | 0.057 | 0.137 | 0.113 | +0.057 [+0.006, +0.118] | −0.023 [−0.086, +0.039] |
+| judged, cap-20 contract (200 items) | 0.550 | 0.520 | **0.570** | +0.020 [−0.055, +0.100] | +0.050 [−0.030, +0.140] |
+
+Full tasks at cap 20: one makes 65 success claims (47 false; v6e 81 / 59), and 170 of 336 episodes run out all 20 turns
+(v6e 123). Passes by family (of 80; bottles of 48), w1 / v6e / one: clutter 8 / 15 / 24, put_relative 8 / 30 / 10,
+handover 3 / 1 / 4, bottles 0. Wrist, cap 20, full tasks: 165 of 532 pre-close wrist decisions negative (v6e 1 of
+221), 147 followed by rise + re-read; 212 of 351 closes after a positive call come back empty; after an empty close
+1 retry at the stored reading (v6e 211). General check: no drop (worst tool −0.01 [−0.03, +0.00]). Cost ≈ $256 VM
+($16.80/h × 15.25 h) + ≈ 100 GB image egress + controller share, under the $320 cap.
