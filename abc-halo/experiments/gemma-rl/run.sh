@@ -206,6 +206,19 @@ evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoin
     for s in "$@"; do
         case "$s" in main) dir=eval ;; rungs2|full) dir="$s" ;; *) echo "unknown suite $s"; exit 2 ;; esac
         rows="$OUT/data/$dir/eval.jsonl"
+        if [ -n "${EVAL_PICK:-}" ]; then  # EVAL_PICK "reach=13,reach_above=12": the suite's first N rows of each rung
+            mkdir -p "$OUT/slices"
+            python3 -c "
+import json, sys
+want = dict((k, int(v)) for k, v in (x.split('=') for x in sys.argv[2].split(',')))
+for line in open(sys.argv[1]):
+    rung = json.loads(line)['task'].rsplit('.', 1)[-1]
+    if want.get(rung, 0) > 0:
+        want[rung] -= 1
+        sys.stdout.write(line)
+" "$rows" "$EVAL_PICK" > "$OUT/slices/$dir-pick.jsonl"
+            rows="$OUT/slices/$dir-pick.jsonl"
+        fi
         if [ -n "${EVAL_ROWS:-}" ]; then  # a slice (smoke tests): the suite's first EVAL_ROWS rows
             mkdir -p "$OUT/slices"   # ours: the data directories are the container's (root)
             head -n "$EVAL_ROWS" "$rows" > "$OUT/slices/$dir-head$EVAL_ROWS.jsonl"
@@ -414,6 +427,15 @@ memprobe)  # memory_probe.py on GPU 0 (one rank's activation memory against row 
     "${EXEC[@]}" python "$HERE/memory_probe.py" --lengths ${PROBE_LENGTHS:-8000 15000 20000 25000 30000 35000 41000} \
         --out "$OUT/memprobe.json" 2>&1 | grep -vE "Warning|warn" | tee -a "$OUT/memprobe.log" | tail -12
     sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/memprobe.json" "$OUT/memprobe.log" "$RLCKPT/state/" ;;
+quickeval)  # quickeval RUN:stepN: one checkpoint at deployment cap 20, T 0.7, on a subset of the fixed rows that the
+    # start's evalpoint (job 9) also ran: the first 13 reach and 12 reach_above rows of main (200 episodes) on GPU 0, the
+    # 15 grasp_lift rows of rungs2 (120) on GPU 1; paired with the start by evaltable.py
+    shift; start; data
+    until [ -f "$RLCKPT/${1%%:*}/checkpoint-${1##*:step}/trainer_state.json" ]; do sleep 60; done
+    ( GPU=0 PORT=8000 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 EVAL_PICK="reach=13,reach_above=12" \
+        evaluate "$1" main ) & a=$!
+    ( GPU=1 PORT=8001 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 EVAL_PICK="grasp_lift=15" evaluate "$1" rungs2 ) & b=$!
+    wait "$a" || true; wait "$b" || true ;;
 evalpoint)  # evalpoint NAME...: the mid-run paired evals on a separate 1-2 GPU job (start, or RUN:stepN once that
     # checkpoint is in the bucket): deployment cap 7, T 0.7, the three fixed suites; with 2 GPUs main runs beside the rest
     shift; start; data   # the rows once, before two evaluate streams could both build them
