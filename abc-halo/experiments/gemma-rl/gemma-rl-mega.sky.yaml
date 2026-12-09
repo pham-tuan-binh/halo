@@ -1,0 +1,75 @@
+# Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo), the long run on 8x H100: 6 trainer ranks (ZeRO-3,
+# 16 episodes each = 96 a step), rollout servers on GPUs 6 and 7; the mid-run evals run as separate 1x H100 jobs
+# (gemma-rl.sky.yaml, STEP="evalpoint start long:step40 ..."). As a managed spot job
+# (relaunched after a preemption; run.sh pipeline resumes from the checkpoint bucket). From the checkout root:
+#
+#   sky jobs launch -n abc-ggrpo-long abc-halo/experiments/gemma-rl/gemma-rl-8x.sky.yaml --use-spot -d \
+#     --env STEP="pipeline long" --env START=v6d-<step> --env START_CKPT=/home/gcpuser/scratch/v6dckpt/checkpoint-<step>
+#
+# Checkpoints (adapter + optimizer) go to the persistent bucket as they complete; `train` resumes from the newest one
+# after a preemption. The start adapter is read from its SFT run's bucket (START_CKPT). Long work only as `sky exec`.
+name: abc-ggrpo-long-mega
+
+resources:
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 1000
+  disk_tier: high
+  use_spot: true
+  ordered:   # LAST RESORT, by hand only after an hour with no other 8x machine: H100-MEGA (a3-megagpu-8g), the same GPU as
+    # a3-highgpu-8g at a higher spot price (sky show-gpus, Dec 9); recompute the stop step for its price
+    - {infra: gcp/us-west4, instance_type: a3-megagpu-8g, accelerators: H100-MEGA:8}           # $29.10
+    - {infra: gcp/asia-northeast1, instance_type: a3-megagpu-8g, accelerators: H100-MEGA:8}    # $33.92
+
+workdir: .
+
+file_mounts:
+  ~/scratch/rlckpt:
+    name: abc-ggrpo-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/scratch/gwckpt:
+    name: abc-gwarm-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/scratch/v6dckpt:              # smoke27's v6d SFT checkpoints (read only)
+    name: abc-gv6d-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/scratch/sftckpt:              # the final SFT run's checkpoints (read only): --env SFT_BUCKET=<bucket>, then
+    name: ${SFT_BUCKET}           # START_CKPT=/home/gcpuser/scratch/sftckpt/<path>/checkpoint-N. The default is an existing
+    store: gcs                    # bucket: SkyPilot would create a missing one.
+    mode: MOUNT_CACHED
+    persistent: true
+  ~/scratch/v6eckpt:              # smoke27's v6e SFT checkpoints (read only): START_CKPT=.../v6eckpt/stage2b/checkpoint-N
+    name: abc-gv6e-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  STEP: none
+  SFT_BUCKET: abc-gwarm-ckpt-0    # set to the final SFT run's checkpoint bucket
+  TRAINERS: 6
+  SERVER_GPU: 6
+  SERVERS: 2                      # rollout servers on GPUs 6 and 7: one alone needs ~440 s per 96 episodes
+  SIDE_EVALS: 0                   # the mid-run evals run as separate 1x H100 jobs (run.sh evalpoint)
+  STEP_GROUPS: 12                      # 12 groups of 8 = 96 episodes a step (the reference), 16 per rank
+  VAR_GPUS: 8
+  STEPS: 120                      # cosine horizon = run length (lead's option B length)
+  MIX_CELLS: auto                 # weights from this start's measured variance
+  MIX_ROWS: 1440                  # 120 steps x 12 groups
+  TRAIN_ARGS: "--save_steps=5 --rollout_actor_budget=96"
+
+setup: |
+  set -euo pipefail
+  sudo chown "$(id -u)" ~/scratch   # the bucket mounts below it create it as root
+  timeout 900 bash abc-halo/infra/sky/host_setup.sh halo   # ~6 min normally; a dead apt mirror (asia-south2-b, job 15) retried for 40 min
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
+      || bash abc-halo/infra/sky/halo_container.sh   # a container left created-but-not-running is rebuilt (run one)
+  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-rl/run.sh $STEP
