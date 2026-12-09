@@ -116,6 +116,9 @@ python3 abc-halo/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --
 
 - Step 2 is `finetune.command`; it reads the published dataset, so it needs no access to our buckets (the data stage
   rebuilds the rows and images the trainer reads and checks their sha256).
+- Halo's GRPO CPU tests (`pytest -m cpu tests/cpu/grpo`, in the public Halo image) pass on `base_commit`; on this
+  commit some fail because their stand-in trainers predate our image-row change. TODO(lead): apply the test-only
+  patch `abc-halo/learnings/grpo-tests-image-rows.patch`, after which the whole suite passes.
 - Our change to Halo runs on the public image without a rebuild: launch from this checkout with `whitehalo shell`,
   which mounts it at `/workspace`, so Halo is imported from the checkout. The judged eval does not use the change.
 - TODO(result): the checkpoint repo for step 4, the GRPO start for step 3, and the minutes each stage took.

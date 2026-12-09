@@ -1,0 +1,71 @@
+--- a/tests/cpu/grpo/test_token_id_training.py	2026-12-09 20:31:38.303261798 +0700
++++ b/tests/cpu/grpo/test_token_id_training.py	2026-12-09 20:44:59.966972862 +0700
+@@ -174,6 +174,7 @@
+         ),
+         _rollout_env=engine_view_env(False),
+         _rows_over_cap=0,
++        _image_rows=None,
+     )
+     # gpt-oss ships model_max_length as the unset sentinel, so _context_limit falls back to the config.
+     stub.model = types.SimpleNamespace(config=types.SimpleNamespace(max_position_embeddings=131072))
+@@ -206,6 +207,7 @@
+         ),
+         _rollout_env=engine_view_env(False),
+         _rows_over_cap=0,
++        _image_rows=None,
+     )
+     stub.model = types.SimpleNamespace(config=types.SimpleNamespace(max_position_embeddings=131072))
+ 
+@@ -385,6 +387,7 @@
+         ),
+         _rollout_env=engine_view_env(False),
+         _rows_over_cap=0,
++        _image_rows=None,
+     )
+     stub._render_messages_to_ids = lambda *a, **k: [1, 2, 3]
+     stub._context_limit = lambda: 10**9
+@@ -406,7 +409,7 @@
+     rows = _turns_stub()._tokenize_trajectory_turns(RolloutResult(prompt="q", trajectory=traj))
+ 
+     assert len(rows) == 2
+-    for (_, comp, mask, old, _routing, _negative_only, _candidates), ids, lps in zip(
++    for (_, comp, mask, old, _routing, _negative_only, _candidates, _images), ids, lps in zip(
+         rows, [[10, 11, 12], [20, 21]], [[-0.1, -0.2, -0.3], [-0.4, -0.5]], strict=True
+     ):
+         assert comp.tolist() == ids
+@@ -434,6 +437,7 @@
+     stub.async_config = types.SimpleNamespace(rollout_chat_template_kwargs={}, max_train_row_tokens=None)
+     stub._rollout_env = engine_view_env(False)
+     stub._rows_over_cap = 0
++    stub._image_rows = None
+     traj = Trajectory()
+     traj.add_message(Message.user("q"))
+     traj.add_message(Message.assistant("a", token_ids=[1, 2, 3, 4, 5], token_logprobs=[-0.1] * 5))
+@@ -454,6 +458,7 @@
+         ),
+         _rollout_env=engine_view_env(False),
+         _rows_over_cap=0,
++        _image_rows=None,
+         eos_token_id=2,
+         pad_token_id=0,
+         _tokenizer=types.SimpleNamespace(name_or_path="stub-model"),
+--- a/tests/cpu/grpo/test_routing_replay_rollout_gate.py	2026-12-09 20:31:38.302998116 +0700
++++ b/tests/cpu/grpo/test_routing_replay_rollout_gate.py	2026-12-09 20:31:38.316953132 +0700
+@@ -66,6 +66,7 @@
+         ),
+         _carry_reasoning=False,
+         _rows_over_cap=0,
++        _image_rows=None,
+         _warned_once=set(),
+         _is_correction=False,
+         _tokenizer=types.SimpleNamespace(model_max_length=4096),
+--- a/tests/cpu/grpo/test_score_centering_wire.py	2026-12-09 20:31:38.303199539 +0700
++++ b/tests/cpu/grpo/test_score_centering_wire.py	2026-12-09 20:31:47.445987662 +0700
+@@ -143,6 +143,7 @@
+         ),
+         _carry_reasoning=False,
+         _rows_over_cap=0,
++        _image_rows=None,
+         _batch_errors=BatchBuildFence(),
+         model=types.SimpleNamespace(config=types.SimpleNamespace(max_position_embeddings=131072)),
+     )
