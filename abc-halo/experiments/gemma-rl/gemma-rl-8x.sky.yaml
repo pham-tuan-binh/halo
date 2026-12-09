@@ -24,7 +24,7 @@ resources:
     - infra: gcp/asia-northeast1        # $25.77
     - infra: gcp/europe-west2           # $25.78
     - infra: gcp/australia-southeast1   # $30.02
-    - infra: gcp/asia-south2            # $33.60
+    # asia-south2 ($33.60) dropped: its apt mirror failed setup twice (jobs 15, 17)
 
 workdir: .
 
