@@ -38,7 +38,7 @@ _GEMMA4_MARKERS = {
 _GEMMA4_MAX_SOFT_TOKENS = 70
 
 
-def tiny_vision_policy(processor) -> torch.nn.Module:
+def _tiny_qwen3_vl_policy(processor) -> torch.nn.Module:
     """The tiny Qwen3-VL composite at ``processor``'s vocabulary and image placeholder, seeded."""
     torch.manual_seed(0)
     model = tiny_family_model(TINY_QWEN3_VL_FAMILY, processor.tokenizer)
@@ -87,11 +87,6 @@ class ImageFamilyCase(NamedTuple):
     tower_weight: Callable[[], torch.Tensor]
 
 
-def tiny_image_setup():
-    processor = tiny_processor("qwen3_5_moe")
-    return processor, tiny_vision_policy(processor)
-
-
 def _tiny_gemma4_processor() -> Gemma4Processor:
     tokenizer = word_level_tokenizer("user assistant Describe the image . A square of noise".split())
     tokenizer.add_special_tokens({"additional_special_tokens": list(_GEMMA4_MARKERS.values())})
@@ -128,7 +123,8 @@ def _tiny_gemma4_policy(processor: Gemma4Processor) -> torch.nn.Module:
 
 def image_family_cases() -> dict[str, ImageFamilyCase]:
     """One case per image-row family, keyed by its ``model_type``."""
-    qwen_processor, qwen = tiny_image_setup()
+    qwen_processor = tiny_processor("qwen3_5_moe")
+    qwen = _tiny_qwen3_vl_policy(qwen_processor)
     gemma_processor = _tiny_gemma4_processor()
     gemma = _tiny_gemma4_policy(gemma_processor)
     return {

@@ -46,6 +46,7 @@ _BLOCKERS = {
     "train_on_sampled_tokens": {"train_on_sampled_tokens": False},
     "packed_microbatch_tokens": {"packed_microbatch_tokens": 4096},
     "routing_replay": {"routing_replay": "recompute"},
+    "score_centering_top_k": {"score_centering_top_k": 16},
     "loss_forward_importance_weights": {"loss_forward_importance_weights": True},
     "isr_engine_reference": {"isr_engine_reference": True},
 }
@@ -69,10 +70,6 @@ def tiny(cases):
 def _rows(host, results: list[RolloutResult]):
     rows = host._tokenize_step_rows(results)
     return [_row_on_device(row, CPU) for per_traj in rows for row in per_traj]
-
-
-def _per_turn_images(results: list[RolloutResult]):
-    return [m.prompt_image_ids for r in results for m in r.trajectory.messages if m.role == "assistant"]
 
 
 def test_image_rows_are_off_by_default_and_refused_beside_every_blind_path(subtests):
@@ -424,6 +421,19 @@ def test_the_scores_read_the_pixels_not_only_the_placeholders(case):
                 model, step.prompt_completion_ids, step.attention_mask, step.logits_to_keep, None, images=causal
             )
         assert (scores[1] - causal_scores)[real].abs().max() > 1e-4
+
+
+def test_the_image_scorers_refuse_inputs_they_cannot_carry(tiny):
+    """A packed or replayed pass forwards no pixels, and the chunking scorer slices only the image keys it knows."""
+    processor, model = tiny
+    host = image_rows_host(model, processor)
+    ids = torch.zeros(1, 4, dtype=torch.long)
+    images = {NUM_IMAGES_KEY: [1]}
+    for packed_or_replayed in ({"plan": object()}, {"replay": object()}):
+        with pytest.raises(RuntimeError, match="packed or replayed scoring pass"):
+            host._scored_rows(model, ids, torch.ones_like(ids), 2, None, images=images, **packed_or_replayed)
+    with pytest.raises(RuntimeError, match=r"does not slice: \['image_sizes'\]"):
+        host._full_logits_logps(model, ids, torch.ones_like(ids), 2, num_images=[0], image_sizes=torch.ones(1, 2))
 
 
 def test_a_text_batch_scored_by_a_text_only_trainer_still_refuses_images(tiny):

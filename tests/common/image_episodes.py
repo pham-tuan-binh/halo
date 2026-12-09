@@ -15,9 +15,8 @@ from halo.environments.rollout_config import RolloutConfig
 from halo.environments.rollouts.episode_loop import TurnGeneration
 from halo.environments.rollouts.ray_actors import EnvironmentActor
 
-# The tiny processor resizes every image to 64x64: a (1, 4, 4) patch grid, 4 placeholders after the 2x2 merge.
+# The tiny Qwen-VL processor keeps a 64x64 frame: a (1, 4, 4) patch grid, 4 placeholders after the 2x2 merge.
 IMAGE_SIDE = 64
-PLACEHOLDERS_PER_IMAGE = 4
 # What every fake turn samples: three ids of the tiny vocabulary, the last its eos.
 SAMPLED_IDS = [4, 5, 1]
 
