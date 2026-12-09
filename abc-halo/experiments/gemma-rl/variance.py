@@ -24,7 +24,7 @@ import statistics
 import time
 from pathlib import Path
 
-RUNGS = ("reach", "touch", "grasp_lift")
+RUNGS = ("reach", "reach_above", "touch", "grasp_lift")
 FULL = ("put_relative", "grab_from_clutter", "handover")
 
 

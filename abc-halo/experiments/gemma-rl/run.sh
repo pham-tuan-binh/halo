@@ -65,8 +65,8 @@ AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[
 
 rows() {  # the candidate pool (train split, unaided, screened) and its contamination check against eval/held-out
     [ -s "$OUT/pool/train.jsonl" ] && { log "rows: done already"; return 0; }
-    if [ -s "$RLCKPT/state/pool.jsonl" ]; then  # a relaunch after a preemption: the pool this run drew
-        mkdir -p "$OUT/pool" && cp "$RLCKPT/state/pool.jsonl" "$OUT/pool/train.jsonl"
+    if [ -s "$RLCKPT/state/pool${POOL_TAG:-}.jsonl" ]; then  # a relaunch after a preemption: the pool this run drew
+        mkdir -p "$OUT/pool" && cp "$RLCKPT/state/pool${POOL_TAG:-}.jsonl" "$OUT/pool/train.jsonl"
         log "rows: pool restored from the bucket"; return 0
     fi
     data
@@ -75,12 +75,12 @@ rows() {  # the candidate pool (train split, unaided, screened) and its contamin
     for seed in 1641 1642 1643 1644 1645; do
         log "rows: pool, generator seed $seed"
         record "rows-$seed" "${EXEC[@]}" python abc-halo/scripts/make_dataset.py --out "$OUT/pool" --splits train \
-            --generator-seed "$seed" --train-rows 2400 --rung-mix reach=0.25,touch=0.25,grasp_lift=0.25,full=0.25 \
+            --generator-seed "$seed" --train-rows 2400 --rung-mix "${POOL_MIX:-reach=0.25,touch=0.25,grasp_lift=0.25,full=0.25}" \
             --sdk-profile-mix minimal_v2_unaided=1.0 --screen > "$OUT/rows-$seed.log" 2>&1 && break
         log "rows: seed $seed failed: $(tail -1 "$OUT/rows-$seed.log")"
     done
     [ -s "$OUT/pool/train.jsonl" ] || { log "rows: no seed screened"; return 1; }
-    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/pool/train.jsonl" "$RLCKPT/state/pool.jsonl"
+    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/pool/train.jsonl" "$RLCKPT/state/pool${POOL_TAG:-}.jsonl"
     record contamination "${EXEC[@]}" python "$HERE/contamination.py" "$OUT/pool/train.jsonl" --work "$OUT/contamination" \
         --fixed "$OUT/data"
 }
@@ -143,8 +143,8 @@ rollouts() {  # rollouts MODEL ROWS RES CONTRACT KWARGS PORT
 
 variance() {  # the start policy on the probe rows under the training sampling, VAR_GPUS servers (one shard each);
     # the table is saved per start in the bucket and restored from it
-    local shard pids=() res="$OUT/variance-$START" n="${VAR_GPUS:-4}" saved="$RLCKPT/state/variance-$START.json"
-    if [ -s "$saved" ]; then cp "$saved" "$OUT/variance-$START.json"; log "variance: $START restored"; return 0; fi
+    local shard pids=() res="$OUT/variance-$START${POOL_TAG:-}" n="${VAR_GPUS:-4}" saved="$RLCKPT/state/variance-$START${POOL_TAG:-}.json"
+    if [ -s "$saved" ]; then cp "$saved" "$OUT/variance-$START${POOL_TAG:-}.json"; log "variance: $START restored"; return 0; fi
     python3 "$HERE/variance.py" probe "$OUT/pool/train.jsonl" --per-cell "${VAR_PER_CELL:-6}" --out "$OUT/probe.jsonl" \
         | tee -a "$OUT/run.log"
     split -n "l/$n" -a 1 -d --additional-suffix=.jsonl "$OUT/probe.jsonl" "$OUT/probe-shard"
@@ -156,8 +156,8 @@ variance() {  # the start policy on the probe rows under the training sampling, 
     done
     for p in "${pids[@]}"; do wait "$p" || true; done
     for ((shard = 0; shard < n; shard++)); do stop_server $((8000 + shard)); done
-    python3 "$HERE/variance.py" report "$res" --json "$OUT/variance-$START.json" | tee -a "$OUT/run.log"
-    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/variance-$START.json" "$saved"
+    python3 "$HERE/variance.py" report "$res" --json "$OUT/variance-$START${POOL_TAG:-}.json" | tee -a "$OUT/run.log"
+    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/variance-$START${POOL_TAG:-}.json" "$saved"
 }
 
 mix() {  # mix NAME CELLS: NAME's train rows from the pool by cell weights (variance.py), contamination-checked
@@ -355,7 +355,7 @@ pipeline)  # pipeline RUN: everything RUN needs, idempotent (a managed job rerun
     elif [ "$cells" = auto ]; then  # weights = this start's share of groups with reward variance, measured first;
         # MIX_CAP_SHARE_MAX drops cap-truncated tasks, MIX_OVERRIDE_WAIT holds for a reviewed ~/cells.override
         variance
-        cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START.json")
+        cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START${POOL_TAG:-}.json")
         log "mix $2: cells from the variance of $START: $cells"
     fi
     sudo mkdir -p "$RLCKPT/state" && echo "$cells" | sudo tee "$saved_cells" > /dev/null
@@ -400,7 +400,7 @@ smoke8)  # the long run's untested parts on 8x, small: variance (1 row a task, 8
     # final, the control's start and step 40 on the same rungs2 rows at the training sampling (T 1.0), 16 samples
     start & a=$!; rows & b=$!; wait "$a"; wait "$b"
     ( export RLCKPT="$S/rlckpt/smoke8" VAR_PER_CELL=1 VAR_GPUS=8 START=w1-2678
-      variance && cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START.json") && log "smoke8 cells: $cells" \
+      variance && cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START${POOL_TAG:-}.json") && log "smoke8 cells: $cells" \
       && MIX_ROWS=48 mix smoke8 "$cells" \
       && TRAINERS=6 SERVER_GPU=6 EVAL_GPU=7 STEP_GROUPS=12 STEPS=3 EVAL_STEPS=3 EVAL_SUITES=rungs2 EVAL_ROWS=2 SAMPLES=2 \
          TRAIN_ARGS="--save_steps=1 --rollout_actor_budget=96" train smoke8 "$OUT/mix/smoke8/train.jsonl" ) || log "smoke8: train part failed"
