@@ -52,15 +52,24 @@ record() {  # record STEP CMD...: run a command and append its record
     return "$rc"
 }
 
-start() {  # the SFT adapter folded into base Gemma (streaming), the processor beside it
+start() {  # the SFT adapter folded into base Gemma (streaming), the processor beside it; cached in the bucket
+    # (merged/<START>, marker .complete written last) so a recovery or an eval job copies it instead of merging again
     [ -f "$MERGED/config.json" ] && { log "start: $MERGED exists"; return 0; }
-    local adapter="$S/adapters/$START"
+    local adapter="$S/adapters/$START" cache="$RLCKPT/merged/$START"
+    if [ -f "$cache/.complete" ]; then
+        log "start: $MERGED from the bucket cache"
+        sudo rm -rf "$MERGED.part" && sudo cp -r "$cache" "$MERGED.part" && sudo rm -f "$MERGED.part/.complete" \
+            && sudo mv "$MERGED.part" "$MERGED" && return 0
+        log "start: the cache copy failed, merging"
+    fi
     sudo mkdir -p "$adapter" && sudo cp "$START_CKPT"/adapter_* "$adapter/"
     log "start: merge $START_CKPT -> $MERGED"
     record "merge-$START" "${EXEC[@]}" python scripts/after_training/merge_peft_adapters.py --streaming \
         --adapter_dir "$adapter" --output_dir "$MERGED" --base_revision "$REV"
     "${EXEC[@]}" python -c "import sys; from transformers import AutoProcessor; \
 AutoProcessor.from_pretrained('$HUB', revision='$REV').save_pretrained(sys.argv[1])" "$MERGED"
+    ( sudo rm -rf "$cache" && sudo mkdir -p "$(dirname "$cache")" && sudo cp -r "$MERGED" "$cache" \
+        && sudo touch "$cache/.complete" && log "start: $MERGED cached in the bucket" ) &
 }
 
 rows() {  # the candidate pool (train split, unaided, screened) and its contamination check against eval/held-out
@@ -269,6 +278,13 @@ newest() {  # newest complete checkpoint (trainer_state.json is written last) un
     for d in "$1"/checkpoint-*; do if [ -f "$d/trainer_state.json" ]; then echo "$d"; fi; done | sort -t- -k2 -n | tail -1
 }
 
+prune_ckpts() {  # prune_ckpts BUCKETDIR: keep the newest 3 checkpoints and every tenth step (the evalpoints)
+    local d
+    for d in $(ls -d "$1"/checkpoint-* 2>/dev/null | sort -t- -k2 -n | head -n -3); do
+        [ $(( ${d##*-} % 10 )) = 0 ] || { sudo rm -rf "$d" && log "sync: pruned $(basename "$d")"; }
+    done
+}
+
 sync_ckpts() {  # sync_ckpts DIR BUCKETDIR: copy each complete checkpoint to the bucket once, its marker last
     local d
     while true; do
@@ -277,7 +293,8 @@ sync_ckpts() {  # sync_ckpts DIR BUCKETDIR: copy each complete checkpoint to the
             sleep 20
             sudo mkdir -p "$2/$(basename "$d")" \
                 && sudo cp -r $(ls -d "$d"/* | grep -v '/trainer_state.json$') "$2/$(basename "$d")/" \
-                && sudo cp "$d/trainer_state.json" "$2/$(basename "$d")/" && log "sync: $(basename "$d") -> bucket"
+                && sudo cp "$d/trainer_state.json" "$2/$(basename "$d")/" && log "sync: $(basename "$d") -> bucket" \
+                && prune_ckpts "$2"
         done
         sleep 30
     done
