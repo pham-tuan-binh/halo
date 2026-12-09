@@ -72,7 +72,7 @@ envs:
 setup: |
   set -euo pipefail
   sudo chown "$(id -u)" ~/scratch   # the bucket mounts below it create it as root
-  bash abc-halo/infra/sky/host_setup.sh halo
+  timeout 900 bash abc-halo/infra/sky/host_setup.sh halo   # ~6 min normally; a dead apt mirror (asia-south2-b, job 15) retried for 40 min
 
 run: |
   set -euo pipefail
