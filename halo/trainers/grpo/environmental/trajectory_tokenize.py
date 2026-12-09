@@ -15,7 +15,7 @@ from halo.environments.episodes.episode_keys import (
     EPISODE_INVALID_KEY,
     EPISODE_INVALID_REASON_KEY,
 )
-from halo.environments.episodes.image_parts import carries_images, compact_trajectory_images
+from halo.environments.episodes.image_parts import carries_images
 from halo.environments.registry import build_environment
 from halo.environments.rollout_config import VLLM_BACKEND
 from halo.environments.rollouts.episode_loop import RolloutResult
@@ -120,9 +120,12 @@ class TrajectoryTokenizeMixin:
 
     def _tokenize_step_rows(self, rollout_results: list[RolloutResult]) -> list[list[TurnRow]]:
         self._rows_over_cap = 0
-        for result in rollout_results:
-            if carries_images(result.trajectory):
-                self._admit_image_episode(result.trajectory)
+        if self._image_rows is None and any(carries_images(result.trajectory) for result in rollout_results):
+            self._batch_errors.record(
+                "an episode's observations carry image parts, and train_on_image_observations is false, so its rows "
+                "would train with the image placeholders as text and no pixels. Set train_on_image_observations: true "
+                "on a supported vision family, or keep the environment's observations text."
+            )
         per_trajectory = [
             self._tokenize_trajectory_turns(result)
             if self.async_config.train_on_sampled_tokens
@@ -145,21 +148,6 @@ class TrajectoryTokenizeMixin:
                 "sampling/rows_over_cap_frac", self._rows_over_cap, self._rows_over_cap + trainable_rows
             )
         return per_trajectory
-
-    def _admit_image_episode(self, trajectory) -> None:
-        """Compacts an episode the rollout handed over with its data URIs; without image rows it is recorded on the
-        fence, as its rows would train every placeholder as text."""
-        if self._image_rows is None:
-            self._batch_errors.record(
-                "an episode's observations carry image parts, and train_on_image_observations is false, so its rows "
-                "would train with the image placeholders as text and no pixels. Set train_on_image_observations: true "
-                "on a supported vision family, or keep the environment's observations text."
-            )
-            return
-        try:
-            compact_trajectory_images(trajectory)
-        except Exception as e:
-            self._batch_errors.record(f"train_on_image_observations: {e}")
 
     def _tokenize_trajectory_turns(self, result: RolloutResult) -> list[TurnRow]:
         """Falls back to the re-tokenized row when ids are missing (drops the episode where the view rewrites earlier
@@ -246,31 +234,21 @@ class TrajectoryTokenizeMixin:
             ):
                 row = self._sampled_turn_row(m, prompt_ids)
                 if self._image_rows is not None:
+                    if self._image_rows.image_token_id in m.token_ids:
+                        self._invalidate_unrenderable_episode(
+                            result,
+                            "a turn sampled an image placeholder token, which no image stands behind in a forward",
+                        )
+                        return single_trajectory_row(self._masked_trajectory_tensors())
                     # Any decode failure too (PIL raises OSError on corrupt bytes): one rank must not raise alone.
                     try:
-                        row = self._with_turn_images(result, m, row, encoded)
+                        images = build_turn_images(self._image_rows, traj, m, prompt_ids, encoded)
                     except Exception as e:
                         self._batch_errors.record(f"train_on_image_observations: {type(e).__name__}: {e}")
                         return single_trajectory_row(self._masked_trajectory_tensors())
-                    if row is None:
-                        return single_trajectory_row(self._masked_trajectory_tensors())
+                    row = row._replace(images=images)
                 rows.append(row)
         return rows or single_trajectory_row(self._masked_trajectory_tensors())
-
-    def _with_turn_images(
-        self, result: RolloutResult, message, row: TurnRow, encoded: dict[str, TurnImages]
-    ) -> TurnRow | None:
-        """``row`` with the images its request carried; ``None`` once a turn that sampled an image placeholder has
-        dropped the episode, as no image stands behind that token. Raises ``ValueError`` on a placeholder count the
-        processor does not make."""
-        family = self._image_rows
-        if bool((row.completion_ids == family.image_token_id).any()):
-            self._invalidate_unrenderable_episode(
-                result, "a turn sampled an image placeholder token, which no image stands behind in a forward"
-            )
-            return None
-        images = build_turn_images(family, result.trajectory, message, row.prompt_ids.tolist(), encoded)
-        return row._replace(images=images)
 
     def _sampled_turn_row(self, message, prompt_ids: list[int]) -> TurnRow:
         """All ids trained, with sampling log-probs where the engine returned one per id and routing under
