@@ -347,7 +347,11 @@ train() {  # train RUN ROWS
         log "train $run: out of memory; row cap ${caps[k]} from $(basename "$(newest "$dir")" 2>/dev/null || echo the start)"
         sleep 60   # the syncer's copy of a checkpoint just written
         last=$(newest "$dir") resume=""
-        [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
+        if [ -n "$last" ]; then
+            resume="--resume_from_checkpoint=$last"
+        else  # a fresh start needs an empty output_dir: the failed attempt's completions are kept beside it
+            sudo rm -rf "$dir.oom-${caps[k - 1]}" && sudo mv "$dir" "$dir.oom-${caps[k - 1]}" && sudo mkdir -p "$dir"
+        fi
         pids=()
         for ((i = 0; i < SERVERS; i++)); do serve $((SERVER_GPU + i)) $((8000 + i)) & pids+=($!); done
         for i in "${pids[@]}"; do wait "$i"; done
