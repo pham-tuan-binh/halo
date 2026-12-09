@@ -55,7 +55,7 @@ base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
   command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
+  config: "abc-halo/configs/signal-v3-cap20.yaml"  # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H100"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: null     # how long the command takes on that hardware
@@ -71,15 +71,28 @@ result:
   metric: "task success rate"  # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "fraction of episodes whose final state passes the task's native evaluator"
   baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
+  value: 0.57       # the same WITH it
+  repeats: 1        # how many times you measured each side. At least 3.
+  seed: 0
   conditions: "python abc-halo/run.py judged-eval: 200 reach_above / reach rung items per seed (the 100 fixed eval items plus 50 fresh eval and 50 fresh held-out items drawn from --seed), mild perturbations, unaided SDK profile minimal_v2_unaided, rollout contract v3 with a silent 20-turn cap (abc-halo/configs/signal-v3-cap20.yaml), every image kept, temperature 0.7, one sample per item, the episode ends when the task's success check passes, served by Halo's vLLM image on one H100 at 65,536 tokens of context"  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "judged eval, cap-20 contract, seed 1, all 200 items (base not yet measured on this contract)", baseline: null, value: 0.57}
+    - {label: "judged eval, cap-20 contract, seed 1, 50 fresh held-out items (base not yet measured)", baseline: null, value: 0.44}
+    - {label: "fixed rows, standard (success check on, cap 7), reach 100 rows x 8", baseline: 0.046, value: 0.579}
+    - {label: "fixed rows, standard (success check on, cap 7), touch + grasp_lift 32 rows x 8", baseline: 0.086, value: 0.523}
+    - {label: "fixed rows, standard (success check on, cap 7), full tasks 42 rows x 8", baseline: 0.0, value: 0.045}
+    - {label: "fixed rows, deployment mode cap 20, reach 100 rows x 8 (base not measured)", baseline: null, value: 0.624}
+    - {label: "fixed rows, deployment mode cap 20, touch + grasp_lift 32 rows x 8 (base not measured)", baseline: null, value: 0.543}
+    - {label: "fixed rows, deployment mode cap 20, grasp_lift 15 rows x 8 (base not measured)", baseline: null, value: 0.325}
+    - {label: "fixed rows, deployment mode cap 20, full tasks 42 rows x 8 (base not measured)", baseline: null, value: 0.113}
+    - {label: "general check, instruction following, 100 items", baseline: 0.88, value: 0.88}
+    - {label: "general check, knowledge, 100 items", baseline: 0.82, value: 0.84}
+    - {label: "general check, math, 100 items", baseline: 0.93, value: 0.95}
+    - {label: "general check, tool use, 100 items", baseline: 0.94, value: 0.93}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -104,8 +117,8 @@ optimization:
 finetune:
   checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
+  recipe: "abc-halo/configs/sft-image-lora.yaml"  # path of the Halo config you trained with
+  command: "sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml -y -d --env STEP=pipeline --env ROWS_SRC=hf://datasets/binhpham/abc-code-as-policy@573899af241a6c0439f968f2708b1afebe813fea --env TRAIN_SHA=d38f3b210f5717128fc6f714d1465599715fa886b9462f1aa1f4b847dcb8ea69 --env VAL_SHA=513a955e19ed86caadfa86813dc419bac64aaec9457622a301c30b9e5eb68fc6 --env CKPT_BUCKET=<your bucket>"  # the training command you ran. Its seed goes in result.seed.
   dataset: "https://huggingface.co/datasets/binhpham/abc-code-as-policy"  # where your FULL training dataset is, on HuggingFace
   dataset_code: "abc-halo/dataset"  # path of the code that generated it
   generated_with: ["ABC-Sim harness: scripted teacher abc_rl.teacher (no model generated any row)"]  # models that generated the data, each as "<service>: <model>"
@@ -155,7 +168,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
+artifacts: ["abc-halo/experiments/one/results"]  # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
 notes: "The training rows come from a scripted teacher in the simulator, not from a model. The published dataset is the corrected one: earlier internal adapters (w1, v6e) were trained on rows whose first move from a restored start used the object's true height, a number the model had not seen; the generator now rises from the start pose instead and its selection rejects any such number. Paths are those of this commit; competition/SUBMISSION.md lists one command per stage."  # free form: anything else the judges should know
 limitations: "Simulation only (ABC-Sim). The teacher has no full-task policy for handover and spell, so those families have rung demonstrations only. The judged eval scores the reach_above and reach rungs; the full tasks are scored by the fixed-row suites described in competition/SUBMISSION.md."  # free form: where it does not help, what it costs, what you did not test

@@ -1,0 +1,36 @@
+{
+  "model": {
+    "id": "/home/gcpuser/scratch/abc-runs/one/merged/step3980",
+    "revision": null,
+    "adapter": null,
+    "served_as": "/home/gcpuser/scratch/abc-runs/one/merged/step3980"
+  },
+  "seed": 1,
+  "parts": {
+    "fresh-eval": {
+      "n": 50,
+      "invalid": 0,
+      "mean_reward": 0.784,
+      "success_rate": 0.7
+    },
+    "fresh-heldout": {
+      "n": 50,
+      "invalid": 0,
+      "mean_reward": 0.614,
+      "success_rate": 0.44
+    },
+    "eval": {
+      "n": 100,
+      "invalid": 0,
+      "mean_reward": 0.7404,
+      "success_rate": 0.57
+    }
+  },
+  "episodes": 200,
+  "invalid": 0,
+  "success_rate": 0.57,
+  "mean_reward": 0.7197,
+  "gl": "osmesa",
+  "contract": "configs/signal-v3-cap20.yaml",
+  "sdk_profile": "minimal_v2_unaided"
+}

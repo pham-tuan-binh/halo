@@ -7,6 +7,9 @@ update this file in the same commit as the manifest, and state no number here th
 
 - Track: ft-gemma
 - Model: google/gemma-4-26B-A4B-it, revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+- Final checkpoint: `one-3980`, the last step of the SFT run `one`, merged into the base weights for serving.
+  TODO(result): the RL long run's checkpoint instead, if it beats `one-3980`; then this line and the result table change.
+- Checkpoint repo: TODO(result): the Hugging Face repo id once published
 - Best-use tracks: none
 - Team lead: @pham-tuan-binh
 - Branch of the public fork that holds the final code: TODO(lead): the branch name
@@ -57,16 +60,34 @@ Halo's environmental GRPO in our `abc_code` environment, with Halo's reference r
 reward is how far the task's own evaluator moved from the reset state, read after the scene settles. Training on
 image observations needed a change to Halo, now part of this submission: environmental GRPO builds image rows,
 Gemma 4 included: `halo/trainers/grpo/environmental/turn_images.py` and
-`halo/environments/episodes/image_parts.py`, with CPU tests. A short positive control from an SFT adapter raised the fixed-row pass rate at the evaluation
+`halo/environments/episodes/image_parts.py`, with CPU tests. A second change keeps a round's image patches on the
+host and moves only each scoring chunk's own patches to the GPU (`step_batch.py`, `turn_images.py`), so long image
+episodes fit in memory; what is computed does not change. A short positive control from an SFT adapter raised the fixed-row pass rate at the evaluation
 temperature, with a paired interval above zero; the training reward at training temperature did not show it.
 
-- TODO(result): which adapter is final, run `one`'s SFT adapter or the RL long run on top of it, and the RL long run's result.
+- TODO(result): the RL long run's result, started from `one-3980`.
 
 ## Result
 
-- TODO(result): judged eval, base model vs ours, success rate over 3 seeds: `result.baseline` and `result.value`.
-- TODO(result): the fixed-row suites, deployment mode, silent 20-turn cap: reach, touch and grasp_lift, full tasks.
-- TODO(result): the general check, base vs ours: instruction following, knowledge, math, tool use.
+Every number below is in `result.points` of `submission.yaml`; the files are in `abc-halo/experiments/one/results`.
+Success rate, fraction of episodes, `one-3980` against the base model where both were measured the same way.
+
+| Eval | Base model | `one-3980` |
+|---|---|---|
+| Judged eval, cap-20 contract, seed 1, all 200 items | not measured yet | 0.57 |
+| Judged eval, same run, 50 fresh held-out items | not measured yet | 0.44 |
+| Fixed rows, success check on, cap 7: reach, 100 rows x 8 | 0.046 | 0.579 |
+| Fixed rows, success check on, cap 7: touch + grasp_lift, 32 rows x 8 | 0.086 | 0.523 |
+| Fixed rows, success check on, cap 7: full tasks, 42 rows x 8 | 0.0 | 0.045 |
+| Fixed rows, deployment mode, cap 20: reach | not measured | 0.624 |
+| Fixed rows, deployment mode, cap 20: touch + grasp_lift | not measured | 0.543 |
+| Fixed rows, deployment mode, cap 20: grasp_lift alone, 15 rows x 8 | not measured | 0.325 |
+| Fixed rows, deployment mode, cap 20: full tasks | not measured | 0.113 |
+| General check: instruction following, knowledge, math, tool use, 100 items each | 0.88, 0.82, 0.93, 0.94 | 0.88, 0.84, 0.95, 0.93 |
+
+- TODO(result): the judged eval at 3 seeds for the base model and for the final model, the same command and
+  sampling: `result.baseline`, `result.value`, `result.repeats`.
+- TODO(result): the base model in deployment mode at cap 20 on the fixed rows, for a like-for-like comparison.
 
 Conditions: as `result.conditions` in `submission.yaml`. The eval suites:
 - Judged eval, `finetune.eval_command`: the 100 fixed reach_above / reach items plus fresh eval and held-out items
@@ -81,8 +102,10 @@ One command per stage, from the checkout root (paths of this commit).
 ```bash
 bash abc-halo/dataset/generate.sh abc-halo/dataset/teacher.yaml OUT          # 1. the training set
 sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml -y -d --env STEP=pipeline \
-    --env ROWS_SRC=<rows> --env TRAIN_SHA=<sha256> --env VAL_SHA=<sha256> --env IMG_SRC=<images> --env ROW_PREFIX=<prefix>
-                                                                              # 2. SFT, merge, evals (4x H100, spot)
+    --env ROWS_SRC=hf://datasets/binhpham/abc-code-as-policy@573899af241a6c0439f968f2708b1afebe813fea \
+    --env TRAIN_SHA=d38f3b210f5717128fc6f714d1465599715fa886b9462f1aa1f4b847dcb8ea69 \
+    --env VAL_SHA=513a955e19ed86caadfa86813dc419bac64aaec9457622a301c30b9e5eb68fc6 \
+    --env CKPT_BUCKET=<your bucket>                                           # 2. SFT from the Hub data, merge, evals
 sky jobs launch -n abc-ggrpo-long abc-halo/experiments/gemma-rl/gemma-rl.sky.yaml --use-spot -d \
     --env STEP="pipeline long" --env START=<sft name> --env START_CKPT=<sft checkpoint>   # 3. GRPO
 python abc-halo/run.py judged-eval --model google/gemma-4-26B-A4B-it --revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 --seed 1
@@ -91,6 +114,10 @@ python abc-halo/run.py judged-eval --model <our checkpoint> --chat-template abc-
 python3 abc-halo/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --model <served id> --out <dir>   # 5.
 ```
 
+- Step 2 is `finetune.command`; it reads the published dataset, so it needs no access to our buckets (the data stage
+  rebuilds the rows and images the trainer reads and checks their sha256).
+- Our change to Halo runs on the public image without a rebuild: launch from this checkout with `whitehalo shell`,
+  which mounts it at `/workspace`, so Halo is imported from the checkout. The judged eval does not use the change.
 - TODO(result): the checkpoint repo for step 4, the GRPO start for step 3, and the minutes each stage took.
 
 ## What it builds on
@@ -101,7 +128,7 @@ python3 abc-halo/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --
 
 Simulation only (ABC-Sim). The teacher has no full-task policy for handover and spell, so those families have rung
 demonstrations only. The judged eval scores the reach_above and reach rungs; the full tasks are scored by the
-fixed-row suites.
+fixed-row suites. Grasping is the weakest rung: grasp_lift is lower than reach and touch in the table above.
 
 ## Acknowledgment
 
