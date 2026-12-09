@@ -355,7 +355,9 @@ train() {  # train RUN ROWS
           sudo docker exec abc-halo pkill -f train_abc_grpo.py ) &
     fi
     # The train log and the GPU memory trace go to the bucket every 5 min, so a failed job (its VM gone) stays readable.
-    ( while true; do sudo mkdir -p "$RLCKPT/$run/logs" && sudo cp "$dir.log" "$dir.gpu.csv" "$RLCKPT/$run/logs/" 2>/dev/null
+    # One folder per launch (each VM's log starts empty), so a recovery does not overwrite the steps logged before it.
+    local logs="$RLCKPT/$run/logs/$(date -u +%m%d-%H%M)"
+    ( while true; do sudo mkdir -p "$logs" && sudo cp "$dir.log" "$dir.gpu.csv" "$logs/" 2>/dev/null
       sleep 300; done ) &
     local logsync=$! caps=(${ROW_CAPS:-""}) k=0 from
     # ROW_CAPS "18000 15500": max_train_row_tokens, the next one taken after an out-of-memory exit (resuming from the
@@ -389,7 +391,7 @@ train() {  # train RUN ROWS
     kill "$sampler" 2>/dev/null || true
     sleep 60   # the syncer's last copy
     kill "$syncer" "$logsync" 2>/dev/null || true
-    sudo cp "$dir.log" "$dir.gpu.csv" "$RLCKPT/$run/logs/" 2>/dev/null || true
+    sudo cp "$dir.log" "$dir.gpu.csv" "$logs/" 2>/dev/null || true
     [ "$rc" = 0 ] && sudo touch "$OUT/train/$run.done"
     log "train $run: exit $rc; peak MiB per GPU $(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv")"
     sudo docker exec abc-halo pkill -f train_abc_grpo.py 2>/dev/null || true
