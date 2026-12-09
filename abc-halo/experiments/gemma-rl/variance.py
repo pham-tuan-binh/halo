@@ -24,7 +24,7 @@ import statistics
 import time
 from pathlib import Path
 
-RUNGS = ("reach", "reach_above", "touch", "grasp_lift")
+RUNGS = ("reach", "reach_above", "touch", "grasp_lift", "carry_to")
 FULL = ("put_relative", "grab_from_clutter", "handover")
 
 
@@ -156,13 +156,43 @@ def cells(args: argparse.Namespace) -> None:
     cap_max = (
         float(os.environ["MIX_CAP_SHARE_MAX"]) if os.environ.get("MIX_CAP_SHARE_MAX") else None
     )
-    print(
-        ",".join(
-            f"{task}={row['var_groups']}"
-            for task, row in sorted(table.items())
-            if row["var_groups"] > 0 and (cap_max is None or row.get("cap_share", 0.0) <= cap_max)
+    # A task is kept only if some group's rewards spread by at least 0.1 (one whose rows all score alike trains
+    # nothing, e.g. the bottle full tasks).
+    weights = {
+        task: row["var_groups"]
+        for task, row in sorted(table.items())
+        if row["var_groups"] > 0
+        and row.get("spread_groups", 1) > 0
+        and (cap_max is None or row.get("cap_share", 0.0) <= cap_max)
+    }
+    # MIX_RUNG_SHARES "reach=0.2,reach_above=0.2": those rungs take exactly these shares of the rows (spread over
+    # their tasks by weight); every other task shares the rest by weight.
+    shares = dict(
+        (k, float(x))
+        for k, x in (
+            item.split("=") for item in os.environ.get("MIX_RUNG_SHARES", "").split(",") if item
         )
     )
+    if shares:
+
+        def rung_of(task: str) -> str:
+            return task.rsplit(".", 1)[-1] if "." in task else "full"
+
+        fixed = {r: sum(w for t, w in weights.items() if rung_of(t) == r) for r in shares}
+        missing = [r for r, total in fixed.items() if total == 0]
+        if missing:
+            raise SystemExit(f"MIX_RUNG_SHARES names rungs with no kept task: {missing}")
+        rest = sum(w for t, w in weights.items() if rung_of(t) not in shares)
+        free = 1.0 - sum(shares.values())
+        weights = {
+            t: (
+                w * shares[rung_of(t)] / fixed[rung_of(t)]
+                if rung_of(t) in shares
+                else w * free / rest
+            )
+            for t, w in weights.items()
+        }
+    print(",".join(f"{task}={round(w, 4)}" for task, w in weights.items()))
 
 
 def main() -> None:
