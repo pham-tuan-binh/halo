@@ -58,7 +58,8 @@ start() {  # the SFT adapter folded into base Gemma (streaming), the processor b
     local adapter="$S/adapters/$START" cache="$RLCKPT/merged/$START"
     if [ -f "$cache/.complete" ]; then
         log "start: $MERGED from the bucket cache"
-        sudo rm -rf "$MERGED.part" && sudo cp -r "$cache" "$MERGED.part" && sudo rm -f "$MERGED.part/.complete" \
+        sudo mkdir -p "$(dirname "$MERGED")" && sudo rm -rf "$MERGED.part" && sudo cp -r "$cache" "$MERGED.part" \
+            && sudo rm -f "$MERGED.part/.complete" \
             && sudo mv "$MERGED.part" "$MERGED" && return 0
         log "start: the cache copy failed, merging"
     fi
@@ -187,7 +188,13 @@ evaluate() {  # evaluate NAME SUITE...: NAME start, or RUN:stepN (that checkpoin
     if [ "$name" != start ]; then
         local run="${name%%:*}" step="${name##*:step}"
         # Off the bucket mount onto local disk: the server reads the adapter from the scratch it mounts.
-        sudo mkdir -p "$S/adapters/$run-$step" && sudo cp "$RLCKPT/$run/checkpoint-$step"/adapter_* "$S/adapters/$run-$step/"
+        # Atomic: two eval streams of one checkpoint copy it at once, and concurrent cp onto one path fails.
+        if [ ! -f "$S/adapters/$run-$step/adapter_model.safetensors" ]; then
+            sudo mkdir -p "$S/adapters/$run-$step.$BASHPID" \
+                && sudo cp "$RLCKPT/$run/checkpoint-$step"/adapter_* "$S/adapters/$run-$step.$BASHPID/" \
+                && { sudo mv -T "$S/adapters/$run-$step.$BASHPID" "$S/adapters/$run-$step" 2>/dev/null \
+                     || sudo rm -rf "$S/adapters/$run-$step.$BASHPID"; }
+        fi
         lora="$run-$step=$S/adapters/$run-$step"
         model="$run-$step"
     fi
@@ -339,6 +346,13 @@ train() {  # train RUN ROWS
     fi
     last=$(newest "$dir")
     [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
+    # HF Trainer takes save_steps from the checkpoint's trainer_state.json on a resume, not from --save_steps: write
+    # this launch's cadence there.
+    local cadence; cadence=$(echo " ${TRAIN_ARGS:-}" | grep -oE -- "--save_steps=[0-9]+" | cut -d= -f2 || true)
+    if [ -n "$last" ] && [ -n "$cadence" ]; then
+        sudo python3 -c "import json, sys; p = sys.argv[1]; d = json.load(open(p)); d['save_steps'] = int(sys.argv[2]); \
+json.dump(d, open(p, 'w'), indent=2)" "$last/trainer_state.json" "$cadence"
+    fi
     python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers "$TRAINERS" \
         ${STEP_GROUPS:+--groups "$STEP_GROUPS"} --servers "$SERVERS"
     local i pids=()
