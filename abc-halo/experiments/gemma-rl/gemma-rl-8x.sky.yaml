@@ -11,19 +11,19 @@
 name: abc-ggrpo-long
 
 resources:
-  instance_type: a3-highgpu-8g
-  accelerators: H100:8
   image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
   disk_size: 1000
   disk_tier: high
   use_spot: true
-  ordered:   # every GCP region listing spot a3-highgpu-8g at or under $34/h, cheapest first (sky show-gpus, Dec 8). The
-    # ceiling keeps ~23 h of training at the measured one-server step time, the evals and a recovery inside the RL cap.
-    - infra: gcp/europe-north1          # $8.70
-    - infra: gcp/australia-southeast2   # $10.36
-    - infra: gcp/asia-northeast1        # $25.77
-    - infra: gcp/europe-west2           # $25.78
-    - infra: gcp/australia-southeast1   # $30.02
+  ordered:   # GCP regions listing spot 8x H100 (a3-highgpu-8g) or H100-MEGA (a3-megagpu-8g, the same GPU) at or under
+    # $34/h, cheapest first (sky show-gpus, Dec 8-9)
+    - {infra: gcp/europe-north1, instance_type: a3-highgpu-8g, accelerators: H100:8}          # $8.70
+    - {infra: gcp/australia-southeast2, instance_type: a3-highgpu-8g, accelerators: H100:8}   # $10.36
+    - {infra: gcp/asia-northeast1, instance_type: a3-highgpu-8g, accelerators: H100:8}        # $25.77
+    - {infra: gcp/europe-west2, instance_type: a3-highgpu-8g, accelerators: H100:8}           # $25.78
+    - {infra: gcp/us-west4, instance_type: a3-megagpu-8g, accelerators: H100-MEGA:8}           # $29.10
+    - {infra: gcp/australia-southeast1, instance_type: a3-highgpu-8g, accelerators: H100:8}   # $30.02
+    - {infra: gcp/asia-northeast1, instance_type: a3-megagpu-8g, accelerators: H100-MEGA:8}    # $33.92
     # asia-south2 ($33.60) dropped: its apt mirror failed setup twice (jobs 15, 17)
 
 workdir: .
