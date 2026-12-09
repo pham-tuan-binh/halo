@@ -1,0 +1,52 @@
+# Serve a trained adapter as an OpenAI-compatible chat endpoint on one H100 (spot), as the evals serve it.
+#
+#   sky launch -c abc-serve abc-halo/experiments/serve/serve.sky.yaml -y -d -i 10 --down --secret VLLM_API_KEY
+#       (VLLM_API_KEY set in your shell; SkyPilot redacts it in logs; never put it in a file)
+#   sky logs abc-serve          # prints "base URL: http://<ip>:8000/v1   model: abc-one" when ready
+#   sky down abc-serve          # when done; otherwise it stops itself after IDLE_MINUTES without a request
+#
+# Another checkpoint: --env ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-<N> --env BASE_SRC=gs://abc-ggrpo-ckpt-0/merged/one-3980
+# (an RL adapter's base is the merged SFT start), or --env ADAPTER=<org>/<repo>[@revision] for a Hugging Face repo.
+name: abc-serve
+
+resources:
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 500
+  disk_tier: high
+  use_spot: true
+  ports: 8000
+  ordered:   # every GCP region listing spot a3-highgpu-1g at or under $4.50/h, cheapest first (sky show-gpus, Dec 8)
+    - infra: gcp/europe-north1          # $1.09
+    - infra: gcp/australia-southeast2   # $1.30
+    - infra: gcp/asia-northeast1        # $3.22
+    - infra: gcp/europe-west2           # $3.22
+    - infra: gcp/australia-southeast1   # $3.75
+    - infra: gcp/asia-south2            # $4.20
+    - infra: gcp/europe-west9           # $4.33
+    - infra: gcp/us-east5               # $4.47
+
+workdir: .
+
+envs:
+  ADAPTER: gs://abc-one-ckpt-0/checkpoint-3980
+  BASE_SRC: ""
+  NAME: abc-one
+  PORT: 8000
+  IDLE_MINUTES: 30
+  MAX_HOURS: 12
+
+secrets:
+  VLLM_API_KEY: null   # required: --secret VLLM_API_KEY at launch
+
+setup: |
+  set -euo pipefail
+  sudo mkdir -p ~/scratch && sudo chown "$(id -u):$(id -g)" ~/scratch
+  timeout 2400 bash abc-halo/infra/sky/host_setup.sh halo   # 40 min at most, then the launch fails
+  sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
+      || bash abc-halo/infra/sky/halo_container.sh
+
+run: |
+  set -euo pipefail
+  bash abc-halo/experiments/serve/serve.sh

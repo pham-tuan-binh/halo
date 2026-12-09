@@ -1,0 +1,10 @@
+{
+ "source": "one-3980 cap-20 eval, grab_from_clutter.touch seed 12640, turn 1 (abc-halo/runs/one/abc-one/eval/step3980-deploy20/rungs2/trajectories.jsonl)",
+ "text": "# Task\nTouch the orange with a finger of either gripper and leave the finger touching it. Do not push, knock or move any object; no object may end more than 3 cm from where it was. Success: at the end a finger touches that object and nothing has moved. Call done() when you are finished.\n\nInitial observation (no cell has run yet).\n\n# Robot state\n- left arm: tool position [0.203, 0.316, 0.348] m, quat (w,x,y,z) [0.651, -0.158, 0.740, -0.059], gripper opening 1.00 (0=closed, 1=open), fingertip width 95.7 mm\n- right arm: tool position [0.155, -0.291, 0.358] m, quat (w,x,y,z) [0.633, 0.111, 0.751, 0.152], gripper opening 0.99 (0=closed, 1=open), fingertip width 94.8 mm\n- sim time 0.00 s, physics steps used 0\n\n# Budgets\nMotion budget remaining: 20000 physics steps (~40.0 s of simulated motion).\n\nWrite your first cell.",
+ "images": [
+  {
+   "label": "[image: camera top, auto:reset]",
+   "camera": "top"
+  }
+ ]
+}
