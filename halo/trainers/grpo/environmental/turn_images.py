@@ -2,7 +2,6 @@
 processor call and placeholder count, a turn's images rebuilt from its trajectory, the round's stacked image tensors
 and their per-row selection, which every scoring forward takes beside its rows."""
 
-import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -13,8 +12,7 @@ from trl.trainer.utils import split_pixel_values_by_grid, unsplit_pixel_values_b
 from halo.data.vlm_render import decode_image
 from halo.environments.episodes.messages import Message, Trajectory
 from halo.models.introspection.unwrapping import base_transformers_model
-
-logger = logging.getLogger(__name__)
+from halo.trainers.grpo.rounds.row_order import permute_rows
 
 # The batch keys a stacked round's images ride under, as TRL's GRPO loss forward reads them.
 PIXEL_VALUES_KEY = "pixel_values"
@@ -47,6 +45,15 @@ def _positioned_patches(positions: torch.Tensor) -> torch.Tensor:
     return (positions != -1).all(dim=-1).sum(dim=-1)
 
 
+# The image-row families: each one's grid key, its per-image patch count read off that grid, and the vision config field
+# whose square is the patches one placeholder pools.
+_FAMILY_LAYOUTS: dict[str, tuple[str, Callable[[torch.Tensor], torch.Tensor], str]] = {
+    "gemma4": (IMAGE_POSITIONS_KEY, _positioned_patches, "pooling_kernel_size"),
+    "qwen3_vl": (IMAGE_GRID_KEY, _grid_patches, "spatial_merge_size"),
+    "qwen3_5": (IMAGE_GRID_KEY, _grid_patches, "spatial_merge_size"),
+}
+
+
 @dataclass(frozen=True)
 class ImageRowFamily:
     """A vision family's rows: its image processor, the placeholder id its prompts expand per image, the batch key of its
@@ -67,45 +74,14 @@ class ImageRowFamily:
         return int((self.image_patches(grid) // self.patches_per_placeholder).sum())
 
 
-def _qwen_vl_family(config, image_processor) -> ImageRowFamily:
-    return ImageRowFamily(
-        config.model_type,
-        image_processor,
-        config.image_token_id,
-        IMAGE_GRID_KEY,
-        _grid_patches,
-        config.vision_config.spatial_merge_size**2,
-    )
-
-
-def _gemma4_family(config, image_processor) -> ImageRowFamily:
-    return ImageRowFamily(
-        config.model_type,
-        image_processor,
-        config.image_token_id,
-        IMAGE_POSITIONS_KEY,
-        _positioned_patches,
-        config.vision_config.pooling_kernel_size**2,
-    )
-
-
-# The families whose image rows are built and checked: each reads its own config's placeholder and pooling.
-_FAMILY_BUILDERS: dict[str, Callable[[Any, Any], ImageRowFamily]] = {
-    "gemma4": _gemma4_family,
-    "qwen3_vl": _qwen_vl_family,
-    "qwen3_5": _qwen_vl_family,
-}
-IMAGE_ROW_MODEL_TYPES = tuple(sorted(_FAMILY_BUILDERS))
-
-
 def resolve_image_row_family(model, image_processor) -> ImageRowFamily:
-    """Raises for a family no builder covers, or a run without the checkpoint's image processor."""
+    """Raises for a family no layout covers, or a run without the checkpoint's image processor."""
     config = base_transformers_model(model).config
-    builder = _FAMILY_BUILDERS.get(config.model_type)
-    if builder is None:
+    layout = _FAMILY_LAYOUTS.get(config.model_type)
+    if layout is None:
         raise ValueError(
             f"train_on_image_observations: true, but model_type {config.model_type!r} has no image-row builder; "
-            f"only {list(IMAGE_ROW_MODEL_TYPES)} rebuild a turn's pixel inputs and check its placeholder count. "
+            f"only {sorted(_FAMILY_LAYOUTS)} rebuild a turn's pixel inputs and check its placeholder count. "
             "Train a supported family, or set train_on_image_observations: false."
         )
     if image_processor is None:
@@ -113,7 +89,15 @@ def resolve_image_row_family(model, image_processor) -> ImageRowFamily:
             "train_on_image_observations: true, but the trainer got no image_processor: the checkpoint ships no "
             "processor, or the run loads its text tower only (text_only_model). Load the multimodal checkpoint."
         )
-    return builder(config, image_processor)
+    grid_key, image_patches, pooling_field = layout
+    return ImageRowFamily(
+        config.model_type,
+        image_processor,
+        config.image_token_id,
+        grid_key,
+        image_patches,
+        getattr(config.vision_config, pooling_field) ** 2,
+    )
 
 
 def reject_image_rows_under_tensor_parallel(parallelism_config) -> None:
@@ -178,17 +162,12 @@ def stack_turn_images(
 def select_image_rows(images: dict[str, Any], rows: Sequence[int]) -> dict[str, Any] | None:
     """The image keys of ``rows``, in that order, on the device of the round's token types (a round keeps its patches on
     the host); ``None`` where they show no image, as a vision tower given no patch has nothing to encode."""
-    num_images = [images[NUM_IMAGES_KEY][i] for i in rows]
-    if not any(num_images):
+    if not any(images[NUM_IMAGES_KEY][i] for i in rows):
         return None
-    (grid_key,) = (key for key in GRID_KEYS if key in images)
-    split = split_pixel_values_by_grid({key: images[key] for key in (PIXEL_VALUES_KEY, grid_key, NUM_IMAGES_KEY)})
-    index = torch.tensor(list(rows), dtype=torch.long, device=images[TOKEN_TYPES_KEY].device)
-    selected = unsplit_pixel_values_by_grid(
-        {key: [split[key][i] for i in rows] for key in (PIXEL_VALUES_KEY, grid_key)}
-    )
-    selected = {key: value.to(index.device) for key, value in selected.items()}
-    return {**selected, NUM_IMAGES_KEY: num_images, TOKEN_TYPES_KEY: images[TOKEN_TYPES_KEY][index]}
+    order = torch.tensor(list(rows), dtype=torch.long)
+    picked = unsplit_pixel_values_by_grid(permute_rows(split_pixel_values_by_grid(images), order))
+    device = images[TOKEN_TYPES_KEY].device
+    return {key: value.to(device) if torch.is_tensor(value) else value for key, value in picked.items()}
 
 
 class TurnImageScoringMixin:
