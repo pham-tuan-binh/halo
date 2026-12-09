@@ -347,9 +347,10 @@ class AsyncRolloutConfig(
             "help": "Train on the image parts (OpenAI image_url data URIs) of the environment's observations: each "
             "per-turn row takes the images its request carried, rebuilt into the model processor's pixel inputs, "
             "and is scored on the full-logits path. Needs train_on_sampled_tokens and a supported vision family "
-            "(Qwen3-VL, Qwen3.5); refused beside packed_microbatch_tokens, routing_replay, score_centering_top_k, "
-            "loss_forward_importance_weights and isr_engine_reference. Off, an episode carrying an image raises. "
-            "See agent-docs/training-methods/async-grpo/objective.md#image-observations."
+            "(Qwen3-VL, dense Qwen3.5, Gemma 4), off TP and ETP; refused beside packed_microbatch_tokens, "
+            "routing_replay, score_centering_top_k, loss_forward_importance_weights and isr_engine_reference. Off, an "
+            "episode carrying an image raises. See "
+            "agent-docs/training-methods/async-grpo/objective.md#image-observations."
         },
     )
     routing_replay: Literal["none", "recompute", "rollout"] = field(
