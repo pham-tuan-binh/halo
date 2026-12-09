@@ -394,8 +394,6 @@ class StepBatchMixin:
             if plan is None
             else torch.tensor(plan.order, dtype=torch.long, device=step.attention_mask.device)
         )
-        # Only a round showing images passes them, so a text round's scoring calls are unchanged.
-        images = {} if step.images is None else {"images": step.images}
         with self._phase_timers.span(Phase.NO_GRAD):
             recompute_logps, captured_routing = self._recompute_logps_and_routing(
                 step.prompt_completion_ids,
@@ -405,7 +403,7 @@ class StepBatchMixin:
                 mode,
                 order,
                 plan,
-                **images,
+                images=step.images,
             )
         ratio, logps_diff, corrected_mask, traj_row_ids = self._apply_is_correction(
             recompute_logps, step, rows, engine_logps, fused=fused
@@ -415,7 +413,7 @@ class StepBatchMixin:
             ratio, forced_zero = self._zero_forced_closes(ratio, step)
         with self._phase_timers.span(Phase.NO_GRAD_REF):
             ref_logps = self._compute_ref_logps(
-                step.prompt_completion_ids, step.attention_mask, step.logits_to_keep, order, plan, **images
+                step.prompt_completion_ids, step.attention_mask, step.logits_to_keep, order, plan, images=step.images
             )
         kl_clamped = None
         if ref_logps is not None and recompute_logps is not None:
