@@ -7,7 +7,8 @@ agents.** The public push comes later and only on the participant's word.
 
 ## Why a rewrite, and what it must keep
 
-`python3 abc-halo/scripts/check_repo_limits.py` fails: blobs added since `base_commit` total 96,292,489 bytes
+`python3 abc-halo/scripts/check_repo_limits.py` fails: blobs added since `base_commit` total 99,816,741 bytes on
+Dec 9 at f85b7ad4 (381 commits; 96,292,489 on Dec 7), under a decimal 100 MB by 183,259 bytes
 (91.8 MiB; 96,009,690 at the first measurement) against our 90 MB alarm and the competition's 100 MB, and deleting files does not shrink
 history. `AGENTS.md` says not to rewrite the participant's branch; the organisers have since allowed a rewrite for
 size as long as the history still shows the development toward the final commit (the participant's question, as
@@ -44,7 +45,7 @@ step A removes them from the tip anyway. The dropped ABC-recordings-to-code conv
 history: they are the development record. Nothing under `halo/`, `scripts/`, `tests/`, `agent-docs/`,
 `human-docs/` or `competition/` is touched.
 
-**Expected size after:** 96.29 − 79.82 = **16.47 MB** of history since `base_commit`, plus what steps A1-A6 add
+**Expected size after:** measured in the Dec 9 rehearsal below: **19,996,860 bytes** of history since `base_commit`, plus what steps A1-A6 add
 (moved files are the same blobs; edits and the learnings files add well under 1 MB). Largest remaining blob:
 `agent-docs/reference/configuration-reference.md`, 187,464 bytes; nothing over 200 KB, nothing near 10 MB.
 
@@ -147,12 +148,16 @@ cd "$R"
 B=$(sed -n 's/^base_commit: "\(.*\)"$/\1/p' competition/submission.yaml)
 OLD=$(git rev-parse work)
 git log --format='%an%x09%ae%x09%ad%x09%cn%x09%ce%x09%cd' "$B"..work > ~/halo-private-backups/meta-before.tsv
-git filter-repo --refs work --invert-paths \
+git filter-repo --refs "$B..work" --invert-paths \
     --paths-from-file abc-halo/learnings/history-strip-paths.txt \
     --prune-empty never --prune-degenerate never --force
 cp .git/filter-repo/commit-map ~/halo-private-backups/commit-map-$OLD.txt
 ```
 
+- **`--refs "$B..work"`, never `--refs work`.** Halo's own commits up to `base_commit` are SSH-signed, and
+  filter-repo drops signatures by default: with `--refs work` it rewrote Halo's history too, `base_commit` stopped
+  being an ancestor and the branch counted 585 commits instead of 381 (rehearsal, Dec 9). The range rewrites only
+  our commits, which are unsigned, and leaves `base_commit` and everything before it byte-identical.
 - `--prune-empty never` keeps commits that only added stripped data (they become empty commits with their
   messages); `--prune-degenerate never` keeps every commit's place in the order. Tested on a scratch repository
   (Dec 7): a data-only commit stayed, author and committer dates and names were unchanged, the base commit kept its
@@ -181,6 +186,28 @@ result as before (the per-commit check of D already shows the trees equal outsid
 `PIN_PATHS` holds no stripped path), and a short regeneration matches the published records:
 `N=20 W=1 VERIFY=1 ROOT=/tmp/v7w2-check bash abc-halo/dataset/teacher/teacher_v7w2.sh` (CPU, local). Hashes
 quoted in READMEs and the Board stay old; the commit map translates them.
+
+## Rehearsal (Dec 9, on a scratch clone of `work` at f85b7ad4)
+
+Run in `<scratchpad>/rehearsal/`, never in the shared checkout. Commands as in B and C above, with `--refs "$B..work"`.
+
+| Check | Before | After |
+|---|---|---|
+| Commits since `base_commit` | 381 | 381; author, committer and both dates identical for every commit; 0 subjects changed |
+| `base_commit` an ancestor of `work` | yes | yes |
+| Blobs added since `base_commit` (`check_repo_limits.py`) | 99,816,741 bytes, FAIL (over our 90 MB alarm) | 19,996,860 bytes, `repo_limits ok problems=0` |
+| Per-commit tree, original minus the stripped paths, vs rewritten | | 381 of 381 equal, 0 mismatches |
+| Largest blob since `base_commit` | 3,622,032 (a rollouts `trajectories.jsonl`) | 187,464 (`agent-docs/reference/configuration-reference.md`) |
+| Blobs over 10 MB / over 200 KB | 0 / 66 | 0 / 0 |
+| Symlinks | `.agents/skills`, `.claude/skills` (Halo's own) | the same; none added since `base_commit` |
+| Submodules, nested `.git` | 0 | 0 |
+| Commit-message lines changed | | 1 (a short hash remapped to its new commit) |
+| Files in the tip | 4,165 | 3,951 (the stripped raw records; step A removes them first in the real run) |
+| Pinned regeneration commits (C2) | 57d0ad21, 8093accc, 6518d906 | e753b914, 59af6c58, ea4cf0cc; pinned-code trees identical |
+
+- Backup bundle: 87 MB, `git bundle verify` ok, restored into an empty repository at the original tip.
+- The first attempt used `--refs work` and failed the ancestor check (see C); nothing else changed between the runs.
+- `filter-repo` ran in under a second; the whole rehearsal, clone to checks, took a few minutes on this host.
 
 ## D. Verification (all must hold before step E)
 
