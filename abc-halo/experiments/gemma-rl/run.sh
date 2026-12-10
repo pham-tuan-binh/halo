@@ -443,6 +443,14 @@ memprobe)  # memory_probe.py on GPU 0 (one rank's activation memory against row 
     "${EXEC[@]}" python "$HERE/memory_probe.py" --lengths ${PROBE_LENGTHS:-8000 15000 20000 25000 30000 35000 41000} \
         --out "$OUT/memprobe.json" 2>&1 | grep -vE "Warning|warn" | tee -a "$OUT/memprobe.log" | tail -12
     sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/memprobe.json" "$OUT/memprobe.log" "$RLCKPT/state/" ;;
+finaleval20)  # finaleval20 RUN:stepN: one checkpoint at deployment cap 20, T 0.7, the three fixed suites on 2 GPUs,
+    # balanced by the start's measured times (main + rungs2 ~102 min on GPU 0, full ~126 min on GPU 1); the start's
+    # episodes come from its evalpoint (one-3980-deploy20)
+    shift; start; data
+    until [ -f "$RLCKPT/${1%%:*}/checkpoint-${1##*:step}/trainer_state.json" ]; do sleep 60; done
+    ( GPU=0 PORT=8000 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$1" main rungs2 ) & a=$!
+    ( GPU=1 PORT=8001 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$1" full ) & b=$!
+    wait "$a" || true; wait "$b" || true ;;
 quickeval)  # quickeval RUN:stepN: one checkpoint at deployment cap 20, T 0.7, on a subset of the fixed rows that the
     # start's evalpoint (job 9) also ran: the first 13 reach and 12 reach_above rows of main (200 episodes) on GPU 0, the
     # 15 grasp_lift rows of rungs2 (120) on GPU 1; paired with the start by evaltable.py
