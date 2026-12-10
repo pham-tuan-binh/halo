@@ -1,0 +1,46 @@
+# selfwin stage 1, the rollouts (rollouts.sh), as a managed spot job on one H100; resumable per chunk.
+#
+#   sky jobs launch -n selfwin-pilot abc-halo/experiments/selfwin/rollouts.sky.yaml -y -d \
+#       --env SCENES_SHA=<sha256 of scenes.jsonl> --env LAST=0 --env BUDGET_USD=6
+#   (parallel jobs: --env NSHARDS=N --env SHARD=i for i in 0..N-1)
+name: abc-selfwin-rollouts
+
+resources:
+  instance_type: a3-highgpu-1g
+  accelerators: H100:1
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 500
+  disk_tier: high
+  use_spot: true
+  ordered:   # every GCP region listing spot a3-highgpu-1g at or under $4.50/h, cheapest first (sky show-gpus, Dec 8)
+    - infra: gcp/europe-north1          # $1.09
+    - infra: gcp/australia-southeast2   # $1.30
+    - infra: gcp/asia-northeast1        # $3.22
+    - infra: gcp/europe-west2           # $3.22
+    - infra: gcp/australia-southeast1   # $3.75
+    - infra: gcp/asia-south2            # $4.20
+    - infra: gcp/europe-west9           # $4.33
+    - infra: gcp/us-east5               # $4.47
+
+workdir: .
+
+envs:
+  ROOT: gs://abc-one-ckpt-0/selfwin
+  SCENES_SHA: ""
+  CHUNK: "500"
+  SHARD: "0"
+  NSHARDS: "1"
+  FIRST: "0"
+  LAST: "9999"
+  BUDGET_USD: ""
+
+setup: |
+  set -euo pipefail
+  sudo mkdir -p ~/scratch && sudo chown "$(id -u):$(id -g)" ~/scratch
+  timeout 2400 bash abc-halo/infra/sky/host_setup.sh halo   # whitehalo 1.3.0: halo:hopper-1.3.0, halo:vllm-0.32.0
+  sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
+      || bash abc-halo/infra/sky/halo_container.sh
+
+run: |
+  set -euo pipefail
+  bash abc-halo/experiments/selfwin/rollouts.sh

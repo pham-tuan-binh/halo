@@ -47,6 +47,7 @@ import random
 import subprocess
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -273,14 +274,19 @@ def build_rows(args: argparse.Namespace) -> dict[str, list[dict[str, Any]]]:
     args.eval_sdk_profile = eval_profile
     rng = random.Random(args.generator_seed)
     rows: dict[str, list[dict[str, Any]]] = {s: [] for s in args.splits}
-    for plan in _plans(args, rng):
-        if plan.count == 0:
-            continue
-        candidates = _candidate_seeds(plan.task, plan.split, plan.count, rng)
-        if args.screen:
-            picked = _screen(plan.task, candidates, plan.count)
-        else:
-            picked = [{"seed": s} for s in candidates[: plan.count]]
+    # Every plan's candidates come from rng in plan order before any screening, so screening plans side by side
+    # (--screen-workers) writes the same rows.
+    jobs = [
+        (plan, _candidate_seeds(plan.task, plan.split, plan.count, rng))
+        for plan in _plans(args, rng)
+        if plan.count
+    ]
+    if args.screen:
+        with ThreadPoolExecutor(args.screen_workers) as pool:
+            picks = list(pool.map(lambda job: _screen(job[0].task, job[1], job[0].count), jobs))
+    else:
+        picks = [[{"seed": s} for s in candidates[: plan.count]] for plan, candidates in jobs]
+    for (plan, _), picked in zip(jobs, picks, strict=True):
         for i, item in enumerate(picked):
             spec = plan.task
             rows[plan.split].append(
@@ -416,6 +422,12 @@ def main() -> None:
         "--screen",
         action="store_true",
         help="Reset each seed in the simulator and drop broken scenes.",
+    )
+    p.add_argument(
+        "--screen-workers",
+        type=int,
+        default=1,
+        help="Tasks screened side by side, one process each (the rows do not depend on it).",
     )
     args = p.parse_args()
 

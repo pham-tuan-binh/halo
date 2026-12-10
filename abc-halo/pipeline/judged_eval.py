@@ -335,7 +335,10 @@ def run_inside(args: argparse.Namespace) -> int:
             "fresh-eval": (args.seed, "eval", args.rows),
             "fresh-heldout": (args.seed, "heldout", args.rows),
         }
-        datasets: dict[str, Path] = {}
+        if args.items:
+            # A given rows file instead of the three parts, scored under the same contract (selfwin's rollouts).
+            parts = {}
+        datasets: dict[str, Path] = {"items": Path(args.items).resolve()} if args.items else {}
         for name, (gen_seed, split, rows) in parts.items():
             d = out / "items" / name
             if not (d / "manifest.json").exists():
@@ -367,8 +370,8 @@ def run_inside(args: argparse.Namespace) -> int:
             digest = hashlib.sha256(datasets[name].read_bytes()).hexdigest()
             record.note(f"items {name}: generator_seed={gen_seed} rows={rows} sha256={digest}")
         contract = _contract_for(args, out)
-        for name, (gen_seed, _split, _rows) in parts.items():
-            res = out / "results" / "model" / f"g{gen_seed}" / name
+        for name in datasets:
+            res = out / "results" / "model" / (f"g{parts[name][0]}" if name in parts else "gitems") / name
             digest = hashlib.sha256(datasets[name].read_bytes()).hexdigest()
             if (res / "results.json").exists() and same_items(res, digest):
                 continue
@@ -580,6 +583,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=1, help="Generator seed of the fresh items.")
     p.add_argument("--rows", type=int, default=50, help="Fresh items per split (eval, held-out).")
     p.add_argument("--rung-mix", default=RUNG_MIX, help="make_dataset.py --rung-mix of every part.")
+    p.add_argument(
+        "--items",
+        default=None,
+        help="Score this rows file (make_dataset.py format, a path the container sees) instead of the fixed and fresh parts.",
+    )
     p.add_argument(
         "--contract", default=None, help=f"Training config fixing the rollout contract (default {DEFAULT_CONTRACT})."
     )
