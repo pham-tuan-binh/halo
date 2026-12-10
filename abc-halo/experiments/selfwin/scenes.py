@@ -1,6 +1,6 @@
 """selfwin stage 1a: the rollout scenes, a train-split draw from a new generator seed with every exclusion checked.
 
-    python3 scenes.py --draw DRAW/train.jsonl --excl EXCL --judged JUDGED --out OUT [--seed 3141]
+    python3 scenes.py --draw DRAW/train.jsonl --excl EXCL --judged JUDGED --out OUT [--seed 3141] [--name scenes] [--also F ...]
 
 DRAW is ``make_dataset.py --splits train`` at the new generator seed (run.sh `scenes` writes it). A scene is the
 pair (task, seed) the env resets from. Dropped, each counted in ``OUT/exclusions.json``:
@@ -42,7 +42,9 @@ def main() -> None:
     p.add_argument("--excl", required=True, type=Path)
     p.add_argument("--judged", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--name", default="scenes", help="Output OUT/<name>.jsonl and OUT/<name>-exclusions.json.")
     p.add_argument("--seed", type=int, default=3141)
+    p.add_argument("--also", nargs="*", default=[], type=Path, help="Earlier selfwin scene files (the pilot's): excluded too.")
     a = p.parse_args()
 
     heldout_tasks = {t.name for t in tasks_in("heldout")}
@@ -55,6 +57,7 @@ def main() -> None:
         ),
         "teacher episodes (published set's source)": _scenes(_rows(a.excl / "episodes.jsonl")),
         "RL long12 pool": _scenes(_rows(a.excl / "pool-c12.jsonl")),
+        "earlier selfwin scenes": set().union(set(), *(_scenes(_rows(f)) for f in a.also)),
     }
     judged_files = sorted(glob.glob(str(a.judged / "s*-*" / "*.jsonl")))
     if len(judged_files) != 6:
@@ -92,7 +95,7 @@ def main() -> None:
         raise SystemExit(f"exclusion failed: {overlap}")
 
     a.out.mkdir(parents=True, exist_ok=True)
-    with open(a.out / "scenes.jsonl", "w") as f:
+    with open(a.out / f"{a.name}.jsonl", "w") as f:
         for r in kept:
             f.write(json.dumps(r, sort_keys=True) + "\n")
     report = {
@@ -101,7 +104,7 @@ def main() -> None:
         "drawn": len(draw),
         "dropped": dict(counts),
         "kept": len(kept),
-        "kept_sha256": hashlib.sha256((a.out / "scenes.jsonl").read_bytes()).hexdigest(),
+        "kept_sha256": hashlib.sha256((a.out / f"{a.name}.jsonl").read_bytes()).hexdigest(),
         "excluded_set_sizes": {name: len(s) for name, s in sources.items()},
         "overlap_after": overlap,
         "judged_item_files": {
@@ -111,7 +114,7 @@ def main() -> None:
         "kept_by_family": dict(collections.Counter(r["family"] for r in kept)),
         "seed_range": [min(int(r["seed"]) for r in kept), max(int(r["seed"]) for r in kept)],
     }
-    (a.out / "exclusions.json").write_text(json.dumps(report, indent=1) + "\n")
+    (a.out / f"{a.name}-exclusions.json").write_text(json.dumps(report, indent=1) + "\n")
     print(json.dumps(report, indent=1))
 
 

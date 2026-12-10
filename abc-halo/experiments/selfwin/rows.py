@@ -3,7 +3,8 @@
     abc-halo/.venv-halo/bin/python rows.py CHUNKS_DIR OUT [--excl EXCL --judged JUDGED]
 
 CHUNKS_DIR holds the chunk folders the rollouts wrote (episodes.jsonl, rows.jsonl, images/). Every drop is counted:
-  1. the success check: the task's own settled success flag, no infrastructure error;
+  1. the win: the model ended the episode with done() (deployment mode, end_on_success false) and the task's own
+     settled check passes there; no infrastructure error;
   2. no invalid episode, no non-ok cell (error / unreachable / timeout / budget_exhausted / rejected), no turn
      without a cell (no-code or empty turns, a length-capped reply);
   3. at or under the rung's median turn count of the wins left after 2; one row per scene (task, seed);
@@ -51,7 +52,7 @@ def main() -> None:
     dropped: dict[str, int] = collections.Counter()
 
     episodes, rows = [], {}
-    for d in sorted(chunks.glob("chunk-*")):
+    for d in sorted(d for d in chunks.iterdir() if d.is_dir()):
         episodes += _jsonl(d / "episodes.jsonl")
         for r in _jsonl(d / "rows.jsonl"):
             r["messages"] = r["messages"].replace('"/selfwin/', f'"{chunks}/')
@@ -60,15 +61,33 @@ def main() -> None:
     per_rung = collections.defaultdict(list)
     for e in episodes:
         per_rung[e["rung"]].append(e)
-    stats["by_rung"] = {
-        rung: {"episodes": len(es), "success": sum(e["success"] for e in es), "success_rate": round(sum(e["success"] for e in es) / len(es), 4)}
-        for rung, es in sorted(per_rung.items())
-    }
+    def rates(es: list[dict]) -> dict:
+        n = len(es)
+        done_win = [e for e in es if e["success"] and e["end"] == "agent_done"]
+        return {
+            "episodes": n,
+            # the win: the model ended it with done() and the settled check passes there
+            "win_done_and_settled": round(len(done_win) / n, 4),
+            # what a success check ending the episode would have scored: success met at any point
+            "ever_success": round(sum(bool(e["ever_success"]) for e in es) / n, 4),
+            "settled_success_any_end": round(sum(e["success"] for e in es) / n, 4),
+            "ends": dict(collections.Counter(e["end"] for e in es)),
+            "turns_mean": round(statistics.fmean(e["generations"] for e in es), 2),
+            "turns_median": statistics.median(e["generations"] for e in es),
+            "turns_mean_wins": round(statistics.fmean(e["generations"] for e in done_win), 2) if done_win else None,
+        }
+
+    stats["all"] = rates(episodes)
+    stats["by_rung"] = {rung: rates(es) for rung, es in sorted(per_rung.items())}
 
     wins = []
     for e in episodes:
-        if not e["success"] or e["error"]:
-            dropped["not a settled success (or infrastructure error)"] += 1
+        if e["error"]:
+            dropped["infrastructure error"] += 1
+        elif not e["success"]:
+            dropped["settled check fails"] += 1
+        elif e["end"] != "agent_done":
+            dropped["not ended by the model's done()"] += 1
         elif e["invalid_reason"]:
             dropped["invalid"] += 1
         elif any(v for k, v in (e["cells"] or {}).items() if k != "ok"):

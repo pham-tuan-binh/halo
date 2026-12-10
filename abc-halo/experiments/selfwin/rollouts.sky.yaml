@@ -26,6 +26,7 @@ workdir: .
 
 envs:
   ROOT: gs://abc-one-ckpt-0/selfwin
+  SCENES: scenes
   SCENES_SHA: ""
   CHUNK: "500"
   SHARD: "0"

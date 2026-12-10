@@ -4,15 +4,16 @@
 # 1. The model: RL step 70 merged onto its rebuilt one-3980 start, exactly as the judged evals of step 70 merged it
 #    (judged3.sh with ADAPTER + BASE_ADAPTER). The first job saves the complete merged folder to $ROOT/merged-rl70
 #    (.complete marker after a file-by-file size check); later jobs copy it from there.
-# 2. The scenes: $ROOT/scenes/scenes.jsonl (scenes.py; its sha256 must equal SCENES_SHA), cut into chunks of CHUNK
-#    rows in file order. This job plays chunk k when k % NSHARDS == SHARD and FIRST <= k <= LAST.
-# 3. Each chunk: `run.py judged-eval --items` (the judged contract: cap 20, unaided, mild, T 0.7, top-p 0.95, served
-#    with --max-images 24 --max-model-len 65536 and our template), then wins.py; episodes.jsonl, rows.jsonl, the PNGs
-#    of the wins and the judged-eval records go to $ROOT/rollouts/chunk-NNN/ with a .done marker.
+# 2. The scenes: $ROOT/scenes/$SCENES.jsonl (scenes.py; its sha256 must equal SCENES_SHA), cut into chunks of CHUNK
+#    rows in file order, named $SCENES-NNN. This job plays chunk k when k % NSHARDS == SHARD and FIRST <= k <= LAST.
+# 3. Each chunk `run.py judged-eval --items` under the judged contract in deployment mode
+#    (configs/signal-v3-cap20-deploy.yaml: end_on_success false, silent cap 20, unaided, mild, T 0.7, top-p 0.95;
+#    served with --max-images 24 --max-model-len 65536 and our template), then wins.py; episodes.jsonl, rows.jsonl, the PNGs
+#    of the wins and the judged-eval records go to $ROOT/rollouts/$SCENES-NNN/ with a .done marker.
 # BUDGET_USD: no chunk starts that could pass it at this VM's spot price (the last chunk's time as the estimate).
 set -uo pipefail
 : "${ROOT:?}" "${SCENES_SHA:?}"
-CHUNK="${CHUNK:-500}" SHARD="${SHARD:-0}" NSHARDS="${NSHARDS:-1}" FIRST="${FIRST:-0}" LAST="${LAST:-9999}"
+SCENES="${SCENES:-scenes}" CHUNK="${CHUNK:-500}" SHARD="${SHARD:-0}" NSHARDS="${NSHARDS:-1}" FIRST="${FIRST:-0}" LAST="${LAST:-9999}"
 T0=$(date +%s)
 S="$(bash abc-halo/infra/sky/scratch.sh)"
 export PATH="$HOME/.local/bin:$PATH" ABC_DOCKER="sudo -E docker" HALO_SCRATCH="$S" HF_HOME="$S/hf"
@@ -46,14 +47,14 @@ fi
 
 W="$S/selfwin"
 mkdir -p "$W/chunks"
-gcloud storage cp "$ROOT/scenes/scenes.jsonl" "$W/scenes.jsonl" --quiet || exit 1
-echo "$SCENES_SHA  $W/scenes.jsonl" | sha256sum -c - || exit 1
-python3 - "$W/scenes.jsonl" "$W/chunks" "$CHUNK" <<'EOF'
+gcloud storage cp "$ROOT/scenes/$SCENES.jsonl" "$W/$SCENES.jsonl" --quiet || exit 1
+echo "$SCENES_SHA  $W/$SCENES.jsonl" | sha256sum -c - || exit 1
+python3 - "$W/$SCENES.jsonl" "$W/chunks" "$CHUNK" "$SCENES" <<'EOF'
 import sys
 rows = open(sys.argv[1]).read().splitlines(keepends=True)
 n = int(sys.argv[3])
 for k in range(0, len(rows), n):
-    open(f"{sys.argv[2]}/chunk-{k // n:03d}.jsonl", "w").writelines(rows[k:k + n])
+    open(f"{sys.argv[2]}/{sys.argv[4]}-{k // n:03d}.jsonl", "w").writelines(rows[k:k + n])
 EOF
 
 zone=$(curl -sf -H "Metadata-Flavor: Google" http://metadata/computeMetadata/v1/instance/zone | sed 's|.*/||')
@@ -63,8 +64,8 @@ asia-south2*) PRICE=4.20 ;; europe-west9*) PRICE=4.33 ;; us-east5*) PRICE=4.47 ;
 esac
 log "zone $zone, spot price $PRICE USD/h, budget ${BUDGET_USD:-none} USD"
 last=0
-for f in "$W"/chunks/chunk-*.jsonl; do
-    name=$(basename "$f" .jsonl) k=$((10#${name#chunk-}))
+for f in "$W"/chunks/"$SCENES"-*.jsonl; do
+    name=$(basename "$f" .jsonl) k=$((10#${name##*-}))
     { [ $((k % NSHARDS)) -eq "$SHARD" ] && [ "$k" -ge "$FIRST" ] && [ "$k" -le "$LAST" ]; } || continue
     dst="$ROOT/rollouts/$name"
     gcloud storage ls "$dst/.done" >/dev/null 2>&1 && continue
@@ -77,7 +78,7 @@ for f in "$W"/chunks/chunk-*.jsonl; do
     t0=$(date +%s)
     uv run --no-project --python 3.12 python abc-halo/run.py judged-eval --model "$M" \
         --chat-template abc-halo/templates/gemma4-image-nothink.jinja --reasoning-parser "" \
-        --items "$f" --out "$out" --keep-server > "$out.log" 2>&1
+        --contract configs/signal-v3-cap20-deploy.yaml --items "$f" --out "$out" --keep-server > "$out.log" 2>&1
     res="$out/results/model/gitems/items/results.json"
     [ -f "$res" ] || { tail -20 "$out.log"; log "$name failed"; exit 1; }
     python3 abc-halo/experiments/selfwin/wins.py "$res" "$win" --prefix "/selfwin/$name" || exit 1
