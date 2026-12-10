@@ -1,0 +1,50 @@
+# selfwin stage 2, the SFT (sft.sh), as a managed spot job on 4x H100; resumes from the newest checkpoint in the bucket.
+#
+#   sky jobs launch -n selfwin-sft abc-halo/experiments/selfwin/sft.sky.yaml -y -d
+name: abc-selfwin-sft
+
+resources:
+  instance_type: a3-highgpu-4g
+  accelerators: H100:4
+  image_id: projects/deeplearning-platform-release/global/images/common-cu129-ubuntu-2204-nvidia-580-v20261125
+  disk_size: 1000
+  disk_tier: high
+  use_spot: true
+  ordered:   # every GCP region listing spot a3-highgpu-4g at or under $18/h, cheapest first (sky show-gpus, Dec 8);
+    # the ceiling keeps ~17 h (train, evals and a preemption) under the run's $320 cap
+    - infra: gcp/europe-north1          # $4.35
+    - infra: gcp/australia-southeast2   # $5.18
+    - infra: gcp/asia-northeast1        # $12.89
+    - infra: gcp/europe-west2           # $12.89
+    - infra: gcp/australia-southeast1   # $15.01
+    - infra: gcp/asia-south2            # $16.80
+    - infra: gcp/europe-west9           # $17.33
+    - infra: gcp/us-east5               # $17.86
+
+workdir: .
+
+file_mounts:   # not under ~/scratch: a mount there is created root-owned before setup
+  ~/gwckpt:
+    name: abc-selfwin-ckpt-0
+    store: gcs
+    mode: MOUNT_CACHED
+    persistent: true
+
+envs:
+  ROOT: gs://abc-one-ckpt-0/selfwin
+  CKPT: /home/gcpuser/gwckpt
+  NGPU: "4"
+  LR: "5e-5"
+  PER_WIN: "0.5"
+  SAVE: "250"
+
+setup: |
+  set -euo pipefail
+  sudo mkdir -p ~/scratch && sudo chown "$(id -u):$(id -g)" ~/scratch
+  bash abc-halo/infra/sky/host_setup.sh halo
+
+run: |
+  set -euo pipefail
+  sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
+      || bash abc-halo/infra/sky/halo_container.sh
+  bash abc-halo/experiments/selfwin/sft.sh

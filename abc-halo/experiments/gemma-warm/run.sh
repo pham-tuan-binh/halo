@@ -22,7 +22,8 @@
 # writer batch of Halo's VLM map (2 GB Arrow column cap; a source-ordered mix overflows it).
 # Environment: OUT (<scratch>/abc-runs/gemma-warm), DATA (<scratch>/gwdata: the data bucket), CKPT (<scratch>/gwckpt:
 # the checkpoint bucket), NGPU (2), SAVE (250), PROCS/CONC (8/6), SAMPLES (8), EVAL_ROWS (all); evals: GPU/PORT (0/8000), MAXLEN
-# (vLLM context, 32768), TAG, MAX_TURNS, DEPLOY (see rollouts()). Every step appends a line to
+# (vLLM context, 32768), TAG, MAX_TURNS, DEPLOY (see rollouts()); train: START (a model folder to train from instead
+# of the hub base, e.g. a merged checkpoint), LR (learning_rate). Every step appends a line to
 # $OUT/record.jsonl (step, commit, start, seconds, rc); GPU memory is sampled every 2 s during training.
 set -euo pipefail
 ROOT="$(pwd)"
@@ -135,7 +136,8 @@ train() {
     [ -n "$last" ] && resume="--resume_from_checkpoint=$last"
     model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/split/dataset" \
         num_train_epochs=1.0 max_length="$TRAIN_MAXLEN" save_steps="$SAVE" eval_steps="$SAVE" save_only_model=false \
-        "gradient_accumulation_steps=$(( 8 / NGPU ))" output_dir="$dir"
+        "gradient_accumulation_steps=$(( 8 / NGPU ))" output_dir="$dir" \
+        ${START:+"model_name_or_path=$START" "model_revision=main"} ${LR:+"learning_rate=$LR"}
     log "train: $cfg -> $dir ngpu=$NGPU ${resume:-from scratch}"
     sync_ckpts > /dev/null 2>&1 &
     local syncer=$! sampler rc=0
