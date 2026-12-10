@@ -46,7 +46,7 @@ abc-halo/
 Gone from the tree: `baseline-sample/`, `experiments/`, `scripts/`, `benchmarks/`, `general_check/` (moved),
 `space/` (outside), top-level `train_abc_grpo.py` and `eval_abc.py` (moved), and the ABC-recordings-to-code
 conversion (`abc_rl/traj2code/`, `make_traj_dataset.py`, their tests and study; user decision, Dec 7). Size: the
-KEEP+MOVE set is 2.76 MB (315 files, this folder included) of the 72.76 MB tracked at `a68bc1d8`; the largest kept file is `uv.lock` (173 KB); the only data files kept
+KEEP+MOVE set is 2.76 MB (315 files, this folder included) of the 72.76 MB tracked at `c7fc0bab`; the largest kept file is `uv.lock` (173 KB); the only data files kept
 are `general_check/items.jsonl.xz` (49 KB) and the test fixture `heldout56.jsonl` (32 KB). Per-path verdicts:
 [INVENTORY.md](INVENTORY.md).
 
@@ -116,7 +116,7 @@ live mode, the robot client) is deployment and leaves.
 
 | Piece | w1-2678 | v6e |
 |---|---|---|
-| `dataset/teacher/` | teacher_v4.sh, render_c3.sh, teacher_v5.sh | teacher_v5.sh, teacher_v6.sh (its replay stage made `teacher-v6b-v5/traj` from teacher-v5's own episodes), build_v6b.sh (without the `v6-traj` source), teacher_v7.sh, build_v7.sh, and from `a68bc1d8`: teacher_v7_repro.sh, teacher_v7w2.sh, pinned_code.sh, compare_records.py, which regenerate v7, v7w and v7w2 on the code of the commits that published them (57d0ad21, 6518d906, 8093accc) |
+| `dataset/teacher/` | teacher_v4.sh, render_c3.sh, teacher_v5.sh | teacher_v5.sh, teacher_v6.sh (its replay stage made `teacher-v6b-v5/traj` from teacher-v5's own episodes), build_v6b.sh (without the `v6-traj` source), teacher_v7.sh, build_v7.sh, and from `c7fc0bab`: teacher_v7_repro.sh, teacher_v7w2.sh, pinned_code.sh, compare_records.py, which regenerate v7, v7w and v7w2 on the code of the commits that published them (e753b914, ea4cf0cc, 59af6c58) |
 | `dataset/recipes/` | w1.sh (= `gemma-warm/build.sh`), uses `select_rows.py` | v6e.sh (v6c mix → executed base → stage 2b) |
 | `dataset/curate/` | absent | the stage-2b code from `frontier/astra/v6c/` |
 | `configs/signal-v2-frozen.yaml` | needed (teacher-v4 generation) | smoke profiles only |

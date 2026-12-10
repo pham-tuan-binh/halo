@@ -1069,9 +1069,9 @@ commit that published its stages: in place when this checkout's generation code 
 worktree of that commit (`infra/sft/pinned_code.sh`).
 
 ```bash
-bash abc-halo/infra/sft/teacher_v7w2.sh               # gs://abc-teacher-v6-0/teacher-v7w2/scratch/ (8093accc, seed 727)
-STAGE=v7w bash abc-halo/infra/sft/teacher_v7w2.sh     # gs://abc-teacher-v6-0/teacher-v7w/scratch/ (6518d906, seed 717)
-bash abc-halo/infra/sft/teacher_v7_repro.sh           # teacher-v7 inputs/scratch/student/bottle and v7mix (57d0ad21)
+bash abc-halo/infra/sft/teacher_v7w2.sh               # gs://abc-teacher-v6-0/teacher-v7w2/scratch/ (59af6c58, seed 727)
+STAGE=v7w bash abc-halo/infra/sft/teacher_v7w2.sh     # gs://abc-teacher-v6-0/teacher-v7w/scratch/ (ea4cf0cc, seed 717)
+bash abc-halo/infra/sft/teacher_v7_repro.sh           # teacher-v7 inputs/scratch/student/bottle and v7mix (e753b914)
 DRY_RUN=1 bash abc-halo/infra/sft/teacher_v7w2.sh     # the exact commands
 N=20 W=1 VERIFY=1 ROOT=/tmp/check bash abc-halo/infra/sft/teacher_v7w2.sh   # first 20 episodes vs the published records
 ```

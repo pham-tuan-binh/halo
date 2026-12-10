@@ -37,7 +37,7 @@ Rows: `rows/study.jsonl` (6 groups per type and bin over the five core tasks, tr
 seeds 0-9, `mild`, plus one plain row per task) and `rows/ext.jsonl` (8 more
 groups per near_goal bin and for stable_grasp, seeds 10-39, run unaided only).
 Bottle_placement rows of the T=1.0 run and of an earlier T=0.7 aided run failed at
-reset (cross-machine snapshot mismatch, fixed in 881d9e14) and are left out of
+reset (cross-machine snapshot mismatch, fixed in 5e3d6724) and are left out of
 those runs' numbers.
 
 Pass rate (passes / episodes) and groups with non-zero reward variance:
@@ -155,7 +155,7 @@ bash baseline-sample/resets/run_study.sh minimal_v2_unaided ext     # 256 episod
 uv run python baseline-sample/resets/analyze.py <run dir> --rows baseline-sample/resets/rows/<rows>.jsonl
 ```
 
-Snapshots are format 2 (881d9e14); `refresh_rows.py` rebuilds a rows file's
+Snapshots are format 2 (5e3d6724); `refresh_rows.py` rebuilds a rows file's
 states after a format change (deterministic: parameters must come out equal).
 
 Cost: one spot H100 (a3-highgpu-1g) for 57 min, SkyPilot estimate $2.77, covering

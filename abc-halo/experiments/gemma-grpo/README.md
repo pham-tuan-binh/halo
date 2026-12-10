@@ -1,7 +1,7 @@
 # Image GRPO smoke on Gemma-4-26B-A4B (agent gemma-grpo)
 
 Question: does environmental GRPO train Gemma 4 on `abc_code` image rows once `turn_images.py` admits the family
-(halo-private `81af2bbd`)? Do the images reach the model, and does the weight sync reach the server? What memory,
+(halo-private `3ddbb4f0`)? Do the images reach the model, and does the weight sync reach the server? What memory,
 step time and GPU layout does it need?
 
 Setup: one a3-highgpu-4g spot VM (asia-south2-b, $16.80/h catalogue), Halo 1.3.0 image + `halo:vllm-0.32.0`.

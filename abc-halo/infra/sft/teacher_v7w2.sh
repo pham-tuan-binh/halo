@@ -3,9 +3,9 @@
 # pre-close wrist view sends the gripper up for a fresh top-view target reading (--wrist-moments
 # --wrist-correction top), with a stale first reading in 40 % of episodes. Exactly the commands that published
 #
-#   gs://abc-teacher-v6-0/teacher-v7w2/scratch/   commit 8093accc, SEED 727 (wrist test: centroid within 80 px of
+#   gs://abc-teacher-v6-0/teacher-v7w2/scratch/   commit 59af6c58, SEED 727 (wrist test: centroid within 80 px of
 #                                                 the fingertip midpoint, or that point within 15 px of the object)
-#   gs://abc-teacher-v6-0/teacher-v7w/scratch/    commit 6518d906, SEED 717 (centroid test only; over-rejects
+#   gs://abc-teacher-v6-0/teacher-v7w/scratch/    commit ea4cf0cc, SEED 717 (centroid test only; over-rejects
 #                                                 bottles and handover)
 #
 # Both ran on one n4-standard-64 spot VM (us-central1) set up by abc-halo/infra/sky/host_setup.sh cpu, with W=40.
@@ -29,8 +29,8 @@ set -euo pipefail
 [ -f abc-halo/run.py ] || { echo "run from the checkout root"; exit 2; }
 STAGE=${STAGE:-v7w2}
 case "$STAGE" in
-    v7w2) COMMIT=8093accc SEED=727 ;;
-    v7w) COMMIT=6518d906 SEED=717 ;;
+    v7w2) COMMIT=59af6c58 SEED=727 ;;
+    v7w) COMMIT=ea4cf0cc SEED=717 ;;
     *) echo "STAGE is v7w2 or v7w, got $STAGE" >&2; exit 2 ;;
 esac
 HERE=$(pwd)

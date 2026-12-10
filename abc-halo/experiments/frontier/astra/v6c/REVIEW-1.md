@@ -4,7 +4,7 @@
 
 The [training rows](../../../../runs/frontier-astra/v6c/fixed/train.jsonl.xz) and [validation rows](../../../../runs/frontier-astra/v6c/fixed/validation.jsonl.xz) are two XZ-compressed JSONL files containing 14,163 and 812 rows. Use them as an explicit pair. [Build manifest and SHA-256 digests](../../../../runs/frontier-astra/v6c/fixed/build.json)
 
-The earlier v6d job uses the separate `optimized/` directory and the builder at private commit `30b02e8a`. This candidate has a different task distribution. Of 260 full-task training trajectories, 224 are put-relative and 36 are grab-from-clutter. It has **zero end-to-end training trajectories for handover, bottle placement or bottle throw**. It contains rung supervision for these families. Evaluate each full task separately before treating this as a candidate for deployment.
+The earlier v6d job uses the separate `optimized/` directory and the builder at private commit `f1223b6f`. This candidate has a different task distribution. Of 260 full-task training trajectories, 224 are put-relative and 36 are grab-from-clutter. It has **zero end-to-end training trajectories for handover, bottle placement or bottle throw**. It contains rung supervision for these families. Evaluate each full task separately before treating this as a candidate for deployment.
 
 ## Decisions made from the review
 

@@ -54,6 +54,6 @@
   multimodal wrapper, so a rank holds the full 262k-vocabulary logits in bf16 and fp32. 2x H100 with ZeRO-3
   fits at 16,384 tokens (peak 74.1 GB; `experiments/gemma-warm/README.md`). Qwen3.8-27B fits one H100 with the
   fused loss (peak 68.9 GB; Board `[smoke27] base Gemma under c3`). Gemma image GRPO needed a `halo/**` patch
-  (`halo/trainers/grpo/environmental/turn_images.py`, commit 81af2bbd) before it trained at all.
+  (`halo/trainers/grpo/environmental/turn_images.py`, commit 3ddbb4f0) before it trained at all.
 - **Rule:** run a 2-step memory test (`stress`: the 16 longest rows) on the target layout before planning a run.
   See [infrastructure.md](infrastructure.md#gemma-memory-and-max_length).

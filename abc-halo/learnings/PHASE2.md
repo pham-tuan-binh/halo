@@ -312,3 +312,12 @@ choice.
    the dataset card, or relabel and accept that `compare_records.py` reports those fields as different.
 8. **Student-state inputs**: publish the `starts.jsonl` of teacher-v4 / v5 student stages with the dataset, so the
    stages rerun without the 9B student adapter.
+
+## The rewrite as run (Dec 10 UTC)
+
+Steps B to E ran on `work` at e7e1f52f (409 commits since `base_commit`) without the restructure of step A, so
+the stripped raw records also left the tip. Checks of step D: base an ancestor, 409 commits, author, committer and
+dates identical, 0 per-commit tree mismatches outside the stripped paths, messages equal up to abbreviated hashes.
+History since `base_commit`: 100,893,277 bytes before, 21,073,396 after. One commit on top translates the commit
+ids quoted in files under `abc-halo/` and `competition/` to the new ids (this file keeps the old ids it
+discusses). The backup bundle and the old-to-new commit map are kept outside the repository.

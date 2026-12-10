@@ -24,8 +24,8 @@ passes. 200 reach_above / reach items per seed: the same 100 fixed items every s
 held-out items drawn from the seed. Seeds 1, 2, 3. Served by Halo's vLLM 0.32.0 image on one H100. 0 invalid episodes
 in all 9 runs. Paired differences: same seed, same item; the 95 % interval resamples items within each seed, 2,000
 draws (`experiments/one/judged3_report.py`).
-Source: `experiments/one/results/judged3-base-one-rl70.md` and `.json` (commit 5fd1b27d; base and `one-3980` first in
-8638c282); run records copied to `experiments/one/results/judged3-runs/` (seed 1 of `one-3980` in
+Source: `experiments/one/results/judged3-base-one-rl70.md` and `.json` (commit b959994d; base and `one-3980` first in
+429568a5); run records copied to `experiments/one/results/judged3-runs/` (seed 1 of `one-3980` in
 `experiments/one/results/judged-step3980-seed1/`).
 
 | Model | Seed 1 | Seed 2 | Seed 3 | Mean (sd) | Fixed 100 / fresh eval 50 / fresh held-out 50, mean of seeds |
@@ -66,7 +66,7 @@ grasp_lift 15, full tasks 42 (put_relative, grab_from_clutter and handover 10 ro
 8 samples per row, unaided, contract v3, deployment mode (`end_on_success: false`: only `done()`, the silent cap or the
 physics budget ends an episode), silent cap 20, temperature 0.7. Checkpoints served as a LoRA on the merged start.
 Paired by row, 95 % row bootstrap, 2,000 draws (`experiments/gemma-rl/evaltable.py`).
-Source: `experiments/gemma-rl/results/long12-evals.md` (commit 459ab3ec); family counts from the board,
+Source: `experiments/gemma-rl/results/long12-evals.md` (commit 5e7f544f); family counts from the board,
 `[gemma-grpo] Final eval: step 70 vs step 30 vs one-3980`.
 
 | Rung (rows) | Start `one-3980` | Step 30 | Step 70 | 70 − start [95 %] | 70 − 30 [95 %] |
@@ -174,7 +174,7 @@ No category drops beyond its interval for any model. Worst against base: w1 know
 **Conditions.** The judged eval (as in a) at seeds 1 and 2, with reasoning on: `configs/signal-v3-cap20-think.yaml`,
 reasoning effort medium, thoughts of earlier turns not carried, 8,192 tokens a turn with the last 1,536 kept for the
 answer. Paired by item, 95 % interval resampling items within each seed. Source: `experiments/one/results/reasoning-on.md`
-and `reasoning-on-episodes.md` (commit c8b0cb4c).
+and `reasoning-on-episodes.md` (commit a5a70376).
 **Caveat:** `one-3980` was trained with reasoning off (an empty thought block on every training turn), so this measures
 reasoning on as a setting outside its training, not whether reasoning could help a model trained with it.
 
@@ -255,13 +255,13 @@ each have their own post; they are not summed here.
 - **The RL − SFT gain on fresh items:** three seeds give 300 fresh items, and both fresh-item intervals include zero.
   More seeds were not run.
 - **w1 and v6e on the judged eval** beyond seed 1.
-- **The GPU memory effect of commit 51652627** (image patches kept on the host until a scoring chunk selects them):
+- **The GPU memory effect of commit d532579d** (image patches kept on the host until a scoring chunk selects them):
   no run measured memory with and without it. The relaunch at a 26k row cap still ran out of memory with it applied
   (board, `[gemma-grpo] Job 14`).
 - **Reasoning on:** seed 3, the arm with unchanged token caps, and any model trained with reasoning on.
 - **The RL seed:** `configs/grpo-gemma4-rl-cap12.yaml` sets none; the trainer's default applies (not verified here).
 - **The general check** is our own 400-item stand-in; the judges' check is not published.
-- **A real robot:** the serving package for the user's arms exists (`experiments/serve/`, commit b50076c3) but no
+- **A real robot:** the serving package for the user's arms exists (`experiments/serve/`, commit 905889d2) but no
   result on hardware is recorded in the repository.
 - **The project's total cost** from the cloud bill.
 

@@ -1,7 +1,7 @@
 # Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo)
 
 RL on `abc_code` image episodes from an SFT start, with Halo's environmental GRPO and our image-row patch
-(`halo/trainers/grpo/environmental/turn_images.py`, Gemma 4 admitted in halo-private `81af2bbd`).
+(`halo/trainers/grpo/environmental/turn_images.py`, Gemma 4 admitted in halo-private `3ddbb4f0`).
 
 ## Temperatures: read this first
 

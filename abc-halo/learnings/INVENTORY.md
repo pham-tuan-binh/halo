@@ -1,6 +1,6 @@
 # Inventory of `abc-halo/`
 
-Every tracked path under `abc-halo/` on `work` (snapshot at `a68bc1d8`, 832 files, 72.76 MB), at directory
+Every tracked path under `abc-halo/` on `work` (snapshot at `c7fc0bab`, 832 files, 72.76 MB), at directory
 granularity one level below each rule, file granularity where a directory is mixed. The machine-readable copy is
 [inventory.tsv](inventory.tsv); both are generated from one rule list, so they agree. Sizes are working-tree bytes.
 
@@ -260,7 +260,7 @@ the recipe, the judged eval, the tests or another kept file uses is KEEP or MOVE
 | `infra/sft/teacher_v6.sh` | 1 | 8.7 KB | MOVE | `dataset/teacher/teacher_v6.sh` | v6e | teacher-v6 stages, sourced by teacher_v7.sh |
 | `infra/sft/teacher_v7.sh` | 1 | 2.9 KB | MOVE | `dataset/teacher/teacher_v7.sh` | v6e | teacher-v7 wrist moments (in stage 2b) |
 | `infra/sft/teacher_v7_kin.sh` | 1 | 8.0 KB | CONDENSE |  |  | 9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container) |
-| `infra/sft/teacher_v7_repro.sh` | 1 | 4.1 KB | MOVE | `dataset/teacher/teacher_v7_repro.sh` | v6e | regenerates teacher-v7 and the v7 mix at commit 57d0ad21 |
+| `infra/sft/teacher_v7_repro.sh` | 1 | 4.1 KB | MOVE | `dataset/teacher/teacher_v7_repro.sh` | v6e | regenerates teacher-v7 and the v7 mix at commit e753b914 |
 | `infra/sft/teacher_v7w2.sh` | 1 | 4.6 KB | MOVE | `dataset/teacher/teacher_v7w2.sh` | v6e | regenerates teacher-v7w2 / v7w at their publishing commits (stage 2b sources) |
 | `infra/sky/cpu.sky.yaml` | 1 | 1.5 KB | KEEP |  |  | one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path |
 | `infra/sky/gpu.sky.yaml` | 1 | 1.6 KB | KEEP |  |  | one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path |

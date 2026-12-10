@@ -219,7 +219,7 @@ abc-halo/infra/sft/teacher_v5.sh	file	1	7545	7545	MOVE	abc-halo/dataset/teacher/
 abc-halo/infra/sft/teacher_v6.sh	file	1	8709	8709	MOVE	abc-halo/dataset/teacher/teacher_v6.sh	v6e	teacher-v6 stages, sourced by teacher_v7.sh
 abc-halo/infra/sft/teacher_v7.sh	file	1	2949	2949	MOVE	abc-halo/dataset/teacher/teacher_v7.sh	v6e	teacher-v7 wrist moments (in stage 2b)
 abc-halo/infra/sft/teacher_v7_kin.sh	file	1	7958	7958	CONDENSE			9B-era teacher stages and unused helpers (v3, kinematics profile, 9B pipeline/smoke/container)
-abc-halo/infra/sft/teacher_v7_repro.sh	file	1	4118	4118	MOVE	abc-halo/dataset/teacher/teacher_v7_repro.sh	v6e	regenerates teacher-v7 and the v7 mix at commit 57d0ad21
+abc-halo/infra/sft/teacher_v7_repro.sh	file	1	4118	4118	MOVE	abc-halo/dataset/teacher/teacher_v7_repro.sh	v6e	regenerates teacher-v7 and the v7 mix at commit e753b914
 abc-halo/infra/sft/teacher_v7w2.sh	file	1	4635	4635	MOVE	abc-halo/dataset/teacher/teacher_v7w2.sh	v6e	regenerates teacher-v7w2 / v7w at their publishing commits (stage 2b sources)
 abc-halo/infra/sky/cpu.sky.yaml	file	1	1465	1465	KEEP			one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path
 abc-halo/infra/sky/gpu.sky.yaml	file	1	1611	1611	KEEP			one SkyPilot task per machine shape and the host/container/serve scripts they call: the documented launch path

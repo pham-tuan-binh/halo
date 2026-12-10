@@ -1,5 +1,5 @@
 # Fifth Gemma-4-26B-A4B warm start (v6e): frontier-astra's stage-1 mix (abc-halo/experiments/frontier/astra/v6c/STAGE-1.md,
-# commit b976c156): the verified base plus 1,270 teacher-v7w wrist-recovery trajectories; its explicit train / validation pair
+# commit 183efbfc): the verified base plus 1,270 teacher-v7w wrist-recovery trajectories; its explicit train / validation pair
 # (26,425 / 1,462 rows). Recipe and layout = v6c / v6d (fresh from base, one epoch, max_length 24,576). Checked first:
 # gemma-v6d/verify_mix.py on the decompressed pair. Stages are gemma-warm/run.sh's, pointed at this mix by the envs below.
 # From the checkout root, after `xz -dk` of the pair and uploading it to gs://abc-gwarm-data-c3-0/v6emix/:

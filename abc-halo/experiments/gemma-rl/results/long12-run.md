@@ -3,7 +3,7 @@
 Image GRPO on Gemma-4-26B-A4B, starting from the SFT adapter `one-3980`. Config `abc-halo/configs/grpo-gemma4-rl-cap12.yaml`
 (cap 12, 96 episodes a step, LoRA r64/a128 on the language model's q/k/v/o, lr 3e-6 cosine over 90 steps with 10 warmup).
 Layout: 8x H100 spot (`gemma-rl-8x.sky.yaml`), 6 trainer ranks (ZeRO-3) and 2 vLLM rollout servers. Images: Halo 1.3.0
-(`halo:hopper-1.3.0`, `halo:vllm-0.32.0`), with the image-row patch in `halo/trainers/grpo/environmental/` (51652627).
+(`halo:hopper-1.3.0`, `halo:vllm-0.32.0`), with the image-row patch in `halo/trainers/grpo/environmental/` (d532579d).
 
 ## Recipe: one command
 
@@ -32,9 +32,9 @@ sky jobs launch -n abc-ggrpo-long12 abc-halo/experiments/gemma-rl/gemma-rl-8x.sk
 
 | managed job | launched (UTC, Dec 9) | tree | trained | row cap | stop / save | outcome |
 |---|---|---|---|---|---|---|
-| 16 | 05:48 | 768fecc6 | steps 1–5 (from scratch) | **18,000** (`ROW_CAPS="18000 15500"`; 18k held to step 5) | `STOP_AT` unset (90), saves every 5 | preempted; cancelled 10:50 after `checkpoint-5` |
-| 19 | 11:25 | 2c61cf4e | steps 6–11 (from `checkpoint-5`) | 15,500 (`ROW_CAPS=15500`) | `STOP_AT=70`, saves every 5 | preempted after `checkpoint-10`; cancelled |
-| 22 | 15:33 | 9bd4edba | steps 11–70 (from `checkpoint-10`) | 15,500 (`ROW_CAPS=15500`) | `STOP_AT=70`; `--save_steps=2` was passed but HF kept the checkpoint's 5 | 5 recoveries; ended at `checkpoint-70`, Dec 10 13:32 |
+| 16 | 05:48 | 0935baeb | steps 1–5 (from scratch) | **18,000** (`ROW_CAPS="18000 15500"`; 18k held to step 5) | `STOP_AT` unset (90), saves every 5 | preempted; cancelled 10:50 after `checkpoint-5` |
+| 19 | 11:25 | 0cfd7ea2 | steps 6–11 (from `checkpoint-5`) | 15,500 (`ROW_CAPS=15500`) | `STOP_AT=70`, saves every 5 | preempted after `checkpoint-10`; cancelled |
+| 22 | 15:33 | 62abf8b2 | steps 11–70 (from `checkpoint-10`) | 15,500 (`ROW_CAPS=15500`) | `STOP_AT=70`; `--save_steps=2` was passed but HF kept the checkpoint's 5 | 5 recoveries; ended at `checkpoint-70`, Dec 10 13:32 |
 
 All three: the envs of the recipe above except `MIX_CELLS` (`auto`: the cells were measured by job 12 and restored from
 the bucket, `state/cells-long12.txt`, identical to `results/long12-cells.txt`) and `MIX_RUNG_SHARES=reach=0.2,reach_above=0.2`.

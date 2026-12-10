@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # teacher-v3's draw with subtraction checks (percept's (b') data, `gen-sub`), regenerated at the commit percept ran
-# it (b5945acc), then rendered twice by this checkout: under signal-v2-frozen.yaml, to compare with percept's rows
+# it (ca278c92), then rendered twice by this checkout: under signal-v2-frozen.yaml, to compare with percept's rows
 # message for message, and under contract v3 (`-c3`: every image kept, no turn count, one row per episode).
 # From the checkout root of a CPU host set up by host_setup.sh cpu:
 #
-#   git -C <local checkout> archive b5945acc abc-halo/packages abc-halo/scripts | ssh abc-teacher 'mkdir -p ~/v3sub-src && tar -x -C ~/v3sub-src'
+#   git -C <local checkout> archive ca278c92 abc-halo/packages abc-halo/scripts | ssh abc-teacher 'mkdir -p ~/v3sub-src && tar -x -C ~/v3sub-src'
 #   sky exec abc-teacher --name v3sub-c3 'cd ~/sky_workdir && bash abc-halo/infra/sft/teacher_v3sub_c3.sh'
 set -euo pipefail
 OUT=${OUT:-$HOME/abc-runs/teacher-v3sub}
-SRC=${SRC:-$HOME/v3sub-src/abc-halo}   # git archive of b5945acc
+SRC=${SRC:-$HOME/v3sub-src/abc-halo}   # git archive of ca278c92
 W=${W:-$(( $(nproc --all) - 2 ))}
 SIM=${ABC_PY:-abc-halo/.venv/bin/python}
 HALO=${HALO_PY:-abc-halo/.venv-halo/bin/python}

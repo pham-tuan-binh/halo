@@ -35,7 +35,7 @@ trained here; Inkling-2-Small needs Blackwell and Inkling-2-Mini has no engine (
   `signal/configs/signal-v2-frozen.yaml` (image observations 640x480, 7 turns, 1,536 tokens a turn, 15k-token episodes,
   T 0.7, thinking off). `rollouts.py --contract-model <hub id>` puts the served model's id into the contract (its
   tokenizer for stop tokens), as the earlier OpenRouter study did; nothing else changes. Extra column `main-c3`:
-  the main rows under teacher's contract v3 (`signal/configs/signal-v3.yaml`, 2e86a012: every turn keeps its images, no
+  the main rows under teacher's contract v3 (`signal/configs/signal-v3.yaml`, cd3867e5: every turn keeps its images, no
   turn count shown).
 - **Serving**: Halo's vLLM image `halo:vllm-0.32.0` through `docker-compose.vllm.yml` (one GPU) or the same image by
   `docker run` with the compose file's serving flags (TP 8), each model's own hub chat template (Qwen3.5-9B: Halo's

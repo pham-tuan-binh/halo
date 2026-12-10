@@ -1,6 +1,6 @@
 # Stage 2b recovery mix for v6e
 
-**Approved for v6e training.** The lead selected this explicit pair on December 7. The dataset and audit code are recorded at commit `e6093996`. [Trainer objects and checksums](../../../../runs/frontier-astra/v6c/stage2b/uploaded.json)
+**Approved for v6e training.** The lead selected this explicit pair on December 7. The dataset and audit code are recorded at commit `45d6edbd`. [Trainer objects and checksums](../../../../runs/frontier-astra/v6c/stage2b/uploaded.json)
 
 **Stage 2b contains 505 negative-then-pass training episodes, including 469 strict recoveries. Eleven are full-task recoveries.** It meets the requested training count of 400. Eleven is the ceiling for full-task training recoveries in the specified sources at the accepted token, image, wrist and displacement gates. Stage 1 reported 14 full-task training recoveries. Seven of those satisfy the revised wrist and movement checks. Stage 2b includes all seven and adds four independently generated v7w2 full tasks. All eleven are put-relative. [Full-task census and decisions for each eligible row](../../../../runs/frontier-astra/v6c/stage2b/full-recovery-ceiling.json)
 

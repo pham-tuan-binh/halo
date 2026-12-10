@@ -6,7 +6,7 @@ Stage 1 adds **1,270 training and 70 validation trajectories** from the publishe
 
 ## What entered
 
-Both XZ files begin with the exact compressed bytes of the accepted base at `a142a221`. The appended stream contains full original teacher conversations and distinct perception questions from the warm pool, using the existing seed split. The additional 684 train and 38 validation questions keep perception at 35.00% and 35.02%. The candidate totals **26,425 train and 1,462 validation rows**. All original goal-start records and the documented camera prior are retained. [Build manifest and checksums](../../../../runs/frontier-astra/v6c/stage1/build.json)
+Both XZ files begin with the exact compressed bytes of the accepted base at `e5cff94c`. The appended stream contains full original teacher conversations and distinct perception questions from the warm pool, using the existing seed split. The additional 684 train and 38 validation questions keep perception at 35.00% and 35.02%. The candidate totals **26,425 train and 1,462 validation rows**. All original goal-start records and the documented camera prior are retained. [Build manifest and checksums](../../../../runs/frontier-astra/v6c/stage1/build.json)
 
 | New complete episodes | Training | Validation |
 |---|---:|---:|
