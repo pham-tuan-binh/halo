@@ -22,19 +22,20 @@ log() { echo "[$(date -u +%H:%M:%S)] selfwin rollouts shard $SHARD/$NSHARDS: $*"
 M="$S/judged3/merged"
 if [ ! -f "$M/config.json" ]; then
     if gcloud storage ls "$ROOT/merged-rl70/.complete" >/dev/null 2>&1; then
-        mkdir -p "$M" && gcloud storage cp -r "$ROOT/merged-rl70/*" "$M/" --quiet || exit 1
+        mkdir -p "$M" && gcloud storage rsync -r "$ROOT/merged-rl70" "$M" --quiet || exit 1
         log "copied the merged model from $ROOT/merged-rl70"
     else
         TAG=selfwin RESULTS=unused SEEDS=" " ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-70 \
             BASE_ADAPTER=gs://abc-one-ckpt-0/checkpoint-3980 bash abc-halo/experiments/one/judged3.sh || exit 1
         [ -f "$M/config.json" ] || { log "merge failed"; exit 1; }
-        gcloud storage cp -r "$M/*" "$ROOT/merged-rl70/" --quiet || exit 1
-        # Complete only when every local file is in the bucket with its size.
+        gcloud storage rsync -r "$M" "$ROOT/merged-rl70" --quiet || exit 1
+        # Complete only when every local file (dotfiles and subfolders included) is in the bucket with its size.
         python3 - "$M" "$ROOT/merged-rl70" <<'EOF' || exit 1
 import json, os, subprocess, sys
-local = {f: os.path.getsize(os.path.join(sys.argv[1], f)) for f in os.listdir(sys.argv[1])}
-out = subprocess.run(["gcloud", "storage", "ls", "-l", sys.argv[2] + "/"], capture_output=True, text=True, check=True).stdout
-remote = {l.split()[-1].rsplit("/", 1)[1]: int(l.split()[0]) for l in out.splitlines() if l.strip() and l.split()[0].isdigit()}
+root, dst = sys.argv[1], sys.argv[2]
+local = {os.path.relpath(os.path.join(d, f), root): os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(root) for f in fs}
+out = subprocess.run(["gcloud", "storage", "ls", "-l", "-r", dst + "/**"], capture_output=True, text=True, check=True).stdout
+remote = {l.split()[-1][len(dst) + 1:]: int(l.split()[0]) for l in out.splitlines() if l.strip() and l.split()[0].isdigit()}
 bad = {f: (s, remote.get(f)) for f, s in local.items() if remote.get(f) != s}
 print(json.dumps({"files": len(local), "bytes": sum(local.values()), "mismatch": bad}))
 sys.exit(1 if bad else 0)
