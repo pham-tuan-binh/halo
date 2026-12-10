@@ -1,0 +1,36 @@
+{
+  "model": {
+    "id": "/home/gcpuser/scratch/judged3/merged",
+    "revision": null,
+    "adapter": null,
+    "served_as": "/home/gcpuser/scratch/judged3/merged"
+  },
+  "seed": 3,
+  "parts": {
+    "eval": {
+      "n": 100,
+      "invalid": 0,
+      "mean_reward": 0.7721,
+      "success_rate": 0.65
+    },
+    "fresh-eval": {
+      "n": 50,
+      "invalid": 0,
+      "mean_reward": 0.5981,
+      "success_rate": 0.42
+    },
+    "fresh-heldout": {
+      "n": 50,
+      "invalid": 0,
+      "mean_reward": 0.633,
+      "success_rate": 0.54
+    }
+  },
+  "episodes": 200,
+  "invalid": 0,
+  "success_rate": 0.565,
+  "mean_reward": 0.6938,
+  "gl": "osmesa",
+  "contract": "configs/signal-v3-cap20.yaml",
+  "sdk_profile": "minimal_v2_unaided"
+}

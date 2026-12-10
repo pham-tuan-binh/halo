@@ -1,0 +1,319 @@
+{
+  "stage": "judged-eval",
+  "argv": [
+    "/usr/bin/python",
+    "abc-halo/run.py",
+    "judged-eval",
+    "--inside",
+    "--base-url=http://127.0.0.1:8000/v1",
+    "--model",
+    "/home/gcpuser/scratch/judged3/merged",
+    "--chat-template",
+    "abc-halo/templates/gemma4-image-nothink.jinja",
+    "--reasoning-parser",
+    "",
+    "--seed",
+    "3",
+    "--out",
+    "/home/gcpuser/scratch/judged3/one-3980/seed3"
+  ],
+  "config": {
+    "model": "/home/gcpuser/scratch/judged3/merged",
+    "revision": null,
+    "adapter": null,
+    "seed": 3,
+    "rows": 50,
+    "rung_mix": "reach_above=0.5,reach=0.5",
+    "contract": "configs/signal-v3-cap20.yaml",
+    "pilot_contract": false,
+    "sdk_profile": "minimal_v2_unaided",
+    "observation": "image",
+    "workers": 48,
+    "processes": 8,
+    "deps": "download",
+    "gl_libs": "download",
+    "max_invalid": 0.05,
+    "base_url": "http://127.0.0.1:8000/v1",
+    "out": "/home/gcpuser/scratch/judged3/one-3980/seed3",
+    "abc_root": null,
+    "inside": true,
+    "image": null,
+    "chat_template": "abc-halo/templates/gemma4-image-nothink.jinja",
+    "reasoning_parser": "",
+    "max_images": 24,
+    "server_gpu": "0",
+    "server_mem": "0.80",
+    "max_model_len": 65536,
+    "server_timeout": 1200,
+    "keep_server": false,
+    "server_args": "",
+    "served": "/home/gcpuser/scratch/judged3/merged"
+  },
+  "repo": {
+    "commit": null,
+    "dirty": null,
+    "dirty_files": []
+  },
+  "abc": {
+    "root": "/home/gcpuser/scratch/abc",
+    "commit": "2ed89fea74c06b7dc168f94a2fd8dc900381e844"
+  },
+  "packages": {
+    "halo": {
+      "abc-harness": null,
+      "abc-rl": null,
+      "abc-halo-env": null,
+      "halo": "1.3.0",
+      "mujoco": null,
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "pillow": "13.0.0",
+      "gymnasium": null,
+      "torch": "2.11.0+cu130",
+      "transformers": "5.24.1",
+      "trl": "1.14.2",
+      "peft": "0.22.0",
+      "vllm": null
+    }
+  },
+  "pythons": {
+    "halo": "/usr/bin/python"
+  },
+  "model": {
+    "id": "/home/gcpuser/scratch/judged3/merged",
+    "revision": null,
+    "adapter": null,
+    "served_as": "/home/gcpuser/scratch/judged3/merged"
+  },
+  "seeds": [
+    3
+  ],
+  "hardware": {
+    "machine": "x86_64",
+    "cpus": 26,
+    "python": "3.12.3",
+    "memory_gb": 230.0,
+    "gpus": [
+      "NVIDIA H100 80GB HBM3, 81559 MiB, 580.178.04"
+    ]
+  },
+  "start": "2026-12-10T00:47:15+00:00",
+  "end": "2026-12-10T01:07:04+00:00",
+  "wall_s": 1189.6,
+  "exit_status": 0,
+  "commands": [
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/scripts/make_dataset.py --out /home/gcpuser/scratch/judged3/one-3980/seed3/items/eval --splits eval --generator-seed 1602 --eval-rows 100 --rung-mix reach_above=0.5,reach=0.5 --eval-perturbation mild --eval-sdk-profile minimal_v2_unaided --screen",
+      "returncode": 0,
+      "wall_s": 74.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/items-eval.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/scripts/make_dataset.py --out /home/gcpuser/scratch/judged3/one-3980/seed3/items/fresh-eval --splits eval --generator-seed 3 --eval-rows 50 --rung-mix reach_above=0.5,reach=0.5 --eval-perturbation mild --eval-sdk-profile minimal_v2_unaided --screen",
+      "returncode": 0,
+      "wall_s": 45.4,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/items-fresh-eval.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/scripts/make_dataset.py --out /home/gcpuser/scratch/judged3/one-3980/seed3/items/fresh-heldout --splits heldout --generator-seed 3 --heldout-rows 50 --rung-mix reach_above=0.5,reach=0.5 --eval-perturbation mild --eval-sdk-profile minimal_v2_unaided --screen",
+      "returncode": 0,
+      "wall_s": 48.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/items-fresh-heldout.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-0.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-0.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-0.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard0.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-1.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-1.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-1.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard1.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-2.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-2.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-2.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard2.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-3.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-3.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-3.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard3.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-4.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-4.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-4.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard4.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-5.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-5.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-5.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard5.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-6.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-6.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-6.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard6.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/rows-7.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/results-7.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g1602/eval/shards/trajectories-7.jsonl",
+      "returncode": 0,
+      "wall_s": 407.0,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-eval-shard7.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-0.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-0.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-0.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard0.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-1.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-1.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-1.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard1.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-2.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-2.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-2.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard2.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-3.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-3.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-3.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard3.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-4.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-4.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-4.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard4.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-5.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-5.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-5.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard5.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-6.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-6.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-6.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard6.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/rows-7.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/results-7.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-eval/shards/trajectories-7.jsonl",
+      "returncode": 0,
+      "wall_s": 196.1,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-eval-shard7.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-0.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-0.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-0.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard0.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-1.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-1.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-1.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard1.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-2.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-2.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-2.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard2.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-3.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-3.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-3.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard3.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-4.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-4.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-4.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard4.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-5.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-5.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-5.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard5.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-6.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-6.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-6.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard6.log"
+    },
+    {
+      "command": "/usr/bin/python /workspace/abc-halo/eval_abc.py --training_config=/home/gcpuser/scratch/judged3/one-3980/seed3/contract.yaml --env_type=abc_code --dataset=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/rows-7.jsonl --context_fields task seed perturbation sdk_profile max_physics_steps --group_by=task --base_url=http://127.0.0.1:8000/v1 --model=/home/gcpuser/scratch/judged3/merged --api_key=none --num_examples=0 --num_samples=1 '--env_kwargs={\"observation\": \"image\"}' --max_workers=6 --output_path=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/results-7.json --save_trajectories=/home/gcpuser/scratch/judged3/one-3980/seed3/results/model/g3/fresh-heldout/shards/trajectories-7.jsonl",
+      "returncode": 0,
+      "wall_s": 408.3,
+      "log": "/home/gcpuser/scratch/judged3/one-3980/seed3/logs/eval-fresh-heldout-shard7.log"
+    }
+  ],
+  "outputs": [
+    "contract.yaml",
+    "items/eval/README.md",
+    "items/eval/eval.jsonl",
+    "items/eval/manifest.json",
+    "items/fresh-eval/README.md",
+    "items/fresh-eval/eval.jsonl",
+    "items/fresh-eval/manifest.json",
+    "items/fresh-heldout/README.md",
+    "items/fresh-heldout/heldout.jsonl",
+    "items/fresh-heldout/manifest.json",
+    "judged.json",
+    "logs/eval-eval-shard0.log",
+    "logs/eval-eval-shard1.log",
+    "logs/eval-eval-shard2.log",
+    "logs/eval-eval-shard3.log",
+    "logs/eval-eval-shard4.log",
+    "logs/eval-eval-shard5.log",
+    "logs/eval-eval-shard6.log",
+    "logs/eval-eval-shard7.log",
+    "logs/eval-fresh-eval-shard0.log",
+    "logs/eval-fresh-eval-shard1.log",
+    "logs/eval-fresh-eval-shard2.log",
+    "logs/eval-fresh-eval-shard3.log",
+    "logs/eval-fresh-eval-shard4.log",
+    "logs/eval-fresh-eval-shard5.log",
+    "logs/eval-fresh-eval-shard6.log",
+    "logs/eval-fresh-eval-shard7.log",
+    "logs/eval-fresh-heldout-shard0.log",
+    "logs/eval-fresh-heldout-shard1.log",
+    "logs/eval-fresh-heldout-shard2.log",
+    "logs/eval-fresh-heldout-shard3.log",
+    "logs/eval-fresh-heldout-shard4.log",
+    "logs/eval-fresh-heldout-shard5.log",
+    "logs/eval-fresh-heldout-shard6.log",
+    "logs/eval-fresh-heldout-shard7.log",
+    "logs/items-eval.log",
+    "logs/items-fresh-eval.log",
+    "logs/items-fresh-heldout.log"
+  ],
+  "notes": [
+    "abc fetch wall_s=0",
+    "deps policy=download paths=['/home/gcpuser/scratch/abc-pydeps'] wall_s=0",
+    "gl-libs egl_glvnd: renders=False wall_s=0",
+    "gl-libs osmesa: renders=True wall_s=1",
+    "gl=osmesa",
+    "items eval: generator_seed=1602 rows=100 sha256=c125e42157af4f5626d79ccfcf502660441e6e3a543532cc796d2b4d2c48e02d",
+    "items fresh-eval: generator_seed=3 rows=50 sha256=e83d0d2c2902f0fee976d2efc87ef746cd1b5aafbd4261e0b43ff840c9de34f7",
+    "items fresh-heldout: generator_seed=3 rows=50 sha256=ab92fc8ace4cc81bbb26e2fcb6fdb9048c4e6f13a13093bda46a764d3aede9d4"
+  ],
+  "gl": "osmesa"
+}

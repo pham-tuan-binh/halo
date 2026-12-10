@@ -1,0 +1,36 @@
+{
+  "model": {
+    "id": "google/gemma-4-26B-A4B-it",
+    "revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+    "adapter": null,
+    "served_as": "google/gemma-4-26B-A4B-it"
+  },
+  "seed": 2,
+  "parts": {
+    "eval": {
+      "n": 100,
+      "invalid": 0,
+      "mean_reward": 0.0768,
+      "success_rate": 0.02
+    },
+    "fresh-eval": {
+      "n": 50,
+      "invalid": 0,
+      "mean_reward": 0.0726,
+      "success_rate": 0.04
+    },
+    "fresh-heldout": {
+      "n": 50,
+      "invalid": 0,
+      "mean_reward": 0.1126,
+      "success_rate": 0.06
+    }
+  },
+  "episodes": 200,
+  "invalid": 0,
+  "success_rate": 0.035,
+  "mean_reward": 0.0847,
+  "gl": "osmesa",
+  "contract": "configs/signal-v3-cap20.yaml",
+  "sdk_profile": "minimal_v2_unaided"
+}

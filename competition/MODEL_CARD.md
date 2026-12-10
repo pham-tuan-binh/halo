@@ -15,7 +15,8 @@ tags:
 
 <!-- Draft of the Hugging Face model card. Copy it to the model repo's README.md when the checkpoint is published.
 Everything that changes with the final checkpoint is between the FINAL-MODEL markers: the name, the training line
-and the result table. Today it describes one-3980 (gs://abc-one-ckpt-0/checkpoint-3980). Sources of each number:
+and the result table. Today it describes long12 step 70 (gs://abc-ggrpo-ckpt-0/long12/checkpoint-70) on one-3980. Sources of each number:
+abc-halo/learnings/results-final.md and the files it names; earlier sources:
 abc-halo/experiments/one/README.md, abc-halo/experiments/one/results/analysis.md and
 abc-halo/experiments/one/results/judged-step3980-seed1/judged.json. -->
 
@@ -32,46 +33,66 @@ and the model then sees what it printed and new camera images, and writes the ne
 on the fingers, no helper that reports where the gripper is in the image, no turn count, and nothing that tells it
 whether it has succeeded. It has to check with its own eyes and decide when to stop.
 
-Writeup: TODO(lead): the writeup's address on the Hugging Face Space or Lovable.
+Writeup: TODO(lead): the writeup's address on the Hugging Face Space.
 Code: TODO(lead): the branch of the public fork https://github.com/pham-tuan-binh/halo that holds the final code.
 
 <!-- FINAL-MODEL: begin -->
-## This checkpoint: `one-3980`
+## This checkpoint: GRPO `long12` step 70
 
-The last step of the supervised fine-tuning run `one`, with its LoRA adapter merged into the base weights. The merged
-weights are what you serve: vLLM cannot load Halo's expert LoRA as an adapter.
+Two stages, both with Halo. Supervised fine-tuning gave the model `one-3980`; Halo's environmental GRPO then trained a
+LoRA adapter on top of it for 70 steps in the simulator. Both are merged into the base weights here: vLLM cannot load
+Halo's expert LoRA as an adapter, so the merged weights are what you serve.
 
 - Base model: `google/gemma-4-26B-A4B-it`, revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`.
-- Data: the `sft` config of [`binhpham/abc-code-as-policy`](https://huggingface.co/datasets/binhpham/abc-code-as-policy),
-  31,838 training and 1,721 validation rows used, from one scripted teacher in the simulator. No model generated any row.
-- Training: Halo's `scripts/training/sft.py`, LoRA rank 32, alpha 64 on the attention projections plus Halo's native
-  expert LoRA, learning rate 1e-4 with a cosine schedule, 8 rows per optimizer step, one epoch (3,980 steps),
-  `max_length` 24,576, ZeRO-3 on 4 H100 80 GB, seed 0. Final validation loss 0.0743 (step 3,500, the last logged).
-- Config: `abc-halo/configs/sft-image-lora.yaml` in the public fork, launched by `abc-halo/experiments/one/one.sky.yaml`.
+- **Stage 1, SFT (`one-3980`).** Data: the `sft` config of
+  [`binhpham/abc-code-as-policy`](https://huggingface.co/datasets/binhpham/abc-code-as-policy), 31,838 training and
+  1,721 validation rows used, from one scripted teacher in the simulator; no model generated any row. Halo's
+  `scripts/training/sft.py`, LoRA rank 32, alpha 64 on the attention projections plus Halo's native expert LoRA,
+  learning rate 1e-4 with a cosine schedule, 8 rows per optimizer step, one epoch (3,980 steps), `max_length` 24,576,
+  ZeRO-3 on 4 H100 80 GB, seed 0. Config `abc-halo/configs/sft-image-lora.yaml`.
+- **Stage 2, GRPO (`long12`, step 70).** Halo's environmental GRPO in the `abc_code` environment, starting from
+  `one-3980`: LoRA rank 64, alpha 128 on q/k/v/o; DAPO loss, beta 0, groups of 8, 96 episodes a step on 8 H100 (6
+  trainer ranks, 2 rollout servers); sampling temperature 1.0; learning rate 3e-6 with 10 warmup steps and a cosine
+  schedule over a 90-step horizon, stopped at step 70. Episodes ended only by the model's `done()`, a silent 12-turn
+  cap or the physics budget; the reward is the task's own success measure, read after the scene settles. Turn rows
+  longer than 18,000 tokens (steps 1-5) and 15,500 tokens (steps 6-70) were left out of the loss. Config
+  `abc-halo/configs/grpo-gemma4-rl-cap12.yaml`.
 
 ### Results
 
-Success rate: the fraction of episodes whose final state passes the task's own evaluator. Fixed rows are fixed task and
-seed pairs, run 8 times each. "Deployment mode" means only the model's `done()`, a silent turn cap or the physics budget
-ends an episode; "success check on" means the episode also ends as soon as the task passes.
+Success rate: the fraction of episodes whose final state passes the task's own evaluator.
 
-| Eval | Base model | This checkpoint |
-|---|---|---|
-| Judged eval, seed 1, 200 reach items (cap 20, success check on) | not measured on this setting yet | 0.57 |
-| — of which 50 fresh held-out items | not measured yet | 0.44 |
-| Fixed rows, success check on, cap 7: reach, 100 rows | 0.046 | 0.579 |
-| Fixed rows, success check on, cap 7: touch + grasp_lift, 32 rows | 0.086 | 0.523 |
-| Fixed rows, success check on, cap 7: full tasks, 42 rows | 0.0 | 0.045 |
-| Fixed rows, deployment mode, cap 20: reach | not measured | 0.624 |
-| Fixed rows, deployment mode, cap 20: touch + grasp_lift | not measured | 0.543 |
-| Fixed rows, deployment mode, cap 20: grasp_lift alone, 15 rows | not measured | 0.325 |
-| Fixed rows, deployment mode, cap 20: full tasks | not measured | 0.113 |
+**Judged eval** (the competition's metric): 200 reach items a seed (the same 100 fixed items, plus 50 fresh eval and
+50 fresh held-out items drawn from the seed), silent 20-turn cap, the episode ends when the task passes, temperature
+0.7, one sample per item; seeds 1, 2, 3.
+
+| | Base model | After SFT (`one-3980`) | This checkpoint |
+|---|---|---|---|
+| Seeds 1, 2, 3 | 0.070, 0.035, 0.055 | 0.570, 0.515, 0.480 | 0.595, 0.535, 0.565 |
+| Mean | 0.0533 | 0.5217 | **0.5650** |
+| Fixed 100 / fresh eval 50 / fresh held-out 50, mean of seeds | 0.057 / 0.047 / 0.053 | 0.563 / 0.520 / 0.440 | 0.647 / 0.473 / 0.493 |
+
+Paired over the same 600 items: SFT − base +0.468 (95 % interval +0.427 to +0.512); this checkpoint − SFT +0.043
+(+0.002 to +0.088), all of it on the 100 fixed items (+0.083, +0.020 to +0.150); on the fresh items the GRPO stage's
+change includes zero.
+
+**Fixed task rows in deployment mode** (only `done()`, a silent 20-turn cap or the physics budget ends an episode;
+8 samples a row; paired by row):
+
+| Rung (rows) | After SFT | This checkpoint | Difference, 95 % interval |
+|---|---|---|---|
+| reach (50) | 0.593 | 0.647 | +0.055 (+0.005 to +0.102) |
+| reach_above (50) | 0.652 | 0.632 | −0.020 (−0.077 to +0.035) |
+| touch (17) | 0.706 | 0.750 | +0.044 (−0.088 to +0.162) |
+| grasp_lift (15) | 0.317 | 0.425 | +0.108 (+0.008 to +0.217) |
+| full tasks (42) | 0.116 | 0.155 | +0.039 (+0.006 to +0.077) |
+
+The base model was not run in this setting. In standard mode at a 7-turn cap, on the same rows, base scored 0.046
+(reach and reach_above), 0.086 (touch and grasp_lift) and 0.0 (full tasks), against 0.579, 0.523 and 0.045 after SFT.
 
 General abilities, 100 text items per category scored by code (IFEval, MMLU, GSM8K and BFCL items), base → this
-checkpoint: instruction following 0.88 → 0.88, knowledge 0.82 → 0.84, math 0.93 → 0.95, tool use 0.94 → 0.93. No
+checkpoint: instruction following 0.88 → 0.89, knowledge 0.82 → 0.83, math 0.93 → 0.95, tool use 0.94 → 0.93. No
 category drops beyond its interval.
-
-TODO(result): the judged eval at 3 seeds for the base model and this checkpoint.
 <!-- FINAL-MODEL: end -->
 
 ## How to use it

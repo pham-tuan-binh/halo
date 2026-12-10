@@ -69,14 +69,16 @@ No code or prompt is copied from these; a search of the code found none.
   spot VMs for SFT, GRPO, evals and the general check; CPU VMs for the teacher's data; Cloud Storage buckets for data
   and checkpoints. Amounts recorded on the team's board, at catalogue prices:
   - Run `one` (the final SFT): about $256 of VM time, plus image egress estimated at $12-20.
-  - The RL long run: about $830 spent at 20:10 UTC Dec 9, about $1,130 projected to its stop step.
-    TODO(result): the final amount.
+  - The RL stage, everything from the positive control to the final eval: about $1,261 against a $1,200 cap (the
+    lead's own count at the same point was about $37 higher); the long run's main job alone about $487.
+  - The evals after training: the judged eval at three seeds for base, SFT and RL about $14.4, the general check on
+    the RL model about $1.2, reasoning on for the SFT model about $9.4.
   - The one-version teacher data: about $81 of its $90 cap.
   - Earlier runs, each recorded in its post, for example the v6e SFT $256.93, the v6 SFT $134.36, the first Gemma
     warm start $116.06, the 9B GRPO pilot $87.97.
   - TODO(lead): the total, from the Google Cloud bill; SkyPilot's cost report keeps only recent clusters.
 - **Hugging Face Hub:** the dataset `binhpham/abc-code-as-policy` (Hub commit `573899af`, private until the final
-  submission; its upload VM $2.74 with staging), the model repo (TODO(result)) and this Space.
+  submission; its upload VM $2.74 with staging), the model repo `binhpham/gemma-4-26B-A4B-abc-code-as-policy` (WAITING: not created yet) and this Space.
 - **OpenRouter:** the pilot's pointing probe and base-model rollouts, $12.15 (Board, `pilot` post of Dec 3).
 - **Google Vertex AI:** the access probes above; amount not recorded.
 - **Amazon ECR Public:** Halo's images, pulled without an account.
