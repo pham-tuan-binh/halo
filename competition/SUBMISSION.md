@@ -74,8 +74,9 @@ Success rate, fraction of episodes, `one-3980` against the base model where both
 
 | Eval | Base model | `one-3980` |
 |---|---|---|
-| Judged eval, cap-20 contract, seed 1, all 200 items | not measured yet | 0.57 |
-| Judged eval, same run, 50 fresh held-out items | not measured yet | 0.44 |
+| Judged eval, cap-20 contract, mean of seeds 1, 2, 3 (200 items each) | 0.0533 (0.070, 0.035, 0.055) | 0.5217 (0.570, 0.515, 0.480) |
+| Judged eval, paired `one-3980` − base, 600 items (3 seeds × 200), 95 % interval | | +0.468 [+0.427, +0.512] |
+| Judged eval, 3 seeds: the 100 fixed items / 50 fresh eval / 50 fresh held-out, per seed averaged | 0.057 / 0.047 / 0.053 | 0.563 / 0.520 / 0.440 |
 | Fixed rows, success check on, cap 7: reach, 100 rows x 8 | 0.046 | 0.579 |
 | Fixed rows, success check on, cap 7: touch + grasp_lift, 32 rows x 8 | 0.086 | 0.523 |
 | Fixed rows, success check on, cap 7: full tasks, 42 rows x 8 | 0.0 | 0.045 |
@@ -85,8 +86,8 @@ Success rate, fraction of episodes, `one-3980` against the base model where both
 | Fixed rows, deployment mode, cap 20: full tasks | not measured | 0.113 |
 | General check: instruction following, knowledge, math, tool use, 100 items each | 0.88, 0.82, 0.93, 0.94 | 0.88, 0.84, 0.95, 0.93 |
 
-- TODO(result): the judged eval at 3 seeds for the base model and for the final model, the same command and
-  sampling: `result.baseline`, `result.value`, `result.repeats`.
+- Judged eval at 3 seeds: `abc-halo/experiments/one/results/judged3-base-one.md` (per seed, per part, wall time, run
+  records). 0 invalid episodes in all six runs.
 - TODO(result): the base model in deployment mode at cap 20 on the fixed rows, for a like-for-like comparison.
 
 Conditions: as `result.conditions` in `submission.yaml`. The eval suites:

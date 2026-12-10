@@ -70,9 +70,9 @@ run:
 result:
   metric: "task success rate"  # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "fraction of episodes whose final state passes the task's native evaluator"
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: 0.57       # the same WITH it
-  repeats: 1        # how many times you measured each side. At least 3.
+  baseline: 0.0533  # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.5217     # the same WITH it
+  repeats: 3        # how many times you measured each side. At least 3.
   seed: 0
   conditions: "python abc-halo/run.py judged-eval: 200 reach_above / reach rung items per seed (the 100 fixed eval items plus 50 fresh eval and 50 fresh held-out items drawn from --seed), mild perturbations, unaided SDK profile minimal_v2_unaided, rollout contract v3 with a silent 20-turn cap (abc-halo/configs/signal-v3-cap20.yaml), every image kept, temperature 0.7, one sample per item, the episode ends when the task's success check passes, served by Halo's vLLM image on one H100 at 65,536 tokens of context"  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
@@ -80,8 +80,12 @@ result:
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
-    - {label: "judged eval, cap-20 contract, seed 1, all 200 items (base not yet measured on this contract)", baseline: null, value: 0.57}
-    - {label: "judged eval, cap-20 contract, seed 1, 50 fresh held-out items (base not yet measured)", baseline: null, value: 0.44}
+    - {label: "judged eval, cap-20 contract, seed 1, all 200 items", baseline: 0.070, value: 0.570}
+    - {label: "judged eval, cap-20 contract, seed 2, all 200 items", baseline: 0.035, value: 0.515}
+    - {label: "judged eval, cap-20 contract, seed 3, all 200 items", baseline: 0.055, value: 0.480}
+    - {label: "judged eval, cap-20 contract, 3 seeds, the 100 fixed items (mean of seeds)", baseline: 0.0567, value: 0.5633}
+    - {label: "judged eval, cap-20 contract, 3 seeds, 50 fresh eval items (mean of seeds)", baseline: 0.0467, value: 0.5200}
+    - {label: "judged eval, cap-20 contract, 3 seeds, 50 fresh held-out items (mean of seeds)", baseline: 0.0533, value: 0.4400}
     - {label: "fixed rows, standard (success check on, cap 7), reach 100 rows x 8", baseline: 0.046, value: 0.579}
     - {label: "fixed rows, standard (success check on, cap 7), touch + grasp_lift 32 rows x 8", baseline: 0.086, value: 0.523}
     - {label: "fixed rows, standard (success check on, cap 7), full tasks 42 rows x 8", baseline: 0.0, value: 0.045}
@@ -174,7 +178,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["abc-halo/experiments/one/results"]  # paths with logs, traces or profiles
+artifacts: ["abc-halo/experiments/one/results", "abc-halo/experiments/one/results/judged3-base-one.md", "gs://abc-one-ckpt-0/judged3/base/seed1", "gs://abc-one-ckpt-0/judged3/base/seed2", "gs://abc-one-ckpt-0/judged3/base/seed3", "gs://abc-one-ckpt-0/results/judged/judged/step3980-merged", "gs://abc-one-ckpt-0/judged3/one-3980/seed2", "gs://abc-one-ckpt-0/judged3/one-3980/seed3"]  # paths with logs, traces or profiles
 agents:             # coding agents used: - {name: "Claude Code", model: "..."}
   - {name: "Claude Code", model: "claude-fable-5-2"}
   - {name: "Claude Code", model: "claude-opus-5-5"}
