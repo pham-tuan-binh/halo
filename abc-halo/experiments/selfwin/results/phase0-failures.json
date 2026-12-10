@@ -1,0 +1,132 @@
+[
+ {
+  "name": "rl70",
+  "episodes": 600,
+  "failures": 261,
+  "ending": {
+   "done() while not there": 211,
+   "reached, lost on settle": 48,
+   "turn cap (20)": 2
+  },
+  "ending_by_rung": {
+   "reach: done() while not there": 114,
+   "reach_above: done() while not there": 97,
+   "reach: reached, lost on settle": 35,
+   "reach_above: reached, lost on settle": 13,
+   "reach_above: turn cap (20)": 1,
+   "reach: turn cap (20)": 1
+  },
+  "distance": {
+   "3-5 cm": 90,
+   "10-20 cm": 44,
+   ">=20 cm": 92,
+   "5-10 cm": 34,
+   "<3 cm": 1
+  },
+  "moved": {
+   "false": 249,
+   "true": 12
+  },
+  "ever_success": {
+   "false": 187,
+   "true": 74
+  },
+  "bad_cells": {
+   "false": 261
+  },
+  "by_part": {
+   "fresh-eval": 79,
+   "fresh-heldout": 76,
+   "eval": 106
+  },
+  "by_family": {
+   "relative": 38,
+   "handover": 46,
+   "spell": 65,
+   "bottles": 56,
+   "clutter": 42,
+   "lego_sorting": 14
+  },
+  "dist_median_cm": 11.26,
+  "done_claim": {
+   "n": 211,
+   "stated_median": 1.1,
+   "measured_median": 17.09
+  },
+  "far": 136,
+  "other_side": {
+   "false": 202,
+   "true": 59
+  },
+  "other_side_far": 59,
+  "repeat_items": {
+   "failing": 55,
+   "met_elsewhere": 40
+  }
+ },
+ {
+  "name": "one3980",
+  "episodes": 600,
+  "failures": 287,
+  "ending": {
+   "done() while not there": 224,
+   "reached, lost on settle": 60,
+   "turn cap (20)": 3
+  },
+  "ending_by_rung": {
+   "reach: done() while not there": 112,
+   "reach_above: done() while not there": 112,
+   "reach: reached, lost on settle": 49,
+   "reach_above: reached, lost on settle": 11,
+   "reach_above: turn cap (20)": 2,
+   "reach: turn cap (20)": 1
+  },
+  "distance": {
+   "3-5 cm": 106,
+   ">=20 cm": 84,
+   "10-20 cm": 50,
+   "5-10 cm": 44,
+   "<3 cm": 3
+  },
+  "moved": {
+   "false": 275,
+   "true": 12
+  },
+  "ever_success": {
+   "false": 200,
+   "true": 87
+  },
+  "bad_cells": {
+   "false": 287
+  },
+  "by_part": {
+   "fresh-eval": 72,
+   "fresh-heldout": 84,
+   "eval": 131
+  },
+  "by_family": {
+   "relative": 40,
+   "bottles": 52,
+   "handover": 53,
+   "clutter": 48,
+   "spell": 79,
+   "lego_sorting": 15
+  },
+  "dist_median_cm": 8.48,
+  "done_claim": {
+   "n": 224,
+   "stated_median": 1.0,
+   "measured_median": 13.88
+  },
+  "far": 134,
+  "other_side": {
+   "false": 241,
+   "true": 46
+  },
+  "other_side_far": 46,
+  "repeat_items": {
+   "failing": 72,
+   "met_elsewhere": 51
+  }
+ }
+]
