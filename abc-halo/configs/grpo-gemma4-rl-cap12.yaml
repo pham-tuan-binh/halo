@@ -48,7 +48,7 @@ episode_timeout: 2400.0
 # --- Image rows ---
 train_on_image_observations: true
 train_on_sampled_tokens: true
-max_train_row_tokens: 26000      # above the longest one-3980 cap-12 turn row (24.2k). Launched with run.sh ROW_CAPS "26000 18000 15500": an out-of-memory exit resumes at the next cap on the same VM
+max_train_row_tokens: 15500      # the cap that held on 6 H100 ranks: long12 trained steps 1-5 at 18000, steps 6-70 at 15500 (26000 and 18000 ran out of memory; results/long12-run.md)
 
 # --- Rollout generation (reference sampling) ---
 rollout_temperature: 1.0           # reference: on-policy, the trainer and the engine score at this temperature
@@ -104,6 +104,7 @@ save_only_model: false             # adapter + optimizer: resumable after a pree
 save_total_limit: 40
 
 # --- Logging ---
+seed: 42                           # long12 ran with no seed set, so HF's default 42 applied: TRL's RepeatSampler data order, torch / numpy / random on every rank
 logging_steps: 1
 logging_first_step: true
 report_to: none

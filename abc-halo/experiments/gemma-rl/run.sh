@@ -423,6 +423,8 @@ pipeline)  # pipeline RUN: everything RUN needs, idempotent (a managed job rerun
     saved_cells="$RLCKPT/state/cells-$2.txt"   # the mix a run trained on, so a recovery trains on the same one
     if [ -s "$saved_cells" ]; then
         cells=$(cat "$saved_cells"); log "mix $2: cells restored from the bucket"
+    elif [ "${cells#@}" != "$cells" ]; then  # MIX_CELLS=@<file>: a recorded mix (long12's: results/long12-cells.txt)
+        cells=$(tr -d '\n' < "${cells#@}"); log "mix $2: cells from ${MIX_CELLS#@}"
     elif [ "$cells" = auto ]; then  # weights = this start's share of groups with reward variance, measured first;
         # MIX_CAP_SHARE_MAX drops cap-truncated tasks, MIX_OVERRIDE_WAIT holds for a reviewed ~/cells.override
         variance

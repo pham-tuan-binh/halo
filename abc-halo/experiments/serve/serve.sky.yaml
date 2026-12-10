@@ -5,7 +5,7 @@
 #   sky logs abc-serve          # prints "base URL: http://<ip>:8000/v1   model: abc-one" when ready
 #   sky down abc-serve          # when done; otherwise it stops itself after IDLE_MINUTES without a request
 #
-# Another checkpoint: --env ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-<N> --env BASE_SRC=gs://abc-ggrpo-ckpt-0/merged/one-3980
+# Another checkpoint: --env ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-<N> --env BASE_SRC=<gs:// folder of the merged SFT model> (not gs://abc-ggrpo-ckpt-0/merged/one-3980: 2 of 11 shards; README.md)
 # (an RL adapter's base is the merged SFT start), or --env ADAPTER=<org>/<repo>[@revision] for a Hugging Face repo.
 name: abc-serve
 

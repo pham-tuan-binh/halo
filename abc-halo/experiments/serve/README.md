@@ -17,7 +17,9 @@ sky down abc-serve     # when you are done
 ```
 
 - **Which model:** `--env ADAPTER=...`. Default `gs://abc-one-ckpt-0/checkpoint-3980` (our current best SFT model).
-  - An RL checkpoint: `--env ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-<N> --env BASE_SRC=gs://abc-ggrpo-ckpt-0/merged/one-3980`. An RL adapter is trained on top of the merged SFT model, so its base must be copied too.
+  - An RL checkpoint (the final model is `long12/checkpoint-70`): `--env ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-<N> --env BASE_SRC=<gs:// folder of the merged SFT model>`. An RL adapter is trained on top of the merged SFT model (base Gemma + `one-3980`), so its base must be copied too.
+    - `gs://abc-ggrpo-ckpt-0/merged/one-3980` is **not** usable as `BASE_SRC`: it holds 2 of its 11 shards (an upload that never finished).
+    - Build the merged SFT model first, as `abc-halo/experiments/gemma-rl/results/long12-run.md` ("Final model weights from public pieces") describes, or serve the published full model by its Hugging Face repo (next item).
   - A Hugging Face repo: `--env ADAPTER=<org>/<repo>` (optionally `@<revision>`). A repo holding a full model, not an adapter, is served as it is.
 - **What it does:**
   - Copies the adapter and merges it into its base with Halo's streaming merge.
