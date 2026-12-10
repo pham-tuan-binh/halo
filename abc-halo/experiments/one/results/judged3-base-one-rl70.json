@@ -1,0 +1,321 @@
+{
+ "models": {
+  "base": {
+   "seeds": [
+    {
+     "seed": 1,
+     "success": 0.07,
+     "mean_reward": 0.1259,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.09,
+      "fresh-eval": 0.06,
+      "fresh-heldout": 0.04
+     },
+     "wall_s": 1405.8,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/base/seed1"
+    },
+    {
+     "seed": 2,
+     "success": 0.035,
+     "mean_reward": 0.0847,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.02,
+      "fresh-eval": 0.04,
+      "fresh-heldout": 0.06
+     },
+     "wall_s": 1318.2,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/base/seed2"
+    },
+    {
+     "seed": 3,
+     "success": 0.055,
+     "mean_reward": 0.1256,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.06,
+      "fresh-eval": 0.04,
+      "fresh-heldout": 0.06
+     },
+     "wall_s": 1329.5,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/base/seed3"
+    }
+   ],
+   "mean": 0.05333333333333334,
+   "min": 0.035,
+   "max": 0.07,
+   "sd": 0.017559422921421233
+  },
+  "one-3980": {
+   "seeds": [
+    {
+     "seed": 1,
+     "success": 0.57,
+     "mean_reward": 0.7197,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.57,
+      "fresh-eval": 0.7,
+      "fresh-heldout": 0.44
+     },
+     "wall_s": 971.3,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/one/abc-one/judged/step3980-merged"
+    },
+    {
+     "seed": 2,
+     "success": 0.515,
+     "mean_reward": 0.6621,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.57,
+      "fresh-eval": 0.5,
+      "fresh-heldout": 0.42
+     },
+     "wall_s": 937.7,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/one-3980/seed2"
+    },
+    {
+     "seed": 3,
+     "success": 0.48,
+     "mean_reward": 0.6793,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.55,
+      "fresh-eval": 0.36,
+      "fresh-heldout": 0.46
+     },
+     "wall_s": 1189.6,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/one-3980/seed3"
+    }
+   ],
+   "mean": 0.5216666666666666,
+   "min": 0.48,
+   "max": 0.57,
+   "sd": 0.04536885862938731
+  },
+  "rl-70": {
+   "seeds": [
+    {
+     "seed": 1,
+     "success": 0.595,
+     "mean_reward": 0.7281,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.65,
+      "fresh-eval": 0.58,
+      "fresh-heldout": 0.5
+     },
+     "wall_s": 1059.8,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/rl-long12-70/seed1"
+    },
+    {
+     "seed": 2,
+     "success": 0.535,
+     "mean_reward": 0.6714,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.64,
+      "fresh-eval": 0.42,
+      "fresh-heldout": 0.44
+     },
+     "wall_s": 969.6,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/rl-long12-70/seed2"
+    },
+    {
+     "seed": 3,
+     "success": 0.565,
+     "mean_reward": 0.6938,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.65,
+      "fresh-eval": 0.42,
+      "fresh-heldout": 0.54
+     },
+     "wall_s": 1058.5,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "abc-halo/runs/judged3/rl-long12-70/seed3"
+    }
+   ],
+   "mean": 0.565,
+   "min": 0.535,
+   "max": 0.595,
+   "sd": 0.02999999999999997
+  }
+ },
+ "paired": {
+  "one-3980-base/all": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 600,
+   "diff": 0.4683333333333333,
+   "ci": [
+    0.4266666666666667,
+    0.5116666666666667
+   ]
+  },
+  "one-3980-base/eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 300,
+   "diff": 0.5066666666666667,
+   "ci": [
+    0.45,
+    0.5666666666666667
+   ]
+  },
+  "one-3980-base/fresh-eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": 0.47333333333333333,
+   "ci": [
+    0.3933333333333333,
+    0.5533333333333333
+   ]
+  },
+  "one-3980-base/fresh-heldout": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": 0.38666666666666666,
+   "ci": [
+    0.3,
+    0.47333333333333333
+   ]
+  },
+  "rl-70-base/all": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 600,
+   "diff": 0.5116666666666667,
+   "ci": [
+    0.47,
+    0.555
+   ]
+  },
+  "rl-70-base/eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 300,
+   "diff": 0.59,
+   "ci": [
+    0.5333333333333333,
+    0.6466666666666666
+   ]
+  },
+  "rl-70-base/fresh-eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": 0.4266666666666667,
+   "ci": [
+    0.34,
+    0.5133333333333333
+   ]
+  },
+  "rl-70-base/fresh-heldout": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": 0.44,
+   "ci": [
+    0.36,
+    0.52
+   ]
+  },
+  "rl-70-one-3980/all": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 600,
+   "diff": 0.043333333333333335,
+   "ci": [
+    0.0016666666666666668,
+    0.08833333333333333
+   ]
+  },
+  "rl-70-one-3980/eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 300,
+   "diff": 0.08333333333333333,
+   "ci": [
+    0.02,
+    0.15
+   ]
+  },
+  "rl-70-one-3980/fresh-eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": -0.04666666666666667,
+   "ci": [
+    -0.13333333333333333,
+    0.03333333333333333
+   ]
+  },
+  "rl-70-one-3980/fresh-heldout": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": 0.05333333333333334,
+   "ci": [
+    -0.03333333333333333,
+    0.14
+   ]
+  }
+ }
+}
