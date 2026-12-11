@@ -1,1 +1,0 @@
-client_session: <aiohttp.client.ClientSession object at 0x7783b4248200>

@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # (Re)create the long-lived Halo training container `abc-halo` on this host: whitehalo shell's flags
 # (whitehalo shell --dry-run), the checkout at /workspace, scratch mounted at its own path, then our
-# runtime installed inside it: what abc-halo/scripts/install_runtime.sh does (our packages editable, mujoco,
-# gymnasium, OSMesa), with ABC fetched by pipeline/fetch_abc.py at the code's pin onto scratch.
+# runtime installed inside it (our packages editable, mujoco, gymnasium, OSMesa), with ABC fetched by pipeline/fetch_abc.py at the code's pin onto scratch.
 #
 #   bash abc-halo/infra/sky/halo_container.sh            # from the checkout root
-#   sudo docker exec -w /workspace abc-halo python abc-halo/run.py grpo --profile full --out "$S/abc-runs/full"
 set -euo pipefail
 ROOT="$(pwd)"
 S="$(bash abc-halo/infra/sky/scratch.sh)"

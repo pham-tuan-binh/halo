@@ -40,7 +40,6 @@ from pathlib import Path
 from typing import Any
 
 _HALO_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_CONFIG = _HALO_ROOT / "abc-halo/configs/grpo-abc-text.yaml"
 _ALIVE = Path.home() / "pilot_alive"
 _TRIM_CHARS = 6000
 _usage: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.ContextVar(
@@ -412,7 +411,7 @@ def main() -> None:
     )
     p.add_argument("--tasks", nargs="*", default=None, help="Keep only these tasks.")
     p.add_argument("--groups-per-task", type=int, default=None)
-    p.add_argument("--training-config", type=Path, default=_DEFAULT_CONFIG)
+    p.add_argument("--training-config", type=Path, required=True)
     p.add_argument(
         "--contract-model",
         default=None,

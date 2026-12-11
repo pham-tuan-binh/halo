@@ -152,37 +152,6 @@ train() {
     return "$rc"
 }
 
-stress() {  # the 16 longest rows (exact counts) that fit TRAIN_MAXLEN, 1 per rank per optimizer step, the run's
-    # settings: peak memory at max_length on NGPU GPUs
-    local dir="$OUT/stress-$NGPU-$TRAIN_MAXLEN" cfg="$OUT/stress-$NGPU-$TRAIN_MAXLEN.yaml" sampler rc=0
-    [ -f "$dir/done" ] && { log "stress: done already"; return 0; }
-    links
-    python3 - "$ROWS_FILE" "$OUT/stress.jsonl" "$TRAIN_MAXLEN" <<'PY'
-import json, sys
-rows = [r for r in map(json.loads, open(sys.argv[1])) if r["tokens_exact"] + 8 <= int(sys.argv[3])]
-rows = sorted(rows, key=lambda r: -r["tokens_exact"])[:16]
-for i, r in enumerate(rows):
-    r["episode"] = f"stress-{i}"
-open(sys.argv[2], "w").write("".join(json.dumps(r) + "\n" for r in rows))
-print("stress rows tokens", [r["tokens_exact"] for r in rows])
-PY
-    python3 abc-halo/train/relocate_rows.py "$OUT/stress.jsonl" "$IMAGE_ROOT"
-    sudo rm -rf "$OUT/stress-split"
-    record prep-stress "${EXEC[@]}" python abc-halo/train/split_rows.py --rows "$OUT/stress.jsonl" \
-        --out "$OUT/stress-split" --seed 0 --val-frac 0.1
-    model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/stress-split/dataset" \
-        max_length="$TRAIN_MAXLEN" save_steps=1000 eval_steps=1000 gradient_accumulation_steps=1 output_dir="$dir"
-    sudo mkdir -p "$dir"
-    nvidia-smi --query-gpu=timestamp,index,memory.used,utilization.gpu --format=csv,noheader -l 2 >> "$dir.gpu.csv" &
-    sampler=$!
-    record stress "${EXEC[@]}" bash -c "torchrun --nproc_per_node=$NGPU scripts/training/sft.py '$cfg' --report_to=none \
-        --fsdp_reshard_after_forward=true --max_steps=6 --eval_strategy=no --save_strategy=no > '$dir.log' 2>&1" || rc=$?
-    kill "$sampler" 2>/dev/null || true
-    log "stress ngpu=$NGPU max_length=$TRAIN_MAXLEN: rc=$rc peak_gpu_mib_per_gpu=$(awk -F, '{gsub(/[^0-9]/,"",$3); if ($3+0 > m[$2+0]) m[$2+0] = $3+0} END {for (g in m) printf "%s:%s ", g, m[g]}' "$dir.gpu.csv") $(grep -oE "[0-9]+/6 \[[^]]*\]" "$dir.log" | tail -1)"
-    [ "$rc" = 0 ] && sudo touch "$dir/done"
-    return "$rc"
-}
-
 # One server per (GPU, PORT): PORT 8000 is the compose file's default project, others get their own, so two evals
 # can share a 2-GPU VM (GPU=1 PORT=8001).
 GPU="${GPU:-0}" PORT="${PORT:-8000}"
@@ -299,13 +268,6 @@ evaluate() {  # evaluate NAME SUITE...
     done
 }
 
-percept() {  # percept NAME: percept's check-turn probe (states, requests, the swap variants), asked of NAME
-    local p="$OUT/percept" P=abc-halo/baseline-sample/percept
-    serve "$1"
-    OUT="$p" bash "$P/run.sh" states requests
-    OUT="$p" MODELS_ASK="$KEY-$1=$SERVED" VARIANTS="${PERCEPT_VARIANTS:-h-full h-prev h-donor q-off}" bash "$P/run.sh" ask score
-}
-
 general() {  # general NAME: the general-ability check (abc-halo/evaluation/general_check) on base or a merged checkpoint, served
     # with the model's own chat template (HUB_TEMPLATE=1 unless set) or ours (HUB_TEMPLATE=0)
     HUB_TEMPLATE="${HUB_TEMPLATE:-1}" serve "$1" || return 1
@@ -335,15 +297,13 @@ judged() {  # judged NAME: the manifest's eval command, base or an adapter
     log "judged $tag: $(grep '^result' "$OUT/judged-$tag.log" | tail -1)"
 }
 
-case "${1:?usage: run.sh prep|train|eval NAME SUITE...|percept NAME|stop}" in
+case "${1:?usage: sft_steps.sh prep|train|eval NAME SUITE...|general NAME|judged NAME|merge NAME|prepare NAME|stop}" in
 prep) prep ;;
 general) shift; for n in "$@"; do general "$n"; done ;;
-stress) stress ;;
 train) prep; train ;;
 eval) shift; evaluate "$@" ;;
 merge) merge "$2" ;;
 prepare) data; merge "$2" ;;   # before parallel evals on one VM: rows and the merged model, once
-percept) percept "$2" ;;
 judged) judged "$2" ;;
 stop) stop_server ;;
 *) echo "unknown step $1"; exit 2 ;;

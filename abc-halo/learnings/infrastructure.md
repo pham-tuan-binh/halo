@@ -100,3 +100,9 @@
   `bottle_placement` scenes peak at 5.6 GB; run one simulator at a time on a small host (`abc-halo/README.md`).
 - Per-item judged result files were deleted to save disk, so v6's first judged run could not be paired with
   w1's (`experiments/gemma-v6/README.md`). Keep per-item files; they are small.
+- Software rendering spends most of a frame on shadows. One 640x480 top-camera frame of `inhand` seed 0 on Mesa
+  llvmpipe took 717.6 ms with one thread and 182.6 ms with shadows off; with four threads, 286.7 ms and 70.6 ms
+  (`benchmarks/results/llvmpipe.txt`, in history up to 2b72af7c). CPU hosts render with `ABC_RL_PROFILE=render_lite`.
+- The first Halo GPU runs of Dec 3 (9B text and image GRPO smokes, the first Gemma runs) left per-run
+  `summary.txt`, `metrics.json` and `exit.txt` under `experiments/halo-gpu-2026-12-03/`, in history up to 2b72af7c.
+  Their lessons are the ones above and in [rl.md](rl.md); nothing reported reads those files.

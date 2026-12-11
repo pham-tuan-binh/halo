@@ -1,1 +1,0 @@
-gpu0 peak 81030 MiB, gpu1 peak 75505 MiB, host cpu mean 3.6% max 100.0%, host RAM peak 39 GB, samples 704

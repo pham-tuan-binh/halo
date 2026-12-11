@@ -477,7 +477,7 @@ def _wait_ready(base_url: str, timeout_s: float) -> None:
             if time.monotonic() > deadline:
                 raise StageFailed(
                     f"no model server answers at {base_url} ({exc}); start one "
-                    "(abc-halo/infra/sky/serve_vllm.sh) or set ABC_EVAL_BASE_URL"
+                    "(abc-halo/serve/README.md) or set ABC_EVAL_BASE_URL"
                 ) from exc
             time.sleep(2)
 

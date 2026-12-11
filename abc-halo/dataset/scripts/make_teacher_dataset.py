@@ -7,7 +7,7 @@ needs Halo importable, e.g. ``abc-halo/.venv-halo``):
     uv run python dataset/scripts/make_teacher_dataset.py generate --out data/teacher-v1 --episodes 400 --workers 4
     uv run python dataset/scripts/make_teacher_dataset.py check --out data/teacher-v1 --causal-sample 20
     .venv-halo/bin/python dataset/scripts/make_teacher_dataset.py rows --out data/teacher-v1 \
-        --halo-config configs/sft-teacher-qwen3.5-9b.yaml
+        --halo-config configs/sft-image-lora.yaml
     uv run python dataset/scripts/make_teacher_dataset.py report --out data/teacher-v1
 
 ``generate`` draws (rung task, seed, perturbation) from the training split only

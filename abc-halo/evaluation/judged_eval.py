@@ -10,7 +10,7 @@ From a Halo checkout root on a GPU host with Docker and the public Halo images
 container; inside a Halo container (or with ``--inside``) it runs the episodes directly
 against ``--base-url``.
 
-Items: the team's fixed eval set (grpo-pilot's rows: eval split, generator seed 1602,
+Items: the team's fixed eval set (eval split, generator seed 1602,
 100 rows) and fresh eval and held-out items drawn the same way from generator seed
 ``--seed``: reach_above/reach rung tasks, ``mild``, screened in the simulator, in the
 unaided deployment profile. Score: per-episode settled improvement over the reset state
@@ -63,19 +63,17 @@ RUNTIME_WHEELS = (
 GL_DEBS = Path(__file__).resolve().parent / "gl_debs.json"
 #: Halo training images whitehalo 1.3.0 tags, by preference (it pulls the host GPU's architecture).
 HALO_IMAGES = ("halo:hopper-1.3.0", "halo:blackwell-1.3.0")
-#: The team's fixed eval set: grpo-pilot's before/after eval rows (eval split, generator seed 1602,
+#: The team's fixed eval set (eval split, generator seed 1602,
 #: 100 rows, reach_above/reach 50/50, mild, unaided, screened); its train rows never share a seed.
 EVAL_SET_SEED = 1602
 EVAL_SET_ROWS = 100
 RUNG_MIX = "reach_above=0.5,reach=0.5"
 CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
-#: The judged rollout contract: contract v3 with a silent 20-turn cap (lead decision, Dec 7). The GRPO pilot's
-#: contract, which every judged number before Dec 7 used, stays selectable with --pilot-contract.
+#: The judged rollout contract: contract v3 with a silent 20-turn cap.
 DEFAULT_CONTRACT = "configs/signal-v3-cap20.yaml"
-PILOT_CONTRACT = "configs/grpo-pilot-9b-reach.yaml"
 #: vLLM limits each contract needs on one H100 (images per prompt, context): --max-images / --max-model-len defaults.
 #: Cap 20 keeps every image (max_prompt_images 24); its longest measured prompt is 43,651 tokens (Gemma, cap 20).
-CONTRACT_SERVING = {DEFAULT_CONTRACT: (24, 65536), PILOT_CONTRACT: (6, 32768)}
+CONTRACT_SERVING = {DEFAULT_CONTRACT: (24, 65536)}
 #: The deployment profile (no painted fingers, no marker_position): every reported number.
 DEFAULT_PROFILE = "minimal_v2_unaided"
 #: Per base model: the chat template the model is trained and served with (under jinja-templates/, or a checkout
@@ -591,11 +589,6 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--contract", default=None, help=f"Training config fixing the rollout contract (default {DEFAULT_CONTRACT})."
     )
-    p.add_argument(
-        "--pilot-contract",
-        action="store_true",
-        help=f"Use the GRPO pilot's contract ({PILOT_CONTRACT}), the judged default before Dec 7.",
-    )
     p.add_argument("--sdk-profile", default=DEFAULT_PROFILE)
     p.add_argument("--observation", default="image", choices=["image", "text"])
     p.add_argument("--workers", type=int, default=48, help="Concurrent episodes in all.")
@@ -634,9 +627,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--keep-server", action="store_true")
     p.add_argument("--server-args", default="", help="Extra vLLM flags, e.g. '--max-num-seqs 128'.")
     args = p.parse_args(argv)
-    if args.pilot_contract and args.contract not in (None, PILOT_CONTRACT):
-        p.error("--pilot-contract and --contract name different contracts")
-    args.contract = PILOT_CONTRACT if args.pilot_contract else args.contract or DEFAULT_CONTRACT
+    args.contract = args.contract or DEFAULT_CONTRACT
     images, model_len = CONTRACT_SERVING.get(args.contract, CONTRACT_SERVING[DEFAULT_CONTRACT])
     args.max_images = images if args.max_images is None else args.max_images
     args.max_model_len = model_len if args.max_model_len is None else args.max_model_len

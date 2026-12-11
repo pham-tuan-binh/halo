@@ -31,12 +31,12 @@ causal_sample = 1
 
 [sft]
 mode = "check"            # parse the config with Halo's parser; training needs a GPU
-config = "configs/sft-teacher-qwen3.5-9b.yaml"
+config = "configs/sft-image-lora.yaml"
 dataset = "teacher-data/teacher/sft/train.jsonl"   # relative to the output root
 
 [grpo]
 mode = "check"
-config = "configs/grpo-abc-image-smoke.yaml"
+config = "configs/grpo-gemma4-rl-cap12.yaml"
 dataset = "data/rows/train.jsonl"
 
 [eval]
@@ -45,7 +45,7 @@ backend = "fake"          # environment_kwargs backend: no simulator, no assets
 sandbox = "inprocess"
 image_size = [64, 96]
 observation = "image"
-training_config = "baseline-sample/signal/configs/signal-v2-frozen.yaml"
+training_config = "configs/signal-v3-cap20.yaml"
 splits = ["eval", "heldout"]
 seeds = [0, 1]
 rows = 4

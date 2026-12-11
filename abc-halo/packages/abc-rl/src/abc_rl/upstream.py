@@ -1,8 +1,8 @@
 """Locate the pinned ABC-Sim checkout, import it, and report its revision.
 
 ABC is our fork of amazon-far/abc (speed and memory changes, ``FORK_NOTES.md``
-there), at ``ABC_ROOT`` (default ``abc-halo/.abc``, where ``scripts/fetch_abc.sh``
-clones it). Importing this module sets
+there), at ``ABC_ROOT`` (default ``abc-halo/.abc``, or the checkout
+``python abc-halo/run.py setup`` fetches). Importing this module sets
 ``MUJOCO_GL=egl`` when headless and unset, because MuJoCo fixes its GL backend
 at first import.
 """
@@ -36,7 +36,7 @@ def abc_root() -> Path:
     if not (root / "abc_sim" / "__init__.py").is_file():
         raise UpstreamError(
             f"Expected an ABC-Sim checkout with abc_sim/__init__.py at {str(root)!r}, got none. "
-            f"Run abc-halo/scripts/fetch_abc.sh (clones {PINNED_URL} at {PINNED_REVISION}) or set ABC_ROOT."
+            f"Run python abc-halo/run.py setup --assets (fetches {PINNED_URL} at {PINNED_REVISION}) or set ABC_ROOT."
         )
     return root
 

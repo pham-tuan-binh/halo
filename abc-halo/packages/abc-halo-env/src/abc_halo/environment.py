@@ -172,7 +172,7 @@ class AbcCodeEnvironment(AsyncEnvironmentBase):
             raise RuntimeError(
                 "MuJoCo cannot render in this process (MUJOCO_GL="
                 f"{os.environ.get('MUJOCO_GL')!r}): a cell that calls robot.look() would "
-                "crash its episode. Install a GL backend (abc-halo/scripts/install_runtime.sh installs "
+                "crash its episode. Install a GL backend (abc-halo/infra/sky/halo_container.sh installs "
                 "OSMesa) or run the container with NVIDIA_DRIVER_CAPABILITIES including 'graphics'."
             )
 

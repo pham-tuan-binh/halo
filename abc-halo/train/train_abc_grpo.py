@@ -1,10 +1,9 @@
 #!/usr/bin/env python
 """Environmental GRPO on ABC-Sim: register ``abc_code``, then run Halo's stock environmental script.
 
-Run from the Halo checkout root (``/workspace`` in the image) after
-``bash abc-halo/scripts/install_runtime.sh``:
+Run from the Halo checkout root (``/workspace`` in the container ``infra/sky/halo_container.sh`` starts):
 
-    CUDA_VISIBLE_DEVICES=0 python abc-halo/train/train_abc_grpo.py abc-halo/configs/grpo-abc-text-smoke.yaml
+    torchrun --nproc_per_node=6 abc-halo/train/train_abc_grpo.py abc-halo/configs/grpo-gemma4-rl-cap12.yaml
 
 Ray actors receive the ``abc_code`` factory as an import of ``abc_halo.environment``,
 so ``abc-halo-env`` must be installed (or on ``PYTHONPATH``) on every node.

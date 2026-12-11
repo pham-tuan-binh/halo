@@ -17,7 +17,6 @@ from conftest import HALO_AVAILABLE  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[1]
 _HELDOUT_ROWS = _ROOT / "tests/fixtures/heldout56.jsonl"
-_STUDY = _ROOT / "baseline-sample/resets"
 
 
 def _make_dataset_module():
@@ -48,27 +47,6 @@ def test_reset_seeds_are_the_dataset_train_split():
 def test_generator_refuses_held_out_scenes(task, seed, preset, match):
     with pytest.raises(ValueError, match=match):
         ResetGenerator(task, seed, preset)
-
-
-def _study_rows() -> list[dict]:
-    rows = []
-    for path in sorted(_STUDY.glob("**/rows*.jsonl")):
-        rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    return rows
-
-
-def test_study_rows_share_no_scene_with_the_held_out_suite():
-    rows = _study_rows()
-    if not rows:
-        pytest.skip("no reset-state study rows committed yet")
-    held = {
-        (r["task"], int(r["seed"])) for r in map(json.loads, _HELDOUT_ROWS.read_text().splitlines())
-    }
-    scenes = {(r["task"], int(r["seed"])) for r in rows}
-    assert not scenes & held
-    assert all(TRAIN_SEEDS[0] <= s < TRAIN_SEEDS[1] for _, s in scenes)
-    assert all(r["perturbation"] != "heldout" for r in rows)
-    assert all(r["reset"]["task"] == r["task"] and r["reset"]["seed"] == r["seed"] for r in rows)
 
 
 @pytest.mark.skipif(not HALO_AVAILABLE, reason="Halo is not importable in this venv")

@@ -3,10 +3,8 @@
 
     python abc-halo/run.py setup --assets --halo-cpu      # uv workspace, CPU Halo venv, ABC + assets, GL check
     python abc-halo/run.py smoke                          # the whole chain in miniature on CPU, ~2 min
-    python abc-halo/run.py data --profile full            # one stage of a profile
-    python abc-halo/run.py all --profile smoke-gpu        # every stage of a profile in order, then report
-    python abc-halo/run.py eval --profile full --set eval.seeds=[0]
-    python abc-halo/run.py judged-eval --model Qwen/Qwen3.5-9B --seed 0   # the manifest's eval command
+    python abc-halo/run.py eval --set eval.seeds=[0]      # one stage of the smoke profile, with an override
+    python abc-halo/run.py judged-eval --model google/gemma-4-26B-A4B-it --seed 1   # the manifest's eval command
 
 Stages: setup, data, reset-states, teacher-data, sft, grpo, eval, report. Profiles are
 ``abc-halo/pipeline/profiles/<name>.toml``. Outputs go to ``--out`` (default
@@ -152,17 +150,16 @@ def main() -> None:
     )
     for name in stages.STAGES:
         common(
-            sub.add_parser(name, help=(stages.STAGES[name].__doc__ or "").split("\n")[0]), "full"
+            sub.add_parser(name, help=(stages.STAGES[name].__doc__ or "").split("\n")[0]), "smoke"
         )
     a = sub.add_parser("all", help="Every stage of a profile in order, then report")
-    common(a, "full")
+    common(a, "smoke")
     a.add_argument("--from", dest="start", choices=stages.CHAIN, default=None)
     a.add_argument("--to", dest="stop", choices=stages.CHAIN, default=None)
     common(
         sub.add_parser("smoke", help="all --profile smoke (CPU, fake backend, stub server)"),
         "smoke",
     )
-    common(sub.add_parser("smoke-gpu", help="all --profile smoke-gpu (one small GPU)"), "smoke-gpu")
     sub.add_parser(
         "judged-eval", help="The manifest's one eval command (evaluation/judged_eval.py)"
     )
@@ -185,7 +182,7 @@ def main() -> None:
             halo_cpu=args.halo_cpu,
             sync=not args.no_sync,
         )
-    elif args.target in ("all", "smoke", "smoke-gpu"):
+    elif args.target in ("all", "smoke"):
         start = getattr(args, "start", None)
         stop = getattr(args, "stop", None)
         status = run_chain(profile, out_root, start, stop)

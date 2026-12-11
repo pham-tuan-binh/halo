@@ -9,7 +9,7 @@ episode through the backend contract in `abc_harness/contract.py`.
 ## Quickstart
 
 ```bash
-cd abc-halo && uv sync && bash scripts/fetch_abc.sh     # workspace + upstream ABC in abc-halo/.abc
+python abc-halo/run.py setup --assets && cd abc-halo   # workspace + the pinned ABC checkout and its assets
 uv run abc-rl policies
 uv run abc-rl run --task handover --policy scripted:handover --seed 5 --out runs/demo
 ```

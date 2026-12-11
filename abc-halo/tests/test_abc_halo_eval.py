@@ -58,14 +58,14 @@ def stub_server():
     server.shutdown()
 
 
-def _dataset(tmp_path: Path) -> Path:
+def _dataset(tmp_path: Path, sdk_profile: str = "minimal") -> Path:
     rows = [
         {
             "prompt": "handover",
             "task": "handover",
             "seed": s,
             "perturbation": "none",
-            "sdk_profile": "minimal",
+            "sdk_profile": sdk_profile,
         }
         for s in (0, 2)
     ]
@@ -76,7 +76,7 @@ def _dataset(tmp_path: Path) -> Path:
 
 @pytest.mark.parametrize(
     ("observation", "training_config"),
-    [("text", None), ("image", None), ("text", "configs/grpo-abc-text.yaml")],
+    [("text", None), ("image", None), ("image", "configs/signal-v3-cap20.yaml")],
 )
 def test_eval_scores_each_row_through_a_served_model(
     tmp_path, stub_server, observation, training_config
@@ -92,7 +92,7 @@ def test_eval_scores_each_row_through_a_served_model(
         sys.executable,
         str(_ABC_HALO / "evaluation" / "eval_abc.py"),
         "--env_type=abc_code",
-        f"--dataset={_dataset(tmp_path)}",
+        f"--dataset={_dataset(tmp_path, 'minimal' if training_config is None else 'minimal_v2_unaided')}",
         "--context_fields",
         "task",
         "seed",
@@ -119,7 +119,7 @@ def test_eval_scores_each_row_through_a_served_model(
     if training_config is not None:
         # The run's contract reaches the request: thinking off, its per-turn token cap.
         assert _ChatStub.requests[0]["chat_template_kwargs"]["enable_thinking"] is False
-        assert _ChatStub.requests[0]["max_tokens"] == 2048
+        assert _ChatStub.requests[0]["max_tokens"] == 1536
     content = messages[1]["content"]
     if observation == "text":
         assert isinstance(content, str)

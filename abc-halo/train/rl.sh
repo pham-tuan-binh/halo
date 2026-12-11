@@ -414,7 +414,7 @@ json.dump(d, open(p, 'w'), indent=2)" "$last/trainer_state.json" "$cadence"
     return "$rc"
 }
 
-case "${1:?usage: run.sh start|rows|variance|mix NAME CELLS|eval NAME SUITE...|train RUN ROWS|stop PORT}" in
+case "${1:?usage: rl.sh pipeline RUN|start|rows|variance|mix NAME CELLS|eval NAME SUITE...|train RUN ROWS|final RUN STEP|stop PORT}" in
 start) start ;;
 pipeline)  # pipeline RUN: everything RUN needs, idempotent (a managed job reruns it after a preemption); MIX_CELLS
     # and MIX_ROWS name the mix, the other knobs as for train
@@ -441,10 +441,6 @@ mix) mix "$2" "$3" ;;
 data) data ;;
 eval) shift; evaluate "$@" ;;
 final) start; final "$2" "$3" ;;
-memprobe)  # memory_probe.py on GPU 0 (one rank's activation memory against row length), result to the bucket
-    "${EXEC[@]}" python "$HERE/memory_probe.py" --lengths ${PROBE_LENGTHS:-8000 15000 20000 25000 30000 35000 41000} \
-        --out "$OUT/memprobe.json" 2>&1 | grep -vE "Warning|warn" | tee -a "$OUT/memprobe.log" | tail -12
-    sudo mkdir -p "$RLCKPT/state" && sudo cp "$OUT/memprobe.json" "$OUT/memprobe.log" "$RLCKPT/state/" ;;
 finaleval20)  # finaleval20 RUN:stepN: one checkpoint at deployment cap 20, T 0.7, the three fixed suites on 2 GPUs,
     # balanced by the start's measured times (main + rungs2 ~102 min on GPU 0, full ~126 min on GPU 1); the start's
     # episodes come from its evalpoint (one-3980-deploy20)
@@ -480,40 +476,6 @@ evalpoint)  # evalpoint NAME...: the mid-run paired evals on a separate 1-2 GPU 
             GPU=0 PORT=8000 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 evaluate "$name" main rungs2 full || true
         fi
     done ;;
-dryfinal)  # final on the control's step 40, 2-row slices and 2 judged items a split, under dryrun/ prefixes in the bucket
-    start
-    EVAL_ROWS=2 SAMPLES=2 JUDGED_ARGS="--rows 2" EVAL_PREFIX=dryrun/eval JUDGED_PREFIX=dryrun/judged final ctl 40
-    for d in "$OUT"/eval/*/; do log "dryfinal $(basename "$d"): $(for f in "$d"*.log; do printf '%s ' "$(basename "$f" .log)=$(grep -c run_done "$f")"; done)"; done
-    for f in "$OUT"/judged-*.log; do log "dryfinal $(basename "$f" .log): $(grep '^result' "$f" | tail -1)"; done ;;
-b200smoke)  # B200 check under its own bucket prefix (rlckpt/b200smoke): memory_probe.py on GPU 0 at 15.5k/26k/35k, then
-    # the long run's checkpoint-5 (copied in beforehand) resumed on 6 ranks + 2 servers for one step of the cap-12 config
-    # at the 15.5k row cap, from the long run's pool and cells (read only)
-    start & a=$!; rows & b=$!
-    "${EXEC[@]}" python "$HERE/memory_probe.py" --lengths 15500 26000 35000 --out "$OUT/memprobe-b200.json" 2>&1 \
-        | grep -vE "Warning|warn" | tee -a "$OUT/memprobe-b200.log" | tail -6
-    sudo mkdir -p "$S/rlckpt/b200smoke" && sudo cp "$OUT/memprobe-b200.json" "$OUT/memprobe-b200.log" "$S/rlckpt/b200smoke/"
-    wait "$a"; wait "$b"
-    cells=$(cat "$RLCKPT/state/cells-$2.txt")
-    ( export RLCKPT="$S/rlckpt/b200smoke"
-      MIX_ROWS=72 mix b200smoke "$cells" \
-      && STOP_AT=6 ROW_CAPS=15500 TRAIN_ARGS="--save_steps=1 --rollout_actor_budget=96" \
-         train b200smoke "$OUT/mix/b200smoke/train.jsonl" ) || log "b200smoke: train part ended non-zero"
-    log "b200smoke: done" ;;
-smoke8)  # the long run's untested parts on 8x, small: variance (1 row a task, 8 servers) and auto mix weights, 3 steps
-    # on 6 ranks, a side eval and final on 2-row slices (judged on 2 items a split), under their own bucket prefix; beside
-    # final, the control's start and step 40 on the same rungs2 rows at the training sampling (T 1.0), 16 samples
-    start & a=$!; rows & b=$!; wait "$a"; wait "$b"
-    ( export RLCKPT="$S/rlckpt/smoke8" VAR_PER_CELL=1 VAR_GPUS=8 START=w1-2678
-      variance && cells=$(python3 "$HERE/variance.py" cells "$OUT/variance-$START${POOL_TAG:-}.json") && log "smoke8 cells: $cells" \
-      && MIX_ROWS=48 mix smoke8 "$cells" \
-      && TRAINERS=6 SERVER_GPU=6 EVAL_GPU=7 STEP_GROUPS=12 STEPS=3 EVAL_STEPS=3 EVAL_SUITES=rungs2 EVAL_ROWS=2 SAMPLES=2 \
-         TRAIN_ARGS="--save_steps=1 --rollout_actor_budget=96" train smoke8 "$OUT/mix/smoke8/train.jsonl" ) || log "smoke8: train part failed"
-    for port in 8000 8001 8002 8003 8004 8005 8006 8007; do stop_server "$port"; done   # every GPU free first
-    ( export RLCKPT="$S/rlckpt/smoke8" EVAL_ROWS=2 SAMPLES=2 JUDGED_ARGS="--rows 2"; final smoke8 3 ) & c=$!
-    ( GPU=6 PORT=8006 EVAL_CONTRACT="$CONFIG" TAG=-t1s16 SAMPLES=16 evaluate start rungs2 ) & d=$!
-    ( GPU=7 PORT=8007 EVAL_CONTRACT="$CONFIG" TAG=-t1s16 SAMPLES=16 evaluate ctl:step40 rungs2 ) & e=$!
-    wait "$c" || true; wait "$d" || true; wait "$e" || true
-    log "smoke8: done" ;;
 train) train "$2" "$3" ;;
 stop) stop_server "${2:-8000}" ;;
 *) echo "unknown step $1"; exit 2 ;;

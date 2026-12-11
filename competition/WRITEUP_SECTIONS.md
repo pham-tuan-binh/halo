@@ -35,7 +35,7 @@ The general-check items are published as pointers (source, revision, key), not a
   FP8 `c653bba46dfa06e9658dcc0b0dc87fe4685f14a2`), Qwen3.8-Flash-Next (`812d96e10a0dd82b69d749e68693698cf6c36daa`; FP8
   `7fb48d708ca6cd8eeed8f4db0433be18af96984f`), Inkling-2-Mini (`fcd43a4241eb71e9f56f5f4d4bb125438cc613d9`), Inkling-2-Small
   (`885d78bfca61a7e9a498e33cfa7ad35850533b8c`). Not pinned in the repository (not verified): Qwen3.5-2B, Qwen3.5-4B,
-  Qwen3-VL-8B-Instruct. Through OpenRouter (provider and quantization in `baseline-sample/openrouter/models.json`, no
+  Qwen3-VL-8B-Instruct. Through OpenRouter (provider and quantization in `abc-halo/learnings/records/openrouter-models.json`, no
   revision): Qwen3.5-9B, Qwen3-VL-8B-Instruct, Qwen3.5-35B-A3B, Qwen3.6-35B-A3B, Qwen3.6-27B, Qwen3.8-27B,
   Qwen3.8-Flash-Next, Gemma-4-26B-A4B-it, Ministral-3-3B and -8B-Instruct-2512, Muse-Glimmer-30B, Inkling-2-Mini and
   -Small.
@@ -45,11 +45,11 @@ The general-check items are published as pointers (source, revision, key), not a
   the v6/v6c mixes. The conversion is removed from the final repository, and the final dataset holds none of it.
 - **A frontier model on our harness, as a reference.** `gpt-6.2-astra`, driven by a Codex agent through our file
   bridge, played 16 episodes on training-band seeds 7123 and 7124 (episode records name `gpt-6.2-astra`;
-  `experiments/frontier/astra/README.md`). None of its outputs is in the final training data. The generator plays only
+  `abc-halo/learnings/records/frontier-astra.md`). None of its outputs is in the final training data. The generator plays only
   the scripted teacher (`dataset/play.py` calls the teacher's episode runner; no file under `abc-halo/dataset/`
   touches the bridge, the student rollouts or any model client), and the dataset's `generated_with` names only the
   teacher. The earlier v6c/v6e builder excluded both seeds as a demonstration source too
-  (`experiments/frontier/astra/v6c/REVIEW-1.md`).
+  (`abc-halo/learnings/records/frontier-astra-v6c-review-1.md`).
 - **Claude models on Vertex AI:** `claude-opus-4-5`, `claude-sonnet-4-5`, `claude-haiku-4-5`, "Say OK" access probes
   on Dec 3 only, then stopped by the owner's decision; no output used (Board, `vlm` and `lead` posts of Dec 3).
 

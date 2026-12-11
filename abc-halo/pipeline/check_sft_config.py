@@ -4,7 +4,7 @@
 Every key must be declared by a Halo config class and pass its field's validation. Run from the
 Halo checkout root with Halo importable (``abc-halo/.venv-halo`` or the Halo image):
 
-    abc-halo/.venv-halo/bin/python abc-halo/pipeline/check_sft_config.py abc-halo/configs/sft-teacher-qwen3.5-9b.yaml
+    abc-halo/.venv-halo/bin/python abc-halo/pipeline/check_sft_config.py abc-halo/configs/sft-image-lora.yaml
 """
 
 import sys
