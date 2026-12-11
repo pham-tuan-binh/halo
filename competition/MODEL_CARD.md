@@ -15,7 +15,7 @@ tags:
 
 <!-- Draft of the Hugging Face model card. Copy it to the model repo's README.md when the checkpoint is published.
 Everything that changes with the final checkpoint is between the FINAL-MODEL markers: the name, the training line
-and the result table. Today it describes long12 step 70 (gs://abc-ggrpo-ckpt-0/long12/checkpoint-70) on one-3980. Sources of each number:
+and the result table. Today it describes selfwin step 1486 on long12 step 70 on one-3980. Sources of each number:
 abc-halo/learnings/results-final.md and the files it names; earlier sources:
 abc-halo/experiments/one/README.md, abc-halo/experiments/one/results/analysis.md and
 abc-halo/experiments/one/results/judged-step3980-seed1/judged.json. -->
@@ -37,11 +37,12 @@ Writeup: TODO(lead): the writeup's address on the Hugging Face Space.
 Code: TODO(lead): the branch of the public fork https://github.com/pham-tuan-binh/halo that holds the final code.
 
 <!-- FINAL-MODEL: begin -->
-## This checkpoint: GRPO `long12` step 70
+## This checkpoint: `selfwin` step 1486
 
-Two stages, both with Halo. Supervised fine-tuning gave the model `one-3980`; Halo's environmental GRPO then trained a
-LoRA adapter on top of it for 70 steps in the simulator. Both are merged into the base weights here: vLLM cannot load
-Halo's expert LoRA as an adapter, so the merged weights are what you serve.
+Three stages, all with Halo. Supervised fine-tuning gave the model `one-3980`. Halo's environmental GRPO then trained
+a LoRA adapter on top of it for 70 steps in the simulator (`long12` step 70). A second, short supervised stage then
+trained that model on its own successful episodes (`selfwin`). All three are merged into the base weights here: vLLM
+cannot load Halo's expert LoRA as an adapter, so the merged weights are what you serve.
 
 - Base model: `google/gemma-4-26B-A4B-it`, revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`.
 - **Stage 1, SFT (`one-3980`).** Data: the `sft` config of
@@ -57,6 +58,12 @@ Halo's expert LoRA as an adapter, so the merged weights are what you serve.
   cap or the physics budget; the reward is the task's own success measure, read after the scene settles. Turn rows
   longer than 18,000 tokens (steps 1-5) and 15,500 tokens (steps 6-70) were left out of the loss. Config
   `abc-halo/configs/grpo-gemma4-rl-cap12.yaml`.
+- **Stage 3, SFT on the model's own wins (`selfwin`, step 1486).** The stage 2 model played 18,926 episodes in
+  deployment mode (only `done()`, a silent 20-turn cap or the physics budget ends an episode) on scenes that no eval,
+  teacher episode or GRPO step had used. Of the 10,489 episodes that ended in a correct `done()`, the 8,340 at or under
+  the median turn count of a win on their rung were kept and mixed with 4,170 rows of the stage 1 teacher data. A fresh
+  LoRA of rank 32 on the merged stage 2 model, learning rate 5e-5, one epoch (1,486 steps) on 4 H100 80 GB. Config
+  `abc-halo/configs/signal-v3-cap20-deploy.yaml` for the rollouts; scripts in `abc-halo/experiments/selfwin/`.
 
 ### Results
 
@@ -66,20 +73,22 @@ Success rate: the fraction of episodes whose final state passes the task's own e
 50 fresh held-out items drawn from the seed), silent 20-turn cap, the episode ends when the task passes, temperature
 0.7, one sample per item; seeds 1, 2, 3.
 
-| | Base model | After SFT (`one-3980`) | This checkpoint |
-|---|---|---|---|
-| Seeds 1, 2, 3 | 0.070, 0.035, 0.055 | 0.570, 0.515, 0.480 | 0.595, 0.535, 0.565 |
-| Mean | 0.0533 | 0.5217 | **0.5650** |
-| Fixed 100 / fresh eval 50 / fresh held-out 50, mean of seeds | 0.057 / 0.047 / 0.053 | 0.563 / 0.520 / 0.440 | 0.647 / 0.473 / 0.493 |
+| | Base model | After SFT (`one-3980`) | After GRPO (`long12` step 70) | This checkpoint |
+|---|---|---|---|---|
+| Seeds 1, 2, 3 | 0.070, 0.035, 0.055 | 0.570, 0.515, 0.480 | 0.595, 0.535, 0.565 | 0.630, 0.625, 0.600 |
+| Mean | 0.0533 | 0.5217 | 0.5650 | **0.6183** |
+| Fixed 100 / fresh eval 50 / fresh held-out 50, mean of seeds | 0.057 / 0.047 / 0.053 | 0.563 / 0.520 / 0.440 | 0.647 / 0.473 / 0.493 | 0.660 / 0.593 / 0.560 |
 
-Paired over the same 600 items: SFT − base +0.468 (95 % interval +0.427 to +0.512); this checkpoint − SFT +0.043
-(+0.002 to +0.088), all of it on the 100 fixed items (+0.083, +0.020 to +0.150); on the fresh items the GRPO stage's
-change includes zero.
+Paired over the same 600 items (95 % intervals): this checkpoint − base +0.565 (+0.525 to +0.605), on the fresh
+held-out items +0.507 (+0.420 to +0.587). SFT − base +0.468 (+0.427 to +0.512). GRPO − SFT +0.043 (+0.002 to +0.088),
+all of it on the 100 fixed items (+0.083, +0.020 to +0.150); on the fresh items the GRPO stage's change includes zero.
+This checkpoint − GRPO +0.053 (+0.017 to +0.092): fixed +0.013 (−0.040 to +0.067), fresh eval +0.120 (+0.047 to
++0.200), fresh held-out +0.067 (−0.013 to +0.147).
 
 **Fixed task rows in deployment mode** (only `done()`, a silent 20-turn cap or the physics budget ends an episode;
-8 samples a row; paired by row):
+8 samples a row; paired by row). These rows were measured for the GRPO stage, not yet for this checkpoint:
 
-| Rung (rows) | After SFT | This checkpoint | Difference, 95 % interval |
+| Rung (rows) | After SFT | After GRPO (`long12` step 70) | Difference, 95 % interval |
 |---|---|---|---|
 | reach (50) | 0.593 | 0.647 | +0.055 (+0.005 to +0.102) |
 | reach_above (50) | 0.652 | 0.632 | −0.020 (−0.077 to +0.035) |
@@ -91,8 +100,8 @@ The base model was not run in this setting. In standard mode at a 7-turn cap, on
 (reach and reach_above), 0.086 (touch and grasp_lift) and 0.0 (full tasks), against 0.579, 0.523 and 0.045 after SFT.
 
 General abilities, 100 text items per category scored by code (IFEval, MMLU, GSM8K and BFCL items), base → this
-checkpoint: instruction following 0.88 → 0.89, knowledge 0.82 → 0.83, math 0.93 → 0.95, tool use 0.94 → 0.93. No
-category drops beyond its interval.
+checkpoint: instruction following 0.88 → 0.89, knowledge 0.82 → 0.83, math 0.93 → 0.95, tool use 0.94 → 0.92
+(−0.02, interval −0.05 to +0.00). No category drops beyond its interval.
 <!-- FINAL-MODEL: end -->
 
 ## How to use it
@@ -112,7 +121,7 @@ python abc-halo/run.py judged-eval --model <this repo> --chat-template abc-halo/
 - For research on vision-language models that act through code, in simulation. It has not been tested on a real
   robot arm; do not run it on hardware without your own safety limits.
 - Trained and tested only on ABC-Sim's two YAM arms, its tasks and its cameras.
-- Grasping is its weakest skill: grasp_lift scores below reach and touch in the table above.
+- Grasping is its weakest skill: after the GRPO stage grasp_lift scored below reach and touch (table above).
 - The teacher had no full-task policy for handover and spelling, so those tasks were trained from their parts only.
 - It can claim success while the task has failed. In deployment mode, check the final state yourself.
 
