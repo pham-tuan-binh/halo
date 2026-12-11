@@ -36,32 +36,33 @@ if [ ! -f "$DST/.ready" ]; then
     python3 abc-halo/experiments/selfwin/mix.py "$DST/wins/train.jsonl" "$DST/teacher/train.jsonl" "$DST/mix" \
         --per-win "${PER_WIN:-0.5}" --seed 0 || exit 1
     sed "s|$TEACHER_PREFIX|$DST/teacher/|g" "$DST/mix/train.jsonl" > "$DST/mix/train.rooted.jsonl"
-    # The teacher slice's episode folders (<top>/images/<episode>), copied in parallel as one/pipeline.sh copies them.
-    python3 - "$DST/mix/train.jsonl" "$TEACHER_PREFIX" > "$DST/teacher/folders.txt" <<'PY'
-import json, sys
-prefix, folders = sys.argv[2], set()
+    # Copied in rounds: each round copies the folders that still miss an image (16 parallel `cp -I`; a burst of token
+    # refreshes from many copies at once has failed DNS lookups), and the job stops after 4 rounds with any missing.
+    for round in 1 2 3 4; do
+        python3 - "$DST/mix/train.rooted.jsonl" "$DST/teacher/" > "$DST/teacher/todo.txt" <<'PY2'
+import json, os, sys
+root, todo = sys.argv[2], set()
 for line in open(sys.argv[1]):
     for m in json.loads(json.loads(line)["messages"]):
         for p in m["content"] if isinstance(m["content"], list) else []:
-            if p.get("type") == "image" and p["image"].startswith(prefix):
-                folders.add("/".join(p["image"][len(prefix):].split("/")[:3]))
-print("\n".join(sorted(folders)))
-PY
-    P=32
-    for parent in $(sed 's|/[^/]*$||' "$DST/teacher/folders.txt" | sort -u); do
-        mkdir -p "$DST/teacher/$parent" "$DST/cp" && rm -f "$DST/cp/"*
-        grep "^$parent/[^/]*$" "$DST/teacher/folders.txt" | sed "s|^|$TEACHER_SRC/|" | split -n r/$P - "$DST/cp/c."
-        for c in "$DST/cp/"c.*; do gcloud storage cp -r -I "$DST/teacher/$parent/" --quiet < "$c" > "$c.log" 2>&1 & done
-        wait
-        ! grep -qi error "$DST/cp/"*.log || { log "teacher image copy failed"; grep -i error "$DST/cp/"*.log | head -3; exit 1; }
+            if p.get("type") == "image" and not os.path.exists(p["image"]):
+                if not p["image"].startswith(root):
+                    sys.exit(f"missing image outside the teacher copy: {p['image']}")
+                todo.add("/".join(p["image"][len(root):].split("/")[:3]))
+print("\n".join(sorted(todo)))
+PY2
+        [ $? -eq 0 ] || { log "a win's image is missing"; exit 1; }
+        n=$(grep -c . "$DST/teacher/todo.txt")
+        log "teacher images, round $round: $n folders to copy"
+        [ "$n" -eq 0 ] && break
+        [ "$round" -eq 4 ] && { log "teacher images still missing after 3 rounds"; exit 1; }
+        for parent in $(sed 's|/[^/]*$||' "$DST/teacher/todo.txt" | sort -u); do
+            mkdir -p "$DST/teacher/$parent" "$DST/cp" && rm -f "$DST/cp/"*
+            grep "^$parent/[^/]*$" "$DST/teacher/todo.txt" | sed "s|^|$TEACHER_SRC/|" | split -n r/16 - "$DST/cp/c."
+            for c in "$DST/cp/"c.*; do gcloud storage cp -r -I "$DST/teacher/$parent/" --quiet < "$c" > "$c.log" 2>&1 & done
+            wait
+        done
     done
-    python3 - "$DST/mix/train.rooted.jsonl" <<'PY' || { log "images missing"; exit 1; }
-import json, os, sys
-missing = sum(not os.path.exists(p["image"]) for line in open(sys.argv[1]) for m in json.loads(json.loads(line)["messages"])
-              for p in (m["content"] if isinstance(m["content"], list) else []) if p.get("type") == "image")
-print(f"missing images: {missing}")
-sys.exit(1 if missing else 0)
-PY
     gcloud storage cp "$DST/wins/report.json" "$DST/rows.log" "$DST/mix/mix.json" "$DST/mix/train.jsonl" \
         "$DST/mix/teacher-ids.txt" "$ROOT/sft-data/" --quiet || exit 1
     touch "$DST/.ready"
