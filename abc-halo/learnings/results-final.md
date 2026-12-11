@@ -4,7 +4,11 @@ The page the writeup and the article are written from. Every number has its sour
 repository (paths from `abc-halo/`), a run record, or a post on the team's board (`docs/COORDINATION.md` in the outer
 workspace, cited by its heading). Nothing here is rounded beyond its source. Where two sources disagree, both are shown.
 
-**The final model** is the RL checkpoint `long12` step 70 (`gs://abc-ggrpo-ckpt-0/long12/checkpoint-70`): a LoRA adapter
+**Update, Dec 11:** the self-training stage passed its rule against step 70 and its checkpoint is now the final
+model ([selfwin.md](selfwin.md), `abc-halo/results/selfwin/phase3-eval.md`). This page stands as written for the
+conditions through RL step 70.
+
+**The final model of this page** is the RL checkpoint `long12` step 70 (`gs://abc-ggrpo-ckpt-0/long12/checkpoint-70`): a LoRA adapter
 (rank 64, alpha 128, q/k/v/o) trained by Halo's environmental GRPO on top of the SFT model `one-3980`
 (`gs://abc-one-ckpt-0/checkpoint-3980`, merged into `google/gemma-4-26B-A4B-it` @ `4d7ae498`). Names used below:
 
@@ -23,10 +27,10 @@ perturbations, temperature 0.7, top-p 0.95, one sample per item, the episode end
 passes. 200 reach_above / reach items per seed: the same 100 fixed items every seed, plus 50 fresh eval and 50 fresh
 held-out items drawn from the seed. Seeds 1, 2, 3. Served by Halo's vLLM 0.32.0 image on one H100. 0 invalid episodes
 in all 9 runs. Paired differences: same seed, same item; the 95 % interval resamples items within each seed, 2,000
-draws (`experiments/one/judged3_report.py`).
-Source: `experiments/one/results/judged3-base-one-rl70.md` and `.json` (commit b959994d; base and `one-3980` first in
-429568a5); run records copied to `experiments/one/results/judged3-runs/` (seed 1 of `one-3980` in
-`experiments/one/results/judged-step3980-seed1/`).
+draws (`evaluation/judged3_report.py`).
+Source: `results/judged/judged3-base-one-rl70.md` and `.json` (commit b959994d; base and `one-3980` first in
+429568a5); run records copied to `results/judged/judged3-runs/` (seed 1 of `one-3980` in
+`results/judged/judged-step3980-seed1/`).
 
 | Model | Seed 1 | Seed 2 | Seed 3 | Mean (sd) | Fixed 100 / fresh eval 50 / fresh held-out 50, mean of seeds |
 |---|---|---|---|---|---|
@@ -65,8 +69,8 @@ numbers are comparable with the models above.
 grasp_lift 15, full tasks 42 (put_relative, grab_from_clutter and handover 10 rows each, the two bottle tasks 6 each),
 8 samples per row, unaided, contract v3, deployment mode (`end_on_success: false`: only `done()`, the silent cap or the
 physics budget ends an episode), silent cap 20, temperature 0.7. Checkpoints served as a LoRA on the merged start.
-Paired by row, 95 % row bootstrap, 2,000 draws (`experiments/gemma-rl/evaltable.py`).
-Source: `experiments/gemma-rl/results/long12-evals.md` (commit 5e7f544f); family counts from the board,
+Paired by row, 95 % row bootstrap, 2,000 draws (`evaluation/analysis/evaltable.py`).
+Source: `results/rl/long12-evals.md` (commit 5e7f544f); family counts from the board,
 `[gemma-grpo] Final eval: step 70 vs step 30 vs one-3980`.
 
 | Rung (rows) | Start `one-3980` | Step 30 | Step 70 | 70 − start [95 %] | 70 − 30 [95 %] |
@@ -104,7 +108,7 @@ Wrist checks at cap 20, counted on the kept trajectories (not paired by row; `lo
 smoke27's run `one` (job 7) and by the RL run's start reference (job 9). The table above pairs the RL checkpoints with
 job 9. Both are independent samples of the same checkpoint at temperature 0.7 (the server is not seeded):
 
-| `one-3980`, cap 20, deployment | smoke27 (`experiments/one/results/analysis.md`, `experiments/one/README.md`) | RL start reference (`long12-evals.md`) |
+| `one-3980`, cap 20, deployment | smoke27 (`results/sft/analysis.md`, `experiments/one/README.md`) | RL start reference (`long12-evals.md`) |
 |---|---|---|
 | reach + reach_above (100) | 0.624 | 0.623 |
 | reach (50) / reach_above (50) | 0.610 / 0.637 (from the board, `[gemma-grpo] HIGHER CAP?`) | 0.593 / 0.652 |
@@ -124,13 +128,13 @@ once at cap 7 with the success check on (standard mode), on the same rows (sha25
 | full tasks (42 rows) | 0.000 [0.000, 0.000] | 0.045 [0.015, 0.083] |
 
 Sources: base from `experiments/gemma-warm/README.md` and `results/rungs2.md`, `results/full.md`; `one-3980` from
-`experiments/one/results/analysis.md`. The two columns are separate runs (not paired); the intervals are each run's own
+`results/sft/analysis.md`. The two columns are separate runs (not paired); the intervals are each run's own
 row bootstrap.
 
 ## c. The three SFT models
 
 **Conditions** as in b (cap 20, deployment mode) and a (judged eval). w1 and v6e were judged at seed 1 only.
-Sources: `experiments/one/results/analysis.md`, `experiments/one/README.md` (grasp_lift alone).
+Sources: `results/sft/analysis.md`, `experiments/one/README.md` (grasp_lift alone).
 
 | Cap 20 deployment, final pass | w1 (2678) | v6e (3462) | `one-3980` | `one` − w1 [95 %] | `one` − v6e [95 %] |
 |---|---|---|---|---|---|
@@ -156,8 +160,8 @@ per category, scored by code. Instruction following: IFEval prompts with our che
 prompt-level). Knowledge: MMLU, one question per subject then random. Math: GSM8K, the final number. Tool use: BFCL v3
 simple, one JSON call from a schema in the prompt (not native tool calling). Greedy (temperature 0), the model's own
 (hub) chat template, Halo's vLLM image. Paired differences, 95 % item bootstrap. With 100 items a category it resolves
-differences of about 5 points, not 1 to 2. Sources: `general_check/README.md`; `experiments/one/results/analysis.md`
-(base, w1, v6e, `one`); `experiments/one/results/general-check-rl70.md` (RL step 70).
+differences of about 5 points, not 1 to 2. Sources: `general_check/README.md`; `results/sft/analysis.md`
+(base, w1, v6e, `one`); `results/general/general-check-rl70.md` (RL step 70).
 
 | Category (100 items) | Base | w1 | v6e | `one-3980` | RL step 70 | RL step 70 − base | RL step 70 − `one-3980` |
 |---|---|---|---|---|---|---|---|
@@ -173,7 +177,7 @@ No category drops beyond its interval for any model. Worst against base: w1 know
 
 **Conditions.** The judged eval (as in a) at seeds 1 and 2, with reasoning on: `configs/signal-v3-cap20-think.yaml`,
 reasoning effort medium, thoughts of earlier turns not carried, 8,192 tokens a turn with the last 1,536 kept for the
-answer. Paired by item, 95 % interval resampling items within each seed. Source: `experiments/one/results/reasoning-on.md`
+answer. Paired by item, 95 % interval resampling items within each seed. Source: `results/sft/reasoning-on.md`
 and `reasoning-on-episodes.md` (commit a5a70376).
 **Caveat:** `one-3980` was trained with reasoning off (an empty thought block on every training turn), so this measures
 reasoning on as a setting outside its training, not whether reasoning could help a model trained with it.
@@ -193,7 +197,7 @@ with unchanged token caps were not run (decision; budget).
 
 Sources: board posts of gemma-grpo from Dec 8 to Dec 10 (`[gemma-grpo] HIGHER CAP?`, `Job 12 ran out of memory`,
 `long12 step 3 measured`, `Job 16 was preempted`, `Relaunched as job 22`, `RL over the cap`, `Final eval`), the configs
-`configs/grpo-gemma4-rl-cap12.yaml` and `experiments/gemma-rl/gemma-rl-8x.sky.yaml`, and `checkpoint-70/trainer_state.json`
+`configs/grpo-gemma4-rl-cap12.yaml` and `train/rl.sky.yaml`, and `checkpoint-70/trainer_state.json`
 as read on the board.
 
 - **Start:** `one-3980`, merged into base; a fresh LoRA rank 64, alpha 128 on q/k/v/o.
@@ -261,7 +265,7 @@ each have their own post; they are not summed here.
 - **Reasoning on:** seed 3, the arm with unchanged token caps, and any model trained with reasoning on.
 - **The RL seed:** `configs/grpo-gemma4-rl-cap12.yaml` sets none; the trainer's default applies (not verified here).
 - **The general check** is our own 400-item stand-in; the judges' check is not published.
-- **A real robot:** the serving package for the user's arms exists (`experiments/serve/`, commit 905889d2) but no
+- **A real robot:** the serving package for the user's arms exists (`serve/`, commit 905889d2) but no
   result on hardware is recorded in the repository.
 - **The project's total cost** from the cloud bill.
 

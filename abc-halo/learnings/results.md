@@ -9,7 +9,7 @@ settled pass rate (success after the 0.5 s settle) with a 95 % row-bootstrap int
 - **Fixed rows**: reach (`reach` + `reach_above`, generator seed 1602, 100 rows), touch + grasp_lift (seed 1603,
   32 rows), full tasks (seed 1604, 42 rows), 8 samples per row, unaided, rollout contract v3, T 0.7, our Gemma
   template, merged adapter served by `halo:vllm-0.32.0` on one H100. Rows are checked against
-  `abc-halo/baseline-sample/bigbase/rows.sha256`.
+  `abc-halo/evaluation/fixed-rows.sha256`.
 - **Standard**: the success check ends the episode, silent cap 7.
 - **Deploy 7 / Deploy 20**: deployment mode (`end_on_success: false`: only `done()`, the silent cap or the physics
   budget ends an episode), silent cap 7 or 20. Cap 20 is the headline since Dec 7.

@@ -3,7 +3,7 @@
 The model writes one Python cell per turn against a small SDK (`packages/abc-harness`); the cell runs in a
 sandbox against ABC-Sim and its printed output plus camera images come back as the next user turn. The rollout
 contract fixes everything the model sees and how an episode ends. The current one is contract v3
-(`baseline-sample/signal/configs/signal-v3.yaml`), with a silent cap of 20 turns for the judged eval
+(`configs/signal-v3.yaml`), with a silent cap of 20 turns for the judged eval
 (`configs/signal-v3-cap20.yaml`).
 
 ## 1. Unaided everywhere we report

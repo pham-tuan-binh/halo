@@ -84,7 +84,7 @@
 
 ## The judged eval's default contract was the old one
 
-- **Happened:** until Dec 7 `pipeline/judged_eval.py` defaulted to the GRPO pilot's contract
+- **Happened:** until Dec 7 `evaluation/judged_eval.py` defaulted to the GRPO pilot's contract
   (`configs/grpo-pilot-9b-reach.yaml`: 7 turns, turn count shown, images of 2 turns, at most 6 images), not
   contract v3; every judged number before then (0.545 / 0.545 / 0.490) was on it (Board `[smoke27] v6c TRAINING
   DONE`). The default is now `configs/signal-v3-cap20.yaml`, pinned by `tests/test_judged_eval_contract.py`.

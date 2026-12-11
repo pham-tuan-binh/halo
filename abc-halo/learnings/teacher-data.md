@@ -1,7 +1,7 @@
 # Teacher data
 
 The SFT warm start trains on episodes from a scripted teacher (`packages/abc-rl/src/abc_rl/teacher/`,
-`scripts/make_teacher_dataset.py`) that sees privileged simulator state but writes the same cells and states the
+`dataset/make_teacher_dataset.py`) that sees privileged simulator state but writes the same cells and states the
 same readings an unaided model could. Mixes: w1 = teacher-v5 + teacher-v4-c3 + perception rows
 (`experiments/gemma-warm/README.md`); v6 = teacher-v6; v6c = v6 with the fixes in lesson 4; v6d = frontier-astra's
 rewrite of v6c; v6e = stage 2b (`experiments/frontier/astra/v6c/STAGE-2B.md`). Results of each: [results.md](results.md).

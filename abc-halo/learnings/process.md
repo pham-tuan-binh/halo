@@ -41,7 +41,7 @@
 ## 6. Commit summaries, never raw records
 
 - **Happened:** raw episodes, probe answers and rollouts were committed before the size freeze; history since
-  `base_commit` reached 91.6 MB against our own 90 MB alarm (`scripts/check_repo_limits.py`), which a later
+  `base_commit` reached 91.6 MB against our own 90 MB alarm (`pipeline/check_repo_limits.py`), which a later
   deletion cannot undo (Board `lead — REPO SIZE FREEZE`).
 - **Rule:** no data file over 200 KB, no trajectories, images or logs in git; raw results go under the
   git-ignored `runs/` and to the HuggingFace Hub; run `check_repo_limits.py` before every push.
