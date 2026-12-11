@@ -63,7 +63,7 @@ cannot load Halo's expert LoRA as an adapter, so the merged weights are what you
   teacher episode or GRPO step had used. Of the 10,489 episodes that ended in a correct `done()`, the 8,340 at or under
   the median turn count of a win on their rung were kept and mixed with 4,170 rows of the stage 1 teacher data. A fresh
   LoRA of rank 32 on the merged stage 2 model, learning rate 5e-5, one epoch (1,486 steps) on 4 H100 80 GB. Config
-  `abc-halo/configs/signal-v3-cap20-deploy.yaml` for the rollouts; scripts in `abc-halo/experiments/selfwin/`.
+  `abc-halo/configs/signal-v3-cap20-deploy.yaml` for the rollouts; `abc-halo/train/selfwin.sh` and scripts in `abc-halo/train/selfwin/`.
 
 ### Results
 
