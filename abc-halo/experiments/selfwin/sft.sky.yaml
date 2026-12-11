@@ -33,6 +33,7 @@ file_mounts:   # not under ~/scratch: a mount there is created root-owned before
 envs:
   ROOT: gs://abc-one-ckpt-0/selfwin
   CKPT: /home/gcpuser/gwckpt
+  CKPT_URL: gs://abc-selfwin-ckpt-0   # the bucket behind CKPT: the final checkpoint is copied here directly
   NGPU: "4"
   LR: "5e-5"
   PER_WIN: "0.5"

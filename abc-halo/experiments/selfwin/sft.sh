@@ -72,6 +72,23 @@ fi
 OUT="$S/abc-runs/selfwin" CKPT="$CKPT" ROWS_FILE="$DST/mix/train.rooted.jsonl" IMAGE_ROOT="$DST" NO_RELOCATE=1 SHUFFLE=1 \
     TRAIN_MAXLEN=24576 NGPU="${NGPU:-4}" SAVE="${SAVE:-250}" START="$START" LR="${LR:-5e-5}" \
     bash abc-halo/experiments/gemma-warm/run.sh train
-tail -3 "$S/abc-runs/selfwin/run.log" | grep -q "train: rc=0" || { log "train failed"; exit 1; }
-cp "$S/abc-runs/selfwin/train.log" "$S/abc-runs/selfwin/run.log" "$S/abc-runs/selfwin/train.yaml" "$S/abc-runs/selfwin/split/split.json" "$CKPT/" 2>/dev/null
-log "training done: $(ls -d "$CKPT"/checkpoint-* | sort -t- -k2 -n | tail -1)"
+grep -q "train: rc=0" <(tail -n 3 "$S/abc-runs/selfwin/run.log") || { log "train failed"; exit 1; }
+# The final checkpoint goes to the bucket directly: the cached mount uploads in the background, and the VM can go
+# down (end of job, autodown) before it has (job 44 lost checkpoint-1486's weights that way). Sizes are checked.
+F=$(ls -d "$S"/abc-runs/selfwin/train/checkpoint-* | sort -t- -k2 -n | tail -n 1)
+[ -f "$F/adapter_model.safetensors" ] || { log "no final checkpoint"; exit 1; }
+gcloud storage rsync -r "$F" "${CKPT_URL:?}/$(basename "$F")" --quiet || { log "final checkpoint upload failed"; exit 1; }
+python3 - "$F" "$CKPT_URL/$(basename "$F")" <<'PY3' || { log "final checkpoint in the bucket differs"; exit 1; }
+import os, subprocess, sys
+local = {f: os.path.getsize(os.path.join(sys.argv[1], f)) for f in os.listdir(sys.argv[1]) if os.path.isfile(os.path.join(sys.argv[1], f))}
+out = subprocess.run(["gcloud", "storage", "ls", "-l", sys.argv[2] + "/*"], capture_output=True, text=True, check=True).stdout
+remote = {l.split()[-1].rsplit("/", 1)[-1]: int(l.split()[0]) for l in out.splitlines() if l.strip() and l.split()[0].isdigit()}
+bad = {f: (n, remote.get(f)) for f, n in local.items() if remote.get(f) != n}
+print("final checkpoint files", len(local), "mismatch", bad)
+sys.exit(1 if bad else 0)
+PY3
+for f in train.log run.log train.yaml split/split.json; do
+    gcloud storage cp "$S/abc-runs/selfwin/$f" "$CKPT_URL/logs/" --quiet || true
+done
+log "training done: $CKPT_URL/$(basename "$F")"
+exit 0
