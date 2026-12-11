@@ -11,7 +11,7 @@
 # results to $ROOT/fixed20/eval/<NAME>-deploy20/<suite>, a finished suite is restored and skipped on a rerun).
 set -uo pipefail
 : "${ADAPTER:?}" "${NAME:?}" "${ROOT:?}" "${SUITES:?}"
-S="$(bash abc-halo/infra/sky/scratch.sh)"
+S="$(bash abc-halo/infra/sky/scratch.sh)" CHECKOUT="$(pwd)"
 export PATH="$HOME/.local/bin:$PATH"
 EXEC=(sudo docker exec -w /workspace abc-halo)
 RES="$S/fixed20-res" DST="$ROOT/fixed20"
@@ -32,6 +32,15 @@ if [ ! -f "$M/config.json" ]; then
     "${EXEC[@]}" python -c 'import sys; from transformers import AutoProcessor; AutoProcessor.from_pretrained(sys.argv[1]).save_pretrained(sys.argv[2])' "$BASE" "$M" || exit 1
     log "merged $ADAPTER onto $BASE"
 fi
+
+# The fixed rows from the copies in $ROOT/inputs/excl (sha256 equal to bigbase/rows.sha256, which run.sh's data() checks
+# again): warmstart's `data` would also build its resets rows, whose source study.jsonl is not in the checkout.
+D="$S/abc-runs/gemma-rl/data"
+for p in eval:fixed_eval rungs2:fixed_rungs2 full:fixed_full; do
+    sudo mkdir -p "$D/${p%%:*}" && sudo chown "$(id -u):$(id -g)" "$D/${p%%:*}"
+    gcloud storage cp "$ROOT/inputs/excl/${p##*:}.jsonl" "$D/${p%%:*}/eval.jsonl" --quiet || exit 1
+done
+(cd "$D" && sha256sum -c "$CHECKOUT/abc-halo/baseline-sample/bigbase/rows.sha256") || { log "fixed rows differ"; exit 1; }
 
 # A rerun after a recovery: finished suites come back from the bucket, and run.sh's rollouts() skips them.
 mkdir -p "$RES/eval"
