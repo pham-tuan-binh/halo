@@ -6,7 +6,7 @@
 
 Each row is rendered with the template (images as placeholders), tokenized without extra special tokens, and every
 image adds the exact number of tokens the processor expands one placeholder of that image size into (measured once
-per size, as ``experiments/gemma-warm/link_rows.py`` does). Writes per-file and overall median / p95 / p99 / max,
+per size). Writes per-file and overall median / p95 / p99 / max,
 the share over common ``max_length`` values, and (``--per-row``) each row's id and count. Rows are not changed.
 """
 

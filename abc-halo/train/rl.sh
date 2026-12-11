@@ -1,34 +1,37 @@
 #!/usr/bin/env bash
-# Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo). On a 4x H100 VM from gemma-rl.sky.yaml (container abc-halo,
-# Halo's vLLM image), from the checkout root:
+# Stage 2, RL: image GRPO on Gemma-4-26B-A4B from the merged SFT model. Runs on the VM of train/rl.sky.yaml (container
+# abc-halo, Halo's vLLM image), from the checkout root. The stage is one target:
+#
+#   bash abc-halo/train/rl.sh pipeline RUN       # start, rows, mix RUN (MIX_CELLS), train RUN: idempotent, resumes
+#                                                # from the bucket (a managed job reruns it after a preemption)
+#
+# Its steps, and the evals of its checkpoints, are targets too:
 #
 #   bash abc-halo/train/rl.sh start              # START_CKPT's adapter merged into base Gemma -> $S/merged/$START
 #   bash abc-halo/train/rl.sh rows               # candidate train rows (train split, unaided) + contamination check
 #   bash abc-halo/train/rl.sh variance           # the start policy on the probe rows: groups with reward variance
-#   bash abc-halo/train/rl.sh prep               # start and rows in parallel, then variance (one job)
-#   bash abc-halo/train/rl.sh pipeline RUN       # start, rows, mix RUN (MIX_CELLS), train RUN: idempotent,
-#                                                                # resumes from the bucket (as a managed job's run)
 #   bash abc-halo/train/rl.sh mix NAME CELLS     # NAME's train rows: CELLS "task_glob=weight,..." (variance.py)
+#   bash abc-halo/train/rl.sh train RUN ROWS     # TRAINERS ranks + SERVERS rollout servers from SERVER_GPU
 #   bash abc-halo/train/rl.sh eval NAME SUITE... # NAME start | RUN:stepN (adapter served as LoRA on the start)
-#   bash abc-halo/train/rl.sh train RUN ROWS     # 2 trainers + the server on GPU 3; EVAL_STEPS evaluated on GPU 2
-#   bash abc-halo/train/rl.sh final RUN STEP     # start vs RUN:stepSTEP: standard + deployment cap 20 suites, judged
+#   bash abc-halo/train/rl.sh evalpoint|quickeval|finaleval20|final ...   # the eval sets described at each target
 #
-# Environment: START (name, default w1-2678), START_CKPT (its SFT checkpoint dir, default the first warm start's
-# step 2678 in the bucket mount), OUT (<scratch>/abc-runs/gemma-rl), CONFIG (configs/grpo-gemma4-rl.yaml), STEPS
-# (max_steps), ROW_CAPS ("18000 15500": max_train_row_tokens, the next after an out-of-memory exit), STOP_AT (end the trainer after that checkpoint: a prefix of the schedule), TRAIN_ARGS (--key=value overrides), EVAL_STEPS ("50 100 150 200"), EVAL_SUITES ("main rungs2 full"),
-# SAMPLES (8), DEPLOY / MAX_TURNS / TAG (evals, as gemma-warm/run.sh: DEPLOY=1 is deployment mode). Every step appends
-# one line to $OUT/record.jsonl (step, commit, start, seconds, rc).
+# Environment (train/rl.sky.yaml sets the run's values): START (name of the SFT adapter, one-3980), START_CKPT (its
+# checkpoint directory), OUT (<scratch>/abc-runs/gemma-rl), CONFIG (configs/grpo-gemma4-rl-cap12.yaml), STEPS
+# (max_steps), ROW_CAPS ("18000 15500": max_train_row_tokens, the next after an out-of-memory exit), STOP_AT (end the
+# trainer after that checkpoint: a prefix of the schedule), TRAIN_ARGS (--key=value overrides), EVAL_STEPS,
+# EVAL_SUITES ("main rungs2 full"), SAMPLES (8), DEPLOY / MAX_TURNS / TAG (evals: DEPLOY=1 is deployment mode).
+# Every step appends one line to $OUT/record.jsonl (step, commit, start, seconds, rc).
 set -euo pipefail
 ROOT="$(pwd)"
 [ -f "$ROOT/abc-halo/run.py" ] || { echo "run from the checkout root"; exit 2; }
 HERE=abc-halo/train
 S="$(bash abc-halo/infra/sky/scratch.sh)"
 OUT="${OUT:-$S/abc-runs/gemma-rl}"
-CONFIG="${CONFIG:-abc-halo/configs/grpo-gemma4-rl.yaml}"
+CONFIG="${CONFIG:-abc-halo/configs/grpo-gemma4-rl-cap12.yaml}"
 CONTRACT=abc-halo/configs/signal-v3.yaml
 HUB=google/gemma-4-26B-A4B-it REV=4d7ae4984b7db7de8f8457170b3f1a419ee76d52
 TEMPLATE=abc-halo/templates/gemma4-image-nothink.jinja
-START="${START:-w1-2678}" START_CKPT="${START_CKPT:-$S/gwckpt/checkpoint-2678}"
+START="${START:-one-3980}" START_CKPT="${START_CKPT:-$S/sftckpt/checkpoint-3980}"
 MERGED="$S/merged/$START"
 RLCKPT="${RLCKPT:-$S/rlckpt}"
 SAMPLES="${SAMPLES:-8}" PROCS="${PROCS:-8}" CONC="${CONC:-6}"
@@ -80,7 +83,7 @@ rows() {  # the candidate pool (train split, unaided, screened) and its contamin
         log "rows: pool restored from the bucket"; return 0
     fi
     data
-    # make_dataset --screen raises on a put_relative scene it cannot place (grpo-pilot: seed 1621); take the next seed.
+    # make_dataset --screen raises on a put_relative scene it cannot place (seed 1621 did); take the next seed.
     local seed
     for seed in 1641 1642 1643 1644 1645; do
         log "rows: pool, generator seed $seed"
@@ -95,7 +98,7 @@ rows() {  # the candidate pool (train split, unaided, screened) and its contamin
         --fixed "$OUT/data"
 }
 
-data() {  # the warm-start study's fixed eval rows (reach 1602, touch/grasp_lift 1603, full 1604), sha256-checked
+data() {  # the fixed eval rows (reach 1602, touch/grasp_lift 1603, full 1604), sha256-checked
     [ -s "$OUT/data/full/eval.jsonl" ] || bash abc-halo/evaluation/fixed_rows.sh "$OUT/data" >/dev/null
     (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/evaluation/fixed-rows.sha256")
 }

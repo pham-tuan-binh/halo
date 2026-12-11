@@ -7,8 +7,6 @@ Every flag is ``eval_env.py``'s. The ABC rows need their context columns:
         --context_fields task seed perturbation sdk_profile max_physics_steps \\
         --group_by task --base_url http://localhost:8000/v1 --model <served-model> \\
         --num_examples 0 --num_samples 1 --output_path /tmp/abc_eval.json
-
-``abc-halo/scripts/eval_abc.sh`` wraps dataset generation and this call into one command.
 """
 
 import sys

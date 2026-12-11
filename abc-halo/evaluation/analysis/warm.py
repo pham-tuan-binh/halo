@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""Before/after tables of the warm-start study from ``rollouts.py`` runs (``run.sh`` layout <out>/eval/<model>/<suite>).
+"""Before/after tables of the warm-start study from ``rollouts.py`` runs (layout <out>/eval/<model>/<suite>).
 
     python abc-halo/evaluation/analysis/warm.py <out>/eval --suite main --ref base \
         --slice rung --json main.json
 
-Metrics are grpo-pilot's (``pilot.py``, imported, so the numbers line up with its
+Metrics are ``pilot.py``'s (imported, so the numbers line up with its
 table): pass rate, mean objective, non-zero share, final distance of the best grasp point (cm), valid-cell
 rate, each with a 95 % interval that resamples eval rows (a row's samples stay together). Added here: the
 share of rows (groups) whose samples' objectives differ (a GRPO group with signal), mean turns used, the

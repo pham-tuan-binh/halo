@@ -1,6 +1,6 @@
 """Replay a recorded full-task episode with the success detector off, then stop from evidence.
 
-traj-v2's episodes (``abc_rl.traj2code``) end when the success check fires, so none of them
+Recorded episodes end when the success check fires, so none of them
 calls done(). ``ReplayVerifyPolicy`` replays an episode's recorded cells in an ``AbcCodeEnv``
 whose episode only ends on done() (``end_on_success=False``), then adds one turn that reads the
 moved object(s) and the goal area in the last image (teacher-v3 convention: box-top centres on

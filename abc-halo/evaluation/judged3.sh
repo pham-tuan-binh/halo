@@ -7,7 +7,7 @@
 #   RUNS             "<seed>:<contract>:<folder> ..." instead of SEEDS: each run with its own contract (empty = default)
 #   REASONING_PARSER vLLM's reasoning parser for a merged adapter (empty = none, as the evals serve it)
 #   GENERAL=1        instead of the judged eval: abc-halo/evaluation/general_check on the merged model with its own (hub) chat
-#                    template, as gemma-warm/run.sh's `general` stage ran it for base, w1, v6e and one
+#                    template, as train/sft_steps.sh's `general` stage ran it for base and one
 #   BUDGET_USD       do not start a run that could cross it at this VM's spot price (the last run's time as estimate)
 # and the model:
 #   base:      MODEL=google/gemma-4-26B-A4B-it REVISION=4d7ae4984b7db7de8f8457170b3f1a419ee76d52 (the command as is)
@@ -31,7 +31,7 @@ if [ -n "${ADAPTER:-}" ]; then
         if [[ "$BASE" == /* ]] && [ ! -f "$BASE/config.json" ]; then
             sudo mkdir -p "$BASE" && sudo chown "$(id -u):$(id -g)" "$BASE"
             if [ -n "${BASE_ADAPTER:-}" ]; then
-                # The merged start rebuilt as gemma-rl's run.sh `start` builds it: the SFT adapter folded into base
+                # The merged start rebuilt as train/rl.sh `start` builds it: the SFT adapter folded into base
                 # Gemma (streaming), the hub processor beside it.
                 BA="$S/judged3/base-adapter"
                 sudo rm -rf "$BA" && mkdir -p "$BA"

@@ -29,7 +29,7 @@ hf download gorilla-llm/Berkeley-Function-Calling-Leaderboard BFCL_v3_simple.jso
     --repo-type dataset --revision 61fc0608cfd831fcfbbaa676ebdfef0ed963eeda --local-dir .
 cd -; python abc-halo/evaluation/general_check/build_items.py --src $S          # needs pyarrow
 
-# one command per model on one H100 (gemma-warm/run.sh's `general` stage: serve, run, score)
+# one command per model on one H100 (train/sft_steps.sh's `general` stage: serve, run, score)
 Y=abc-halo/evaluation/general_check/general.sky.yaml
 sky launch -c abc-general $Y --use-spot -i 20 --down -y --env CKPT=/home/gcpuser/ckpt-w1 \
     --env OUT=/home/gcpuser/scratch/abc-runs/general-w1 --env STEP="general base step2678"

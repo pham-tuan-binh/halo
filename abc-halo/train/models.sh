@@ -1,4 +1,4 @@
-# One table of the model-specific settings for image SFT, serving and eval (sourced by run.sh).
+# One table of the model-specific settings for image SFT, serving and eval (sourced by sft_steps.sh).
 # model_spec KEY sets: HUB REV (pinned hub revision), TEMPLATE (checkout path, trained and served), MARKER, EOS, PAD,
 # ATTN, TARGETS (LoRA), PARSER (vLLM reasoning parser, empty = none), MEM (vLLM memory share), SERVE (extra vLLM
 # flags the model needs on one H100).

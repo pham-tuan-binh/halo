@@ -6,7 +6,7 @@
 #   - no turn count or turn cap in any model-facing text (show_turn_budget: false); the cap is enforced silently.
 # Everything else is v2's. signal-v2-frozen.yaml stays selectable so past numbers reproduce.
 # Frozen rollout contract of the minimal_v2 interface (abc-halo-v2 prompt), measured in
-# baseline-sample/signal/README.md: the training config's rollout settings with image observations,
+# the signal study (learnings/harness-contract.md): the training config's rollout settings with image observations,
 # 7 turns, rows under 15k tokens and sampling at T=0.7. Used by evaluation/rollouts.py
 # --training-config; copy the environment and rollout keys into the GRPO config.
 

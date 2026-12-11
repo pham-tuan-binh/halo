@@ -64,7 +64,7 @@ class NoiseModel:
        ``d = level * (m + relief * (d - m))`` (``CameraTerms`` of the camera kind);
     4. noise: multiplicative Gaussian of ``noise_std``, blurred over ``noise_blur_px``.
 
-    The defaults are fitted to the estimator by ``baseline-sample/depth/fit_noise.py``.
+    The defaults are fitted to the estimator in the depth study (learnings/harness-contract.md).
     """
 
     top: CameraTerms
@@ -82,7 +82,7 @@ class NoiseModel:
 
 
 #: Fitted to Depth-Anything-V2-Metric-Indoor-Small on the study scenes
-#: (``baseline-sample/depth/README.md``, ``results/noise_fit.json``).
+#: (learnings/harness-contract.md).
 DEFAULT_NOISE = NoiseModel(
     top=CameraTerms(
         log_level_mean=1.029,

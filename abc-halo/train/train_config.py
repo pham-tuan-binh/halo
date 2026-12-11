@@ -3,7 +3,7 @@
 
     python train_config.py SRC DST --rows <train.jsonl> [--trainers N] [--servers M] [--groups G]
 
-Halo reads list fields (``dataset``, ``rollout_server_configs``) only from the YAML, so run.sh trains from a copy.
+Halo reads list fields (``dataset``, ``rollout_server_configs``) only from the YAML, so train/rl.sh trains from a copy.
 ``--groups G`` sets the optimizer step to G groups of ``num_generations``: ``gradient_accumulation_steps`` is per
 rank, so it becomes G x num_generations / N and must divide whole. With M > 1 servers on ports 8000.. the copy lists
 them with weight-sync group ports 51216.. . Comments and every other key stay as they are. Standard library only.

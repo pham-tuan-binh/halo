@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Deployment-mode table: the success check does not end an episode (``end_on_success: false``), only done() or the
-silent turn cap does. From the runs ``run.sh`` wrote (TAG=-deploy7 / -deploy20, DEPLOY=1), pulled to this host:
+silent turn cap does. From the runs ``train/sft_steps.sh`` wrote (TAG=-deploy7 / -deploy20, DEPLOY=1), pulled to this host:
 
     python3 abc-halo/evaluation/analysis/deploy_table.py abc-halo/runs/gemma-warm/eval \
         --runs step2678-deploy7 step2678-deploy20 --standard step2678 --json <out.json>
@@ -10,7 +10,7 @@ the goal state held at some control step), done() rate, stop precision (of the e
 the share whose final state passes; also with done() messages that admit failure left out), reached-then-left (passed
 at some point, final state fails), mean turns, how episodes ended. 95 % intervals resample eval rows (a row's samples
 together); paired differences on shared rows: the first run against ``--standard``, the second against the first.
-``--alias NAME=DIR`` reads a run's suite from another directory (a suite rerun under another tag). Metric helpers are grpo-pilot's,
+``--alias NAME=DIR`` reads a run's suite from another directory (a suite rerun under another tag). Metric helpers are ``pilot.py``'s,
 through ``warm.py``.
 """
 

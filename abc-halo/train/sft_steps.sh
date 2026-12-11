@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# First real Gemma-4-26B-A4B warm-start run: LoRA image SFT on the c3 mix (build.sh), then the fixed-row unaided evals.
-# On a VM from gemma-warm.sky.yaml (2x H100, a3-highgpu-2g), from the checkout root:
+# The steps of an image LoRA SFT run on Gemma-4-26B-A4B, called by train/sft.sh (stage 1) and train/selfwin/sft.sh
+# (stage 3) on their VMs, from the checkout root:
 #
-#   bash abc-halo/train/sft_steps.sh prep        # mix rows from the data bucket -> train/test split by episode
-#   bash abc-halo/train/sft_steps.sh stress      # 6 steps on the mix's 16 longest rows: the memory ceiling
-#   bash abc-halo/train/sft_steps.sh train       # one pass, ZeRO-3 on 2 GPUs; resumes from the newest
-#                                                           # checkpoint on disk or in the checkpoint bucket
+#   bash abc-halo/train/sft_steps.sh train                # prep (rows -> train/test split by episode), then one
+#                                                         # pass, ZeRO-3 on NGPU GPUs; resumes from the newest
+#                                                         # checkpoint on disk or in the checkpoint bucket
+#   bash abc-halo/train/sft_steps.sh prepare NAME         # the fixed eval rows and NAME's merged model, once
 #   bash abc-halo/train/sft_steps.sh eval NAME SUITE...   # NAME base|stepN; SUITE main|rungs2|full
-#   bash abc-halo/train/sft_steps.sh percept NAME         # percept's check-turn probe on NAME
+#   bash abc-halo/train/sft_steps.sh general NAME         # the general check on NAME
 #   bash abc-halo/train/sft_steps.sh judged NAME          # python abc-halo/run.py judged-eval (seed 1) on NAME;
 #       stepN goes in as --adapter (vLLM LoRA), or JUDGED_MERGED=1 as the merged checkpoint
 #
 # Model row, template, LoRA targets: train/models.sh (KEY, default gemma4-26b). Recipe:
 # configs/sft-image-lora.yaml (r32/a64 incl. native expert LoRA, lr 1e-4 cosine, 8 rows per optimizer step) with
-# num_train_epochs 1, max_length 16384 (exact max of the mix: 15,043 tokens, build.sh tokens.json), a full checkpoint
-# (adapter + optimizer) every SAVE (250) steps, eval loss every SAVE steps on the 5 % held-out episodes.
-# Evals: the warm-start study's fixed rows (warmstart/run.sh data: reach seed 1602 x 100, touch/grasp_lift seed 1603
-# x 32, 42 full-task rows seed 1604; sha256 checked against evaluation/fixed-rows.sha256), 8 samples, unaided, contract v3
+# num_train_epochs 1, max_length TRAIN_MAXLEN, a full checkpoint (adapter + optimizer) every SAVE (250) steps, eval
+# loss every SAVE steps on the held-out rows.
+# Evals: the fixed rows (evaluation/fixed_rows.sh: reach seed 1602 x 100, touch/grasp_lift seed 1603 x 32, 42
+# full-task rows seed 1604; sha256 checked against evaluation/fixed-rows.sha256), 8 samples, unaided, contract v3
 # (signal-v3.yaml), served by Halo's vLLM image on one GPU (DP=N: data parallelism, failed for Gemma here).
 # SHUFFLE=1: shuffle each split's rows (seed 0) after membership is fixed, so image-heavy rows do not sit together in one
 # writer batch of Halo's VLM map (2 GB Arrow column cap; a source-ordered mix overflows it).
@@ -225,7 +225,7 @@ serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image on GPU $
     log "serve $name: ready after $(( $(date +%s) - t0 ))s"
 }
 
-data() {  # the warm-start study's fixed eval rows (same command and seeds), checked against bigbase's sha256
+data() {  # the fixed eval rows, checked against their pinned sha256
     [ -s "$OUT/data/full/eval.jsonl" ] || bash abc-halo/evaluation/fixed_rows.sh "$OUT/data" >/dev/null
     (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/evaluation/fixed-rows.sha256")
 }

@@ -25,7 +25,7 @@ _MIN_VALUE = 0.25
 _MIN_PIXELS = 12
 #: Share of the marker pixels lowest in the image whose mean is reported: the fingers point
 #: down and the top camera looks from above and behind, so their lower half sits around the
-#: grasp point (measured on training scenes: ``baseline-sample/signal/marker_check.py``).
+#: grasp point (measured on training scenes).
 _TIP_SHARE = 0.5
 
 

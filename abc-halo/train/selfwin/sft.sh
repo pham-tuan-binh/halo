@@ -6,7 +6,7 @@
 # 2. The rows: every rollout chunk in $ROOT/rollouts -> rows.py (the win definition, the filters and the published
 #    set's checks) -> mix.py (all wins + round(PER_WIN x wins) teacher rows, stratified, seed 0) -> the teacher
 #    slice's image folders copied from the published set's source bucket; every image checked present.
-# 3. Training: gemma-warm/run.sh train with run `one`'s recipe (configs/sft-image-lora.yaml: r32/a64, native expert
+# 3. Training: train/sft_steps.sh train with run `one`'s recipe (configs/sft-image-lora.yaml: r32/a64, native expert
 #    LoRA, 8 rows per step, seed 0, cosine, one epoch) at max_length 24,576, lr $LR, from $START.
 # The rows and their reports go to $ROOT/sft-data/; checkpoints to the bucket mounted at $CKPT.
 set -uo pipefail

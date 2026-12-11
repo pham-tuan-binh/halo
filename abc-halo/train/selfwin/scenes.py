@@ -2,7 +2,7 @@
 
     python3 scenes.py --draw DRAW/train.jsonl --excl EXCL --judged JUDGED --out OUT [--seed 3141] [--name scenes] [--also F ...]
 
-DRAW is ``make_dataset.py --splits train`` at the new generator seed (run.sh `scenes` writes it). A scene is the
+DRAW is ``make_dataset.py --splits train`` at the new generator seed (selfwin/draw.sh writes it). A scene is the
 pair (task, seed) the env resets from. Dropped, each counted in ``OUT/exclusions.json``:
   - any scene of the fixed rows (generator seeds 1602, 1603, 1604: EXCL/fixed_*.jsonl);
   - any scene a judged-eval seed 1-3 draws (JUDGED/s<N>-{eval,heldout}/*.jsonl, the judged eval's own commands);

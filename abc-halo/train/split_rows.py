@@ -8,7 +8,7 @@ Rows are the ``make_teacher_dataset.py rows`` format (``messages`` as a JSON str
 ``turn``, ``n_assistant``); any number of row files with that format are mixed (the teacher's and,
 later, the recorded-trajectory set). Every episode lands wholly in one split, drawn per file with
 ``--seed``, so validation loss is measured on episodes the model never saw; ``a.jsonl=a_val.jsonl`` uses a
-file's own validation rows instead (traj2code holds out whole source recordings). ``--keep-phases`` keeps
+file's own validation rows instead. ``--keep-phases`` keeps
 only rows whose ``phases`` (the phase of every assistant turn in the row) all lie in the set, so no kept row
 trains another phase; rows without ``phases`` are kept. Halo keeps a
 ``save_to_disk`` dataset's own ``test`` split when ``test_size`` is unset.

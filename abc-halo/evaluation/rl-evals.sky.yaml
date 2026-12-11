@@ -1,13 +1,10 @@
-# Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo): 2 trainer GPUs (ZeRO-3) + the rollout server on GPU 3,
-# GPU 2 for evals of saved checkpoints while training. From the checkout root:
+# Evals of RL checkpoints on the fixed rows, beside or after training (rl.sh evalpoint, quickeval, finaleval20, final),
+# on 4x H100. From the checkout root, for example step 70 at deployment cap 20:
 #
-#   sky jobs launch -n abc-ggrpo-long abc-halo/evaluation/rl-evals.sky.yaml --use-spot -d \
-#     --env STEP="pipeline long" --env START=<name> --env START_CKPT=/home/gcpuser/scratch/<bucket mount>/checkpoint-<step>
-# The env defaults below are the long run (option B: 2 ranks x 16 = 32 episodes a step, 120 steps); the control ran
-# with its own --env overrides (README).
+#   sky jobs launch -n abc-ggrpo-eval abc-halo/evaluation/rl-evals.sky.yaml --use-spot -y -d \
+#     --env STEP="finaleval20 long12:step70"
 #
-# Checkpoints (adapter + optimizer) go to the persistent bucket as they complete; `train` resumes from the newest one
-# after a preemption. The start adapter is read from its SFT run's bucket (START_CKPT). Long work only as `sky exec`.
+# Reads checkpoints from the RL bucket and the start adapter from the SFT bucket; results go to the RL bucket.
 name: abc-ggrpo-rl
 
 resources:
@@ -26,38 +23,17 @@ file_mounts:
     store: gcs
     mode: MOUNT_CACHED
     persistent: true
-  ~/scratch/gwckpt:
-    name: abc-gwarm-ckpt-0
-    store: gcs
-    mode: MOUNT_CACHED
-    persistent: true
-  ~/scratch/v6dckpt:              # smoke27's v6d SFT checkpoints (read only)
-    name: abc-gv6d-ckpt-0
-    store: gcs
-    mode: MOUNT_CACHED
-    persistent: true
-  ~/scratch/sftckpt:              # the final SFT run's checkpoints (read only): --env SFT_BUCKET=<bucket>, then
-    name: ${SFT_BUCKET}           # START_CKPT=/home/gcpuser/scratch/sftckpt/<path>/checkpoint-N. The default is an existing
-    store: gcs                    # bucket: SkyPilot would create a missing one.
-    mode: MOUNT_CACHED
-    persistent: true
-  ~/scratch/v6eckpt:              # smoke27's v6e SFT checkpoints (read only): START_CKPT=.../v6eckpt/stage2b/checkpoint-N
-    name: abc-gv6e-ckpt-0
+  ~/scratch/sftckpt:              # the SFT run's checkpoint bucket (read only): the start adapter
+    name: ${SFT_BUCKET}
     store: gcs
     mode: MOUNT_CACHED
     persistent: true
 
 envs:
   STEP: none
-  SFT_BUCKET: abc-gwarm-ckpt-0    # set to the final SFT run's checkpoint bucket
-  STEPS: 120                      # cosine horizon = run length (option B)
-  VAR_GPUS: 4
-  MIX_CELLS: auto                 # weights from this start's measured variance
-  MIX_ROWS: 480                   # 120 steps x 4 groups
-  EVAL_START: 1
-  EVAL_STEPS: "40 80 120"
-  EVAL_SUITES: "main rungs2 full"
-  TRAIN_ARGS: "--save_steps=5"
+  SFT_BUCKET: abc-one-ckpt-0      # the SFT run's checkpoint bucket
+  START: one-3980
+  START_CKPT: /home/gcpuser/scratch/sftckpt/checkpoint-3980
 
 setup: |
   set -euo pipefail

@@ -95,7 +95,7 @@ PROFILES: dict[str, SdkProfile] = {
         depth="provider",
     ),
     # ``minimal`` with the interface the base model can use (signal study,
-    # ``baseline-sample/signal/``): position-only moves choose a feasible orientation,
+    # learnings/harness-contract.md): position-only moves choose a feasible orientation,
     # ``robot.reachable`` plans without moving, the fingers carry colour markers, the
     # description states the robot's reach and the method, and motion warnings reach
     # the feedback. Cameras stay uncalibrated. Training only (aided); frozen by

@@ -1,13 +1,13 @@
 # Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo). The GRPO objective, sampling and LoRA shape are Halo's
 # shipped recipe for this model: examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-code-contests-lora-ep1.yaml
-# ("reference" below). Every deviation is marked DEVIATION with its reason (the table is in
-# experiments/gemma-rl/README.md). Environment: abc_code under rollout contract v3 (signal-v3.yaml: image observations,
+# ("reference" below). Every deviation is marked DEVIATION with its reason (the run's record is
+# results/rl/long12-run.md). Environment: abc_code under rollout contract v3 (signal-v3.yaml: image observations,
 # every image kept, no turn count shown, silent cap 7), unaided, in deployment mode (the success check does not end an
 # episode; only done(), the silent cap or the physics budget does). Reward: the environment's settled improvement
 # over the reset state, in [0, 1]; a done() claim earns nothing. Driven by train/rl.sh, which writes
 # the start model, the rows and the run length into a copy.
 
-# --- Model (run.sh sets model_name_or_path to the merged SFT start) ---
+# --- Model (train/rl.sh sets model_name_or_path to the merged SFT start) ---
 model_name_or_path: google/gemma-4-26B-A4B-it
 chat_template: abc-halo/templates/gemma4-image-nothink.jinja  # DEVIATION: the SFT start was trained and is served with it (image placeholders kept)
 force_chat_template: true
@@ -58,7 +58,7 @@ rollout_thinking: false
 rollout_max_episode_tokens: 15000  # contract v3
 enable_prefetch: true              # reference: one-step staleness corrected by the IS ratio
 
-# --- Dataset (run.sh writes the curriculum rows) ---
+# --- Dataset (train/train_config.py writes the run's rows here) ---
 dataset:
 - abc-halo/data/gemma-rl/train.jsonl
 test_size: null
@@ -96,9 +96,9 @@ gradient_checkpointing_kwargs:
   use_reentrant: true
 fp32_grad_reduce: true             # reference
 
-# --- Output (run.sh sets output_dir) ---
+# --- Output (train/rl.sh sets output_dir) ---
 output_dir: checkpoints/gemma-rl
-eval_strategy: "no"                # fixed-row evals of saved checkpoints run beside training (run.sh)
+eval_strategy: "no"                # fixed-row evals of saved checkpoints run beside training (train/rl.sh)
 save_steps: 10
 save_only_model: false             # adapter + optimizer: resumable after a preemption
 save_total_limit: 40

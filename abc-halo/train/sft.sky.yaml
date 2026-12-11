@@ -1,15 +1,13 @@
-# Run `one`: Gemma-4-26B-A4B SFT on the one-teacher-version training set (abc-halo/dataset/generate.sh with
-# dataset/teacher.yaml). Recipe = v6c / v6e: fresh from base, one epoch, LoRA r32/a64 + native expert LoRA, lr 1e-4
-# cosine, 8 rows/step on 4x H100 ZeRO-3, max_length 24,576, rows shuffled after the explicit split is fixed.
-# Data: the teacher's handoff (rows + the image folders they read), copied once per host and hash-checked by
-# pipeline.sh. Everything (train, merge, four evals, judged, general check) as one managed spot job
-# that recovers from preemption and resumes from the bucket (checkpoints and finished stages):
+# Stage 1, SFT (run `one`): Gemma-4-26B-A4B LoRA on the one-version training set (abc-halo/dataset/generate.sh with
+# dataset/teacher.yaml, published as binhpham/abc-code-as-policy). From base, one epoch (3,980 steps), LoRA r32/a64 +
+# native expert LoRA, lr 1e-4 cosine, 8 rows a step on 4x H100 ZeRO-3, max_length 24,576, seed 0, rows shuffled after
+# the split is fixed. Train, merge, four evals, judged eval and general check as one managed spot job that resumes
+# from the bucket after a preemption (train/sft.sh). From the checkout root:
 #
-#   sky jobs launch -n abc-one abc-halo/train/sft.sky.yaml -y -d --env STEP=pipeline \
-#       --env ROWS_SRC=gs://<handoff>/data --env TRAIN_SHA=<sha256> --env VAL_SHA=<sha256> \
-#       --env IMG_SRC=gs://<handoff> --env ROW_PREFIX=<absolute image prefix in the rows, with a trailing slash>
+#   sky jobs launch -n abc-one abc-halo/train/sft.sky.yaml -y -d
 #
-# Checkpoints go to their own persistent bucket every 250 steps (resume after preemption).
+# The envs below are the run's: the published dataset at its revision, with the sha256 of the rows it writes.
+# A rerun elsewhere passes --env CKPT_BUCKET=<your bucket>. Checkpoints go there every 250 steps.
 name: abc-one
 
 resources:
@@ -40,20 +38,20 @@ file_mounts:   # not under ~/scratch: a mount there is created root-owned before
     persistent: true
 
 envs:
-  STEP: none
+  STEP: pipeline
   CKPT_BUCKET: abc-one-ckpt-0   # the checkpoint bucket (created if missing); a judge sets one of their own
   NGPU: 4
   TRAIN_MAXLEN: 24576
   SHUFFLE: 1
   OUT: /home/gcpuser/scratch/abc-runs/one
   CKPT: /home/gcpuser/gwckpt
-  # The handoff (set at launch with --env): rows folder, their sha256, the images' bucket prefix and the prefix in the rows.
-  ROWS_SRC: ""
-  TRAIN_SHA: ""
-  VAL_SHA: ""
+  # The data: the published set (or a gs:// rows folder with IMG_SRC and ROW_PREFIX, see train/sft.sh).
+  ROWS_SRC: hf://datasets/binhpham/abc-code-as-policy@573899af241a6c0439f968f2708b1afebe813fea
+  TRAIN_SHA: d38f3b210f5717128fc6f714d1465599715fa886b9462f1aa1f4b847dcb8ea69
+  VAL_SHA: 513a955e19ed86caadfa86813dc419bac64aaec9457622a301c30b9e5eb68fc6
   IMG_SRC: ""
   ROW_PREFIX: ""
-  ROWS_FILE: /home/gcpuser/scratch/bulk/data/train.one.jsonl      # pipeline.sh copies and re-roots the handoff
+  ROWS_FILE: /home/gcpuser/scratch/bulk/data/train.one.jsonl      # sft.sh copies and re-roots the rows
   VAL_FILE: /home/gcpuser/scratch/bulk/data/validation.one.jsonl
   NO_RELOCATE: 1
   IMAGE_ROOT: /home/gcpuser/scratch/bulk

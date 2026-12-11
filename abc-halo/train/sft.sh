@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Run `one` end to end on one host, resumable: copy the data, train (from the newest checkpoint in the bucket), merge
-# the final step, the four evals (one GPU each, or SERIAL=1 one after another on GPU 0), the judged eval and the
-# general check. Every finished stage is copied to $CKPT/results/<stage>/ and skipped on a rerun, so a managed spot job
-# that is preempted and recovered on a new host picks up where it stopped. From the checkout root (one.sky.yaml's run).
+# Stage 1, SFT (run `one`), end to end on one host, resumable: copy the data, train (from the newest checkpoint in the
+# bucket), merge the final step, the four evals (one GPU each, or SERIAL=1 one after another on GPU 0), the judged eval
+# and the general check. Every finished stage is copied to $CKPT/results/<stage>/ and skipped on a rerun, so a managed
+# spot job that is preempted and recovered on a new host picks up where it stopped. From the checkout root; launched
+# by train/sft.sky.yaml, whose header holds the command.
 #
-# Data (envs): ROWS_SRC (gs:// folder holding train.jsonl and validation.jsonl), TRAIN_SHA / VAL_SHA (their sha256),
-# IMG_SRC (gs:// prefix the rows' images live under), ROW_PREFIX (the absolute image prefix written in the rows).
-# Or ROWS_SRC=hf://datasets/OWNER/NAME@REVISION: the published dataset's `sft` config, written back as the same rows
-# and PNGs under $DST (dataset/publish/materialize.py); TRAIN_SHA / VAL_SHA are then the written files' sha256, and
-# IMG_SRC / ROW_PREFIX are unused. A private repo needs HF_TOKEN (sky ... --secret HF_TOKEN).
+# Data (envs): ROWS_SRC=hf://datasets/OWNER/NAME@REVISION: the published dataset's `sft` config, written back as rows
+# and PNGs under $DST (dataset/publish/materialize.py); TRAIN_SHA / VAL_SHA are the written files' sha256. A private
+# repo needs HF_TOKEN (sky ... --secret HF_TOKEN).
+# Or ROWS_SRC=gs://<folder holding train.jsonl and validation.jsonl> from dataset/generate.sh, with IMG_SRC (gs://
+# prefix the rows' images live under) and ROW_PREFIX (the absolute image prefix written in the rows).
 # Small test: EVAL_ROWS (rows per eval suite), GENERAL_ARGS="--limit N", JUDGED_ARGS="--rows N", TRAIN_ARGS
 # (e.g. --max_steps=6), SERIAL=1.
 set -uo pipefail
@@ -82,7 +83,7 @@ PY
     log "data copied: $(wc -l < "$DST/folders.txt") folders, $(du -sh "$DST" | cut -f1), $(( $(date +%s) - T0 )) s"
 fi
 
-# run.sh's own exit code is not trusted (a finished job has exited 141 from a closed pipe); each stage is checked by
+# sft_steps.sh's own exit code is not trusted (a finished job has exited 141 from a closed pipe); each stage is checked by
 # its outputs instead.
 expect() {  # expect SUITE: episodes a suite's eval writes (its rows, or EVAL_ROWS of them, x SAMPLES)
     local n
@@ -94,7 +95,7 @@ episodes_ok() {  # episodes_ok DIR SUITE: DIR/episodes.jsonl holds the suite's e
     [ "$(wc -l < "$1/episodes.jsonl" 2>/dev/null || echo 0)" -ge "$(expect "$2")" ]
 }
 
-# 1. Train. run.sh resumes from the newest complete checkpoint in the bucket; a split on this host that is not
+# 1. Train. sft_steps.sh resumes from the newest complete checkpoint in the bucket; a split on this host that is not
 # shuffled is removed first, so the shuffled split is always built from this run's rows.
 if ! done_mark train; then
     { [ -f "$OUT/split/split.json" ] && grep -q '"shuffled": true' "$OUT/split/split.json"; } || sudo rm -rf "$OUT/split"
