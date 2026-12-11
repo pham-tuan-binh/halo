@@ -2,13 +2,13 @@
 """Run `one` (the one-teacher-version training set) against w1 (step 2678) and v6e (step 3462), paired on the fixed
 eval rows, plus the wrist table and the general check.
 
-    python3 abc-halo/experiments/one/analyze.py --one-step <N> [--json out.json] > results/analysis.md
+    python3 abc-halo/evaluation/analysis/one.py --one-step <N> [--json out.json] > results/analysis.md
 
 Tables: ``../gemma-v6d/analyze.py``'s report (final pass and claim precision per suite and mode, the judged eval on the
 cap-20 contract, settled pass / false claims / bare done('Holding …') / 20-turn loops per task, AssertionError turns),
 ``../gemma-v6e/analyze.py``'s wrist table (looks before closing, negative and positive calls and what follows a
 negative, closes that come back empty after a positive call, what follows an empty close), and
-``abc-halo/general_check`` (published template) for base, w1, v6e and one.
+``abc-halo/evaluation/general_check`` (published template) for base, w1, v6e and one.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import subprocess
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-_spec = importlib.util.spec_from_file_location("v6e", _HERE.parent / "gemma-v6e" / "analyze.py")
+_spec = importlib.util.spec_from_file_location("v6e", _HERE / "v6e.py")
 v6e = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(v6e)
 v6d, R, SUITES = v6e.v6d, v6e.R, v6e.SUITES
@@ -47,7 +47,7 @@ def main() -> None:
     dirs = [GENERAL / "v6evm/base-hub", GENERAL / "w1vm/step2678-hub", GENERAL / "v6evm/step3462-hub",
             GENERAL / f"one/step{a.one_step}-hub"]
     print("\n**General check (published template), paired to base:** base, w1, v6e, one\n")
-    print(subprocess.run(["python3", str(_HERE.parent.parent / "general_check/run.py"), "compare",
+    print(subprocess.run(["python3", str(_HERE.parent / "general_check/run.py"), "compare",
                           *map(str, (d for d in dirs if d.exists()))], capture_output=True, text=True).stdout)
     if a.json:
         a.json.write_text(json.dumps(out, indent=1))

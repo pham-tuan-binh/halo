@@ -2,8 +2,8 @@
 """General-ability check: the fixed items (``items.jsonl.xz``) against an OpenAI-compatible server, scored by code; and a
 paired comparison of two runs.
 
-    python3 abc-halo/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --model <served id> --out <dir>
-    python3 abc-halo/general_check/run.py compare <base dir> <tuned dir> [<tuned dir> ...]
+    python3 abc-halo/evaluation/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --model <served id> --out <dir>
+    python3 abc-halo/evaluation/general_check/run.py compare <base dir> <tuned dir> [<tuned dir> ...]
 
 ``run`` sends each item as one user message (text only, no system prompt), greedy (temperature 0), at most 2,048 new
 tokens, with the server's chat template; it writes ``replies.jsonl`` (reply and pass per item) and ``scores.json``

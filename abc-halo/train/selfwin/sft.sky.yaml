@@ -1,6 +1,6 @@
 # selfwin stage 2, the SFT (sft.sh), as a managed spot job on 4x H100; resumes from the newest checkpoint in the bucket.
 #
-#   sky jobs launch -n selfwin-sft abc-halo/experiments/selfwin/sft.sky.yaml -y -d
+#   sky jobs launch -n selfwin-sft abc-halo/train/selfwin/sft.sky.yaml -y -d
 name: abc-selfwin-sft
 
 resources:
@@ -48,4 +48,4 @@ run: |
   set -euo pipefail
   sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
       || bash abc-halo/infra/sky/halo_container.sh
-  timeout 28800 bash abc-halo/experiments/selfwin/sft.sh   # hard stop: 8 h a run (about $103 at $12.89/h)
+  timeout 28800 bash abc-halo/train/selfwin/sft.sh   # hard stop: 8 h a run (about $103 at $12.89/h)

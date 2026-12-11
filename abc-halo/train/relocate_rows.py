@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Rewrite the image root of teacher SFT rows (the dataset moved to another machine or volume).
 
-    python abc-halo/infra/sft/relocate_rows.py data/teacher-v1/sft/train.jsonl /mnt/halo/teacher-v1/sft
-    python abc-halo/infra/sft/relocate_rows.py <run>/sft/train.jsonl <run>/sft --link-from <run>/episodes
+    python abc-halo/train/relocate_rows.py data/teacher-v1/sft/train.jsonl /mnt/halo/teacher-v1/sft
+    python abc-halo/train/relocate_rows.py <run>/sft/train.jsonl <run>/sft --link-from <run>/episodes
 
 Every image part ``{"type": "image", "image": "<old root>/images/..."}`` becomes
 ``<new root>/images/...``; the file is rewritten in place and the new root is checked to hold

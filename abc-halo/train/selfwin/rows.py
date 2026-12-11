@@ -12,7 +12,7 @@ CHUNKS_DIR holds the chunk folders the rollouts wrote (episodes.jsonl, rows.json
      (``select._METRIC_OFFSET``: a distance in cm to an object stated before any cell has run, i.e. in the first
      plan), seeds in the train band, no (scene, seed) and no seed shared with the eval items, no 13-gram shared with
      the general check, no secret pattern, every image file present,
-     exact Gemma tokens (``infra/sft/count_tokens.py``, teacher.yaml's settings) with tokens + 8 <= 24,576.
+     exact Gemma tokens (``dataset/scripts/count_tokens.py``, teacher.yaml's settings) with tokens + 8 <= 24,576.
 Writes OUT/train.jsonl (image paths rewritten from ``/selfwin/`` to CHUNKS_DIR) and OUT/report.json.
 """
 
@@ -119,7 +119,7 @@ def main() -> None:
     eval_pairs = {(_scene(r["task"]), int(r["seed"])) for r in eval_rows}
     eval_seeds = {int(r["seed"]) for r in eval_rows}
     eval_prompts = sorted({r["prompt"] for r in eval_rows})
-    with lzma.open(ROOT / "general_check/items.jsonl.xz", "rt") as f:
+    with lzma.open(ROOT / "evaluation/general_check/items.jsonl.xz", "rt") as f:
         general_grams = set().union(*(_ngrams(json.loads(line)["prompt"]) for line in f))
     secrets: dict[str, list] = {}
     same_instruction = 0
@@ -162,7 +162,7 @@ def main() -> None:
     pre.write_text("".join(json.dumps(r) + "\n" for r in checked))
     t = yaml.safe_load((ROOT / "dataset/teacher.yaml").read_text())["tokens"]
     subprocess.run(
-        [sys.executable, str(ROOT / "infra/sft/count_tokens.py"), "--rows", str(pre), "--out", str(a.out / "tokens.json"),
+        [sys.executable, str(ROOT / "dataset/scripts/count_tokens.py"), "--rows", str(pre), "--out", str(a.out / "tokens.json"),
          "--model", t["model"], "--revision", t["revision"], "--template", str(ROOT / t["template"]),
          "--image-size", t["image_size"], "--per-row"],
         check=True, stdout=subprocess.DEVNULL,

@@ -1,6 +1,6 @@
 # Warm-start study (Q7/Q8, abc-halo/baseline-sample/warmstart/): sft-teacher-qwen3.5-9b.yaml with a validation split
 # held out by episode, 2 epochs and an adapter every third of an epoch. Same model, template, LoRA and optimiser.
-# The dataset is a save_to_disk DatasetDict (train, test) written by baseline-sample/warmstart/split_rows.py from one
+# The dataset is a save_to_disk DatasetDict (train, test) written by train/split_rows.py from one
 # or more row files; with test_size unset Halo keeps its test split. run.sh rewrites the path below to the VM's copy.
 # Every assistant turn of a row is trained (the VLM path refuses train_on_last_assistant_only), so on teacher-v2 a
 # turn is trained 3.0 times on average: turn 1 4.5x, turn 7 1x (split.json, mean_repeats_by_turn).
@@ -19,7 +19,7 @@ lora_alpha: 64
 lora_dropout: 0.0
 lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
 
-# --- Dataset (abc-halo/scripts/make_teacher_dataset.py rows; image paths absolute, see infra/sft/relocate_rows.py) ---
+# --- Dataset (abc-halo/dataset/scripts/make_teacher_dataset.py rows; image paths absolute, see train/relocate_rows.py) ---
 dataset:
 - abc-halo/data/teacher-v2/split/dataset
 conversation_field: messages

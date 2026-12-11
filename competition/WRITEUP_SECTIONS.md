@@ -23,7 +23,7 @@ brackets; "not verified" marks what the repository does not pin or record. -->
 | [MMLU](https://huggingface.co/datasets/cais/mmlu) | `c30699e8356da336a370243923dbaf21066bb9fe` | MIT | 100 knowledge items |
 | [GSM8K](https://huggingface.co/datasets/openai/gsm8k) | `740312add88f781978c0658806c59bc2815b9866` | MIT | 100 math items |
 | [BFCL v3 simple](https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard) | `61fc0608cfd831fcfbbaa676ebdfef0ed963eeda` | Apache-2.0 | 100 tool-use items |
-| Mesa OSMesa (`libosmesa6`, Ubuntu 24.04 package) | 25.1.7-1ubuntu2~24.04.2, sha512-pinned in `abc-halo/pipeline/gl_debs.json` | MIT | CPU rendering in the judged eval, downloaded to scratch |
+| Mesa OSMesa (`libosmesa6`, Ubuntu 24.04 package) | 25.1.7-1ubuntu2~24.04.2, sha512-pinned in `abc-halo/evaluation/gl_debs.json` | MIT | CPU rendering in the judged eval, downloaded to scratch |
 
 The general-check items are published as pointers (source, revision, key), not as text.
 

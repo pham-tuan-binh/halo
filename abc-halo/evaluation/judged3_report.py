@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """The judged eval at three seeds per model: scores, spread, and paired differences on the same items.
 
-    python3 abc-halo/experiments/one/judged3_report.py base=<dir> one-3980=<dir> [rl-70=<dir> ...] [--json out.json]
+    python3 abc-halo/evaluation/judged3_report.py base=<dir> one-3980=<dir> [rl-70=<dir> ...] [--json out.json]
 
 Each <dir> holds seed<N>/ folders (or a NAME=seed1:<dir>,seed2:<dir>,... list), each a `run.py judged-eval --out`
 folder (judged.json, run.json, results/model/g*/<part>/results.json). Per model and seed: success (the judged metric),

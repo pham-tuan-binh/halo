@@ -1,7 +1,7 @@
 # Environmental GRPO on ABC-Sim (abc_code, IMAGE observations, minimal SDK) - Qwen3.5-2B, LoRA, SMOKE (2 steps), 1 trainer GPU + 1 vLLM GPU.
 # NOT RUN ON A GPU YET. Needs Halo's train_on_image_observations (docs/halo_vision_patch.md, CPU-tested only); run the
 # GPU checklist there (prompt-id probe, then weight sync) before this. Every key parses on Halo at this commit
-# (abc-halo/scripts/check_config.py); values marked "unvalidated" were chosen without a GPU run.
+# (abc-halo/pipeline/check_config.py); values marked "unvalidated" were chosen without a GPU run.
 # Each frame is 640x480 = 20x15 merged patches = 300 image tokens on Qwen3.5 (32 px), at most 2 frames per prompt.
 #
 # Serve (GPU 1), no tool parser (the environment reads the python block out of the text); the --limit-mm-per-prompt
@@ -11,8 +11,8 @@
 #     docker compose -f docker-compose.vllm.yml up -d vllm-server
 # Train (GPU 0), from the checkout root inside the training image:
 #   bash abc-halo/scripts/install_runtime.sh
-#   uv run --project abc-halo python abc-halo/scripts/make_dataset.py --out abc-halo/data/abc-smoke --train-rows 48 --eval-rows 0 --heldout-rows 0 --splits train   # or on the host
-#   CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 python abc-halo/train_abc_grpo.py abc-halo/configs/grpo-abc-image-smoke.yaml
+#   uv run --project abc-halo python abc-halo/dataset/scripts/make_dataset.py --out abc-halo/data/abc-smoke --train-rows 48 --eval-rows 0 --heldout-rows 0 --splits train   # or on the host
+#   CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 python abc-halo/train/train_abc_grpo.py abc-halo/configs/grpo-abc-image-smoke.yaml
 
 # --- Model ---
 model_name_or_path: Qwen/Qwen3.5-2B
@@ -58,7 +58,7 @@ rollout_thinking: false        # the plan is visible text; no reasoning block
 rollout_max_episode_tokens: 8192
 enable_prefetch: false
 
-# --- Dataset (abc-halo/scripts/make_dataset.py) ---
+# --- Dataset (abc-halo/dataset/scripts/make_dataset.py) ---
 dataset:
 - abc-halo/data/abc-smoke/train.jsonl
 test_size: null

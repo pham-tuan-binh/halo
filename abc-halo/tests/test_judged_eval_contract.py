@@ -10,7 +10,7 @@ import pytest
 _ABC_HALO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ABC_HALO))
 
-from pipeline import judged_eval  # noqa: E402
+from evaluation import judged_eval  # noqa: E402
 
 _MODEL = ["--model", "Qwen/Qwen3.5-9B"]
 

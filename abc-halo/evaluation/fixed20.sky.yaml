@@ -1,7 +1,7 @@
 # selfwin phase 3 after a pass: the fixed rows at deployment cap 20 (fixed20.sh), one 1x H100 spot job per suite group:
 #
-#   sky jobs launch -y -d -n selfwin-fixed20-a abc-halo/experiments/selfwin/fixed20.sky.yaml --env SUITES="main rungs2"
-#   sky jobs launch -y -d -n selfwin-fixed20-b abc-halo/experiments/selfwin/fixed20.sky.yaml --env SUITES=full
+#   sky jobs launch -y -d -n selfwin-fixed20-a abc-halo/evaluation/fixed20.sky.yaml --env SUITES="main rungs2"
+#   sky jobs launch -y -d -n selfwin-fixed20-b abc-halo/evaluation/fixed20.sky.yaml --env SUITES=full
 #
 # Hard stop 4 h a job in the run (about $13 at $3.23/h, $18 at $4.47/h); the managed job takes its VM down at the end.
 name: selfwin-fixed20
@@ -40,4 +40,4 @@ setup: |
 
 run: |
   set -euo pipefail
-  timeout 14400 bash abc-halo/experiments/selfwin/fixed20.sh
+  timeout 14400 bash abc-halo/evaluation/fixed20.sh

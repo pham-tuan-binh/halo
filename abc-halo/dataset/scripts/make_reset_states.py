@@ -14,7 +14,7 @@ Seeds must lie in the train split (0-9,999); held-out tasks and the ``heldout``
 perturbation band are refused. One process per (task, seed) at a time, ``--processes``
 in parallel; bottle_placement peaks near 5.6 GB per process.
 
-    ABC_ROOT=... uv run python scripts/make_reset_states.py --out runs/resets/v1 \\
+    ABC_ROOT=... uv run python dataset/scripts/make_reset_states.py --out runs/resets/v1 \\
         --tasks handover bottle_throw --seeds 0-49 --per-type 6 --processes 8
 """
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """v6d against v6c and w1 (step 2678), paired on the fixed eval rows, plus the assert-concern metrics.
 
-    python3 abc-halo/experiments/gemma-v6d/analyze.py --v6d-step 2673 [--json out.json] > results/analysis.md
+    python3 abc-halo/evaluation/analysis/v6d.py --v6d-step 2673 [--json out.json] > results/analysis.md
 
 Pass tables reuse ``../gemma-v6c/compare.py``'s run layout, records and row bootstrap. The extra metrics, per adapter,
 deployment cap 20 (and cap 7), from each suite's trajectory files (the episodes the runner kept turn by turn):
@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-_spec = importlib.util.spec_from_file_location("cmp", Path(__file__).resolve().parents[1] / "gemma-v6c" / "compare.py")
+_spec = importlib.util.spec_from_file_location("cmp", Path(__file__).resolve().parent / "compare.py")
 cmp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cmp)
 R = cmp.R

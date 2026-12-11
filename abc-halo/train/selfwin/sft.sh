@@ -30,10 +30,10 @@ if [ ! -f "$DST/.ready" ]; then
     gcloud storage rsync -r "$ROOT/rollouts" "$DST/chunks" --quiet || exit 1
     for d in "$DST"/chunks/*/; do [ -f "$d/.done" ] || { log "chunk $d not done"; exit 1; }; done
     gcloud storage cp -r "$ROOT/inputs/excl" "$ROOT/inputs/judged-items" "$DST/" --quiet || exit 1
-    "${EXEC[@]}" python abc-halo/experiments/selfwin/rows.py "$DST/chunks" "$DST/wins" \
+    "${EXEC[@]}" python abc-halo/train/selfwin/rows.py "$DST/chunks" "$DST/wins" \
         --excl "$DST/excl" --judged "$DST/judged-items" > "$DST/rows.log" 2>&1 || { tail "$DST/rows.log"; exit 1; }
     gcloud storage cp "$TEACHER_SRC/data/train.jsonl" "$DST/teacher/train.jsonl" --quiet || exit 1
-    python3 abc-halo/experiments/selfwin/mix.py "$DST/wins/train.jsonl" "$DST/teacher/train.jsonl" "$DST/mix" \
+    python3 abc-halo/train/selfwin/mix.py "$DST/wins/train.jsonl" "$DST/teacher/train.jsonl" "$DST/mix" \
         --per-win "${PER_WIN:-0.5}" --seed 0 || exit 1
     sed "s|$TEACHER_PREFIX|$DST/teacher/|g" "$DST/mix/train.jsonl" > "$DST/mix/train.rooted.jsonl"
     # Copied in rounds: each round copies the folders that still miss an image (16 parallel `cp -I`; a burst of token
@@ -71,7 +71,7 @@ fi
 
 OUT="$S/abc-runs/selfwin" CKPT="$CKPT" ROWS_FILE="$DST/mix/train.rooted.jsonl" IMAGE_ROOT="$DST" NO_RELOCATE=1 SHUFFLE=1 \
     TRAIN_MAXLEN=24576 NGPU="${NGPU:-4}" SAVE="${SAVE:-250}" START="$START" LR="${LR:-5e-5}" \
-    bash abc-halo/experiments/gemma-warm/run.sh train
+    bash abc-halo/train/sft_steps.sh train
 grep -q "train: rc=0" <(tail -n 3 "$S/abc-runs/selfwin/run.log") || { log "train failed"; exit 1; }
 # The final checkpoint goes to the bucket directly: the cached mount uploads in the background, and the VM can go
 # down (end of job, autodown) before it has (job 44 lost checkpoint-1486's weights that way). Sizes are checked.

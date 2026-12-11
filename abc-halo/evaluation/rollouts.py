@@ -12,7 +12,7 @@ per-episode simulator wall and thread-CPU seconds, per-process RSS and CPU, and 
 server's token counters before and after. Episodes are spread over ``--processes`` spawn
 processes (as Halo spreads them over Ray actors), ``--concurrency`` at a time in each.
 
-    ~/halo-env/bin/python abc-halo/baseline-sample/rollouts/rollouts.py --rows q1/rows.jsonl --samples 8 \\
+    ~/halo-env/bin/python abc-halo/evaluation/rollouts.py --rows q1/rows.jsonl --samples 8 \\
         --model Qwen/Qwen3.5-4B --base-url http://localhost:8000/v1 --out runs/q1-4b \\
         --processes 4 --concurrency 8
 
@@ -39,7 +39,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-_HALO_ROOT = Path(__file__).resolve().parents[3]
+_HALO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_CONFIG = _HALO_ROOT / "abc-halo/configs/grpo-abc-text.yaml"
 _ALIVE = Path.home() / "pilot_alive"
 _TRIM_CHARS = 6000

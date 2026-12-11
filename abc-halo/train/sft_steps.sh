@@ -2,21 +2,21 @@
 # First real Gemma-4-26B-A4B warm-start run: LoRA image SFT on the c3 mix (build.sh), then the fixed-row unaided evals.
 # On a VM from gemma-warm.sky.yaml (2x H100, a3-highgpu-2g), from the checkout root:
 #
-#   bash abc-halo/experiments/gemma-warm/run.sh prep        # mix rows from the data bucket -> train/test split by episode
-#   bash abc-halo/experiments/gemma-warm/run.sh stress      # 6 steps on the mix's 16 longest rows: the memory ceiling
-#   bash abc-halo/experiments/gemma-warm/run.sh train       # one pass, ZeRO-3 on 2 GPUs; resumes from the newest
+#   bash abc-halo/train/sft_steps.sh prep        # mix rows from the data bucket -> train/test split by episode
+#   bash abc-halo/train/sft_steps.sh stress      # 6 steps on the mix's 16 longest rows: the memory ceiling
+#   bash abc-halo/train/sft_steps.sh train       # one pass, ZeRO-3 on 2 GPUs; resumes from the newest
 #                                                           # checkpoint on disk or in the checkpoint bucket
-#   bash abc-halo/experiments/gemma-warm/run.sh eval NAME SUITE...   # NAME base|stepN; SUITE main|rungs2|full
-#   bash abc-halo/experiments/gemma-warm/run.sh percept NAME         # percept's check-turn probe on NAME
-#   bash abc-halo/experiments/gemma-warm/run.sh judged NAME          # python abc-halo/run.py judged-eval (seed 1) on NAME;
+#   bash abc-halo/train/sft_steps.sh eval NAME SUITE...   # NAME base|stepN; SUITE main|rungs2|full
+#   bash abc-halo/train/sft_steps.sh percept NAME         # percept's check-turn probe on NAME
+#   bash abc-halo/train/sft_steps.sh judged NAME          # python abc-halo/run.py judged-eval (seed 1) on NAME;
 #       stepN goes in as --adapter (vLLM LoRA), or JUDGED_MERGED=1 as the merged checkpoint
 #
-# Model row, template, LoRA targets: experiments/smoke27/models.sh (KEY, default gemma4-26b). Recipe:
+# Model row, template, LoRA targets: train/models.sh (KEY, default gemma4-26b). Recipe:
 # configs/sft-image-lora.yaml (r32/a64 incl. native expert LoRA, lr 1e-4 cosine, 8 rows per optimizer step) with
 # num_train_epochs 1, max_length 16384 (exact max of the mix: 15,043 tokens, build.sh tokens.json), a full checkpoint
 # (adapter + optimizer) every SAVE (250) steps, eval loss every SAVE steps on the 5 % held-out episodes.
 # Evals: the warm-start study's fixed rows (warmstart/run.sh data: reach seed 1602 x 100, touch/grasp_lift seed 1603
-# x 32, 42 full-task rows seed 1604; sha256 checked against bigbase/rows.sha256), 8 samples, unaided, contract v3
+# x 32, 42 full-task rows seed 1604; sha256 checked against evaluation/fixed-rows.sha256), 8 samples, unaided, contract v3
 # (signal-v3.yaml), served by Halo's vLLM image on one GPU (DP=N: data parallelism, failed for Gemma here).
 # SHUFFLE=1: shuffle each split's rows (seed 0) after membership is fixed, so image-heavy rows do not sit together in one
 # writer batch of Halo's VLM map (2 GB Arrow column cap; a source-ordered mix overflows it).
@@ -28,9 +28,8 @@
 set -euo pipefail
 ROOT="$(pwd)"
 [ -f "$ROOT/abc-halo/run.py" ] || { echo "run from the checkout root"; exit 2; }
-HERE=abc-halo/experiments/gemma-warm
-# shellcheck source=../smoke27/models.sh
-source abc-halo/experiments/smoke27/models.sh
+# shellcheck source=models.sh
+source abc-halo/train/models.sh
 KEY="${KEY:-gemma4-26b}"
 model_spec "$KEY"
 S="$(bash abc-halo/infra/sky/scratch.sh)"
@@ -43,7 +42,7 @@ DATA="${DATA:-$S/gwdata}" CKPT="${CKPT:-$S/gwckpt}"
 VAL_FILE="${VAL_FILE:-}"
 ROWS_FILE="${ROWS_FILE:-$DATA/train.jsonl}" IMAGE_ROOT="${IMAGE_ROOT:-$DATA}" TRAIN_MAXLEN="${TRAIN_MAXLEN:-16384}"
 NGPU="${NGPU:-2}" SAVE="${SAVE:-250}" PROCS="${PROCS:-8}" CONC="${CONC:-6}" SAMPLES="${SAMPLES:-8}"
-CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v3.yaml
+CONTRACT=abc-halo/configs/signal-v3.yaml
 mkdir -p "$OUT"
 EXEC=(sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite abc-halo)
 log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
@@ -89,13 +88,13 @@ PY
     done
     # NO_RELOCATE=1: the rows' absolute image paths already exist on this host (the data was copied to the same path).
     if [ "${NO_RELOCATE:-0}" != 1 ]; then
-        python3 abc-halo/infra/sft/relocate_rows.py "$OUT/rows.jsonl" "$IMAGE_ROOT"
-        [ -n "$VAL_FILE" ] && python3 abc-halo/infra/sft/relocate_rows.py "$OUT/val.jsonl" "$IMAGE_ROOT"
+        python3 abc-halo/train/relocate_rows.py "$OUT/rows.jsonl" "$IMAGE_ROOT"
+        [ -n "$VAL_FILE" ] && python3 abc-halo/train/relocate_rows.py "$OUT/val.jsonl" "$IMAGE_ROOT"
     fi
     cp "$(dirname "$ROWS_FILE")/tokens.json" "$DATA/select.log" "$OUT/" 2>/dev/null || true
     local rows_arg="$OUT/rows.jsonl"
     [ -n "$VAL_FILE" ] && rows_arg="$OUT/rows.jsonl=$OUT/val.jsonl"
-    record prep "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$rows_arg" \
+    record prep "${EXEC[@]}" python abc-halo/train/split_rows.py --rows "$rows_arg" \
         --out "$OUT/split" --seed 0 --val-frac 0.05 ${SHUFFLE:+--shuffle}
 }
 
@@ -167,9 +166,9 @@ for i, r in enumerate(rows):
 open(sys.argv[2], "w").write("".join(json.dumps(r) + "\n" for r in rows))
 print("stress rows tokens", [r["tokens_exact"] for r in rows])
 PY
-    python3 abc-halo/infra/sft/relocate_rows.py "$OUT/stress.jsonl" "$IMAGE_ROOT"
+    python3 abc-halo/train/relocate_rows.py "$OUT/stress.jsonl" "$IMAGE_ROOT"
     sudo rm -rf "$OUT/stress-split"
-    record prep-stress "${EXEC[@]}" python abc-halo/baseline-sample/warmstart/split_rows.py --rows "$OUT/stress.jsonl" \
+    record prep-stress "${EXEC[@]}" python abc-halo/train/split_rows.py --rows "$OUT/stress.jsonl" \
         --out "$OUT/stress-split" --seed 0 --val-frac 0.1
     model_config "$KEY" abc-halo/configs/sft-image-lora.yaml "$cfg" "dataset=$OUT/stress-split/dataset" \
         max_length="$TRAIN_MAXLEN" save_steps=1000 eval_steps=1000 gradient_accumulation_steps=1 output_dir="$dir"
@@ -258,8 +257,8 @@ serve() {  # serve NAME: base or a merged checkpoint, Halo's vLLM image on GPU $
 }
 
 data() {  # the warm-start study's fixed eval rows (same command and seeds), checked against bigbase's sha256
-    [ -s "$OUT/data/full/eval.jsonl" ] || OUT="$OUT" bash abc-halo/baseline-sample/warmstart/run.sh data >/dev/null
-    (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/baseline-sample/bigbase/rows.sha256")
+    [ -s "$OUT/data/full/eval.jsonl" ] || bash abc-halo/evaluation/fixed_rows.sh "$OUT/data" >/dev/null
+    (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/evaluation/fixed-rows.sha256")
 }
 
 rollouts() {  # rollouts NAME SUITE ROWS; TAG names the result directory (NAME$TAG), MAX_TURNS sets the (silent under
@@ -278,7 +277,7 @@ rollouts() {  # rollouts NAME SUITE ROWS; TAG names the result directory (NAME$T
     if [ -n "${EVAL_ROWS:-}" ]; then rows="$OUT/eval/$tag/$2.rows.jsonl"; head -n "$EVAL_ROWS" "$3" | sudo tee "$rows" > /dev/null; fi
     set -- "$1" "$2" "$rows"
     log "$tag/$2: $(wc -l < "$3") rows x $SAMPLES, unaided, $contract, env_kwargs $kwargs, port $PORT"
-    record "eval-$tag-$2" "${EXEC[@]}" bash -c "python abc-halo/baseline-sample/rollouts/rollouts.py \
+    record "eval-$tag-$2" "${EXEC[@]}" bash -c "python abc-halo/evaluation/rollouts.py \
         --rows '$3' --samples $SAMPLES --model '$SERVED' --contract-model '$HUB' --observation image \
         --training-config $contract --env-kwargs '$kwargs' --base-url http://localhost:$PORT/v1 \
         --processes $PROCS --concurrency $CONC --keep-trajectories 100 --request-timeout 600 --out '$res' > '$res.log' 2>&1"
@@ -307,12 +306,12 @@ percept() {  # percept NAME: percept's check-turn probe (states, requests, the s
     OUT="$p" MODELS_ASK="$KEY-$1=$SERVED" VARIANTS="${PERCEPT_VARIANTS:-h-full h-prev h-donor q-off}" bash "$P/run.sh" ask score
 }
 
-general() {  # general NAME: the general-ability check (abc-halo/general_check) on base or a merged checkpoint, served
+general() {  # general NAME: the general-ability check (abc-halo/evaluation/general_check) on base or a merged checkpoint, served
     # with the model's own chat template (HUB_TEMPLATE=1 unless set) or ours (HUB_TEMPLATE=0)
     HUB_TEMPLATE="${HUB_TEMPLATE:-1}" serve "$1" || return 1
     local tag="$1-$([ "${HUB_TEMPLATE:-1}" = 1 ] && echo hub || echo ours)"
     log "general $tag"
-    record "general-$tag" python3 abc-halo/general_check/run.py run --base-url "http://127.0.0.1:$PORT/v1" \
+    record "general-$tag" python3 abc-halo/evaluation/general_check/run.py run --base-url "http://127.0.0.1:$PORT/v1" \
         --model "$SERVED" --out "$OUT/general/$tag" ${GENERAL_ARGS:-} > "$OUT/general-$tag.log" 2>&1
     log "general $tag: $(tail -1 "$OUT/general-$tag.log")"
 }

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-_SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "make_dataset.py"
+_SCRIPT = Path(__file__).resolve().parents[3] / "dataset" / "scripts" / "make_dataset.py"
 _MIX = "reach_above=0.4,reach=0.3,touch=0.2,full=0.1"
 
 

@@ -14,10 +14,10 @@ selfwin replaces step 70 only if (1) the paired judged difference over seeds 1-3
 
     C="--env TAG=selfwin-1486 --env ADAPTER=gs://abc-selfwin-ckpt-0/checkpoint-1486 \
        --env BASE_SRC=gs://abc-one-ckpt-0/selfwin/merged-rl70 --env BUDGET_USD=20"
-    for s in 1 2 3; do sky jobs launch -y -d -n judged3-selfwin-s$s abc-halo/experiments/one/judged3.sky.yaml $C --env SEEDS=$s; done
-    sky jobs launch -y -d -n judged3-selfwin-general abc-halo/experiments/one/judged3.sky.yaml $C --env GENERAL=1
-    python3 abc-halo/experiments/one/judged3_report.py rl-long12-70=runs/judged3/rl-long12-70 selfwin-1486=runs/judged3/selfwin-1486
-    python3 abc-halo/general_check/run.py compare <base-hub> <rl-long12-70-hub> <selfwin-1486-hub>
+    for s in 1 2 3; do sky jobs launch -y -d -n judged3-selfwin-s$s abc-halo/evaluation/judged3.sky.yaml $C --env SEEDS=$s; done
+    sky jobs launch -y -d -n judged3-selfwin-general abc-halo/evaluation/judged3.sky.yaml $C --env GENERAL=1
+    python3 abc-halo/evaluation/judged3_report.py rl-long12-70=runs/judged3/rl-long12-70 selfwin-1486=runs/judged3/selfwin-1486
+    python3 abc-halo/evaluation/general_check/run.py compare <base-hub> <rl-long12-70-hub> <selfwin-1486-hub>
 
 Jobs 46-49, code at `work` 141dc5df, all europe-west2-b at $3.23/h, all SUCCEEDED. Results:
 `gs://abc-one-ckpt-0/judged3/selfwin-1486/{seed1,seed2,seed3,general}`.
@@ -81,6 +81,6 @@ The fixed 100 items alone move +0.013 [-0.040, +0.067]: the gain is on the fresh
 
 ## Fixed rows at deployment cap 20 (run after the pass)
 
-Pending: jobs 50 (main + rungs2) and 51 (full), `experiments/selfwin/fixed20.sky.yaml` (work ba1c521e), through
+Pending: jobs 50 (main + rungs2) and 51 (full), `evaluation/fixed20.sky.yaml` (work ba1c521e), through
 gemma-rl/run.sh's `eval` path at cap 20, T 0.7, 8 samples, paired with `long12-step70-deploy20` by `evaltable.py`.
 Serving differs in one respect: step 70 was served as its LoRA on the merged start; selfwin is served fully merged.

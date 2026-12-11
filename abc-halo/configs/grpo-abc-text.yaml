@@ -1,5 +1,5 @@
 # Environmental GRPO on ABC-Sim (abc_code, text observations, minimal SDK) - Qwen3.5-4B, LoRA, 1 trainer GPU + 1 vLLM GPU.
-# NOT RUN ON A GPU YET. Every key below parses on Halo at this commit (abc-halo/scripts/check_config.py); the values marked
+# NOT RUN ON A GPU YET. Every key below parses on Halo at this commit (abc-halo/pipeline/check_config.py); the values marked
 # "unvalidated" were chosen without a GPU run and are the first things to tune.
 #
 # Serve (GPU 1), no tool parser (the environment reads the python block out of the text):
@@ -8,8 +8,8 @@
 #     docker compose -f docker-compose.vllm.yml up -d vllm-server
 # Train (GPU 0), from the checkout root inside the training image:
 #   bash abc-halo/scripts/install_runtime.sh
-#   uv run --project abc-halo python abc-halo/scripts/make_dataset.py --out abc-halo/data/abc-v1 --screen   # or on the host
-#   CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 python abc-halo/train_abc_grpo.py abc-halo/configs/grpo-abc-text.yaml
+#   uv run --project abc-halo python abc-halo/dataset/scripts/make_dataset.py --out abc-halo/data/abc-v1 --screen   # or on the host
+#   CUDA_VISIBLE_DEVICES=0 DIST_NCCL_TIMEOUT_MINUTES=60 python abc-halo/train/train_abc_grpo.py abc-halo/configs/grpo-abc-text.yaml
 
 # --- Model ---
 model_name_or_path: Qwen/Qwen3.5-4B
@@ -48,7 +48,7 @@ rollout_thinking: false        # the plan is visible text; no reasoning block
 rollout_max_episode_tokens: 20000
 enable_prefetch: false
 
-# --- Dataset (abc-halo/scripts/make_dataset.py) ---
+# --- Dataset (abc-halo/dataset/scripts/make_dataset.py) ---
 dataset:
 - abc-halo/data/abc-v1/train.jsonl
 test_size: 0.02

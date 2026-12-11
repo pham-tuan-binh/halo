@@ -30,10 +30,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from evaluation.sharded import score_sharded
 from pipeline import report as report_mod
 from pipeline.fetch_abc import ABC_COMMIT, default_root
 from pipeline.record import ABC_HALO, REPO_ROOT, RunRecord
-from pipeline.sharded import score_sharded
 
 #: Row fields eval passes into the environment (``eval_abc.sh``'s list).
 EVAL_CONTEXT_FIELDS = ("task", "seed", "perturbation", "sdk_profile", "max_physics_steps")
@@ -261,12 +261,12 @@ def stage_setup(ctx: Context, *, assets: bool, halo_cpu: bool, sync: bool) -> No
 
 
 def stage_data(ctx: Context) -> None:
-    """Task rows (train / eval / heldout) from one generator seed: ``scripts/make_dataset.py``."""
+    """Task rows (train / eval / heldout) from one generator seed: ``dataset/scripts/make_dataset.py``."""
     s = ctx.section
     out = ctx.out / "rows"
     argv = [
         sim_python(),
-        str(ABC_HALO / "scripts/make_dataset.py"),
+        str(ABC_HALO / "dataset/scripts/make_dataset.py"),
         "--out",
         str(out),
         "--generator-seed",
@@ -296,13 +296,13 @@ def stage_data(ctx: Context) -> None:
 
 
 def stage_reset_states(ctx: Context) -> None:
-    """Diverse reset states and their rows: ``scripts/make_reset_states.py`` (owner: resets)."""
+    """Diverse reset states and their rows: ``dataset/scripts/make_reset_states.py`` (owner: resets)."""
     if not _require_assets(ctx):
         return
     s = ctx.section
     argv = [
         sim_python(),
-        str(ABC_HALO / "scripts/make_reset_states.py"),
+        str(ABC_HALO / "dataset/scripts/make_reset_states.py"),
         "--out",
         str(ctx.out / "states"),
         "--seeds",
@@ -324,12 +324,12 @@ def stage_reset_states(ctx: Context) -> None:
 
 
 def stage_teacher_data(ctx: Context) -> None:
-    """Teacher demonstrations, checks, SFT rows: ``scripts/make_teacher_dataset.py`` (owner: teacher)."""
+    """Teacher demonstrations, checks, SFT rows: ``dataset/scripts/make_teacher_dataset.py`` (owner: teacher)."""
     if not _require_assets(ctx):
         return
     s = ctx.section
     out = ctx.out / "teacher"
-    script = str(ABC_HALO / "scripts/make_teacher_dataset.py")
+    script = str(ABC_HALO / "dataset/scripts/make_teacher_dataset.py")
     workers = int(s.get("workers", 1)) or max(1, (os.cpu_count() or 5) - 4)
     env = _sim_env(ctx)
     ctx.run(
@@ -435,7 +435,7 @@ def stage_sft(ctx: Context) -> None:
             log_name="sft",
         )
 
-    _training_stage(ctx, "infra/sft/check_sft_config.py", train)
+    _training_stage(ctx, "pipeline/check_sft_config.py", train)
 
 
 def stage_grpo(ctx: Context) -> None:
@@ -455,7 +455,7 @@ def stage_grpo(ctx: Context) -> None:
         ctx.run(
             [
                 halo_python(),
-                str(ABC_HALO / "train_abc_grpo.py"),
+                str(ABC_HALO / "train/train_abc_grpo.py"),
                 str(config),
                 f"--output_dir={ctx.out / 'checkpoints'}",
                 "--report_to=none",
@@ -464,7 +464,7 @@ def stage_grpo(ctx: Context) -> None:
             env=env,
         )
 
-    _training_stage(ctx, "scripts/check_config.py", train)
+    _training_stage(ctx, "pipeline/check_config.py", train)
 
 
 def _wait_ready(base_url: str, timeout_s: float) -> None:
@@ -495,7 +495,7 @@ def _eval_items(ctx: Context, seed: int, split: str) -> Path:
         return path
     argv = [
         sim_python(),
-        str(ABC_HALO / "scripts/make_dataset.py"),
+        str(ABC_HALO / "dataset/scripts/make_dataset.py"),
         "--out",
         str(out),
         "--splits",
@@ -597,7 +597,7 @@ def stage_eval(ctx: Context, *, base_url: str | None = None) -> None:
                     ) -> list[str]:
                         return [
                             halo_python(),
-                            str(ABC_HALO / "eval_abc.py"),
+                            str(ABC_HALO / "evaluation/eval_abc.py"),
                             f"--training_config={training_config}",
                             "--env_type=abc_code",
                             f"--dataset={rows}",

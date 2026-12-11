@@ -4,7 +4,7 @@
 # experiments/gemma-rl/README.md). Environment: abc_code under rollout contract v3 (signal-v3.yaml: image observations,
 # every image kept, no turn count shown, silent cap 7), unaided, in deployment mode (the success check does not end an
 # episode; only done(), the silent cap or the physics budget does). Reward: the environment's settled improvement
-# over the reset state, in [0, 1]; a done() claim earns nothing. Driven by experiments/gemma-rl/run.sh, which writes
+# over the reset state, in [0, 1]; a done() claim earns nothing. Driven by train/rl.sh, which writes
 # the start model, the rows and the run length into a copy.
 
 # --- Model (run.sh sets model_name_or_path to the merged SFT start) ---

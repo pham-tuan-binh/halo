@@ -4,7 +4,7 @@ All times UTC (`date -u`).
 
 ## Command
 
-    sky jobs launch -y -n selfwin-sft abc-halo/experiments/selfwin/sft.sky.yaml   # runs experiments/selfwin/sft.sh
+    sky jobs launch -y -n selfwin-sft abc-halo/train/selfwin/sft.sky.yaml   # runs train/selfwin/sft.sh
 
 Job 44 (job 43 failed at the teacher-image copy, see below). Code at `work` 38c5f68b. 4xH100 spot a3-highgpu-4g,
 europe-west2-b ($12.89/h), launched 07:11 Dec 11, 8 h hard stop in the launch settings, managed job.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """v6e (stage 2b) against w1 (step 2678), v6c and v6d, paired on the fixed eval rows, plus wrist-camera use.
 
-    python3 abc-halo/experiments/gemma-v6e/analyze.py --v6e-step <N> [--json out.json] > results/analysis.md
+    python3 abc-halo/evaluation/analysis/v6e.py --v6e-step <N> [--json out.json] > results/analysis.md
 
 The pass / claim / per-task / AssertionError tables are ``../gemma-v6d/analyze.py``'s, with v6e added (pairs v6e − w1,
 v6e − v6c, v6e − v6d). Wrist use, per adapter, deployment cap 20, on full tasks and on grasp_lift, from the trajectory
@@ -27,7 +27,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-_spec = importlib.util.spec_from_file_location("v6d", Path(__file__).resolve().parents[1] / "gemma-v6d" / "analyze.py")
+_spec = importlib.util.spec_from_file_location("v6d", Path(__file__).resolve().parent / "v6d.py")
 v6d = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(v6d)
 cmp, R, SUITES = v6d.cmp, v6d.R, v6d.SUITES

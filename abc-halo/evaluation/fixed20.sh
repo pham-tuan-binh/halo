@@ -4,8 +4,8 @@
 # results gs://abc-ggrpo-ckpt-0/eval/long12-step70-deploy20/), so evaltable.py pairs the two by row.
 # From the checkout root (fixed20.sky.yaml's run), one job per suite group:
 #
-#   SUITES="main rungs2" bash abc-halo/experiments/selfwin/fixed20.sh
-#   SUITES=full          bash abc-halo/experiments/selfwin/fixed20.sh
+#   SUITES="main rungs2" bash abc-halo/evaluation/fixed20.sh
+#   SUITES=full          bash abc-halo/evaluation/fixed20.sh
 #
 # Envs: ADAPTER (gs:// selfwin checkpoint), NAME (its tag), ROOT (gs://.../selfwin: merged-rl70 is the adapter's base;
 # results to $ROOT/fixed20/eval/<NAME>-deploy20/<suite>, a finished suite is restored and skipped on a rerun).
@@ -46,7 +46,7 @@ done
 mkdir -p "$RES/eval"
 gcloud storage rsync -r "$DST/eval" "$RES/eval" --quiet 2>/dev/null || true
 RLCKPT="$RES" START="$NAME" GPU=0 PORT=8000 DEPLOY=1 MAX_TURNS=20 MAXLEN=65536 TAG=-deploy20 \
-    bash abc-halo/experiments/gemma-rl/run.sh eval start $SUITES
+    bash abc-halo/train/rl.sh eval start $SUITES
 rc=0
 for s in $SUITES; do
     f="$RES/eval/$NAME-deploy20/$s.log"

@@ -11,12 +11,12 @@ From the checkout root, with SkyPilot on GCP and the SFT adapter `one-3980` in a
 `<SFT bucket>/checkpoint-3980`:
 
 ```bash
-sky jobs launch -n abc-ggrpo-long12 abc-halo/experiments/gemma-rl/gemma-rl-8x.sky.yaml -y -d \
+sky jobs launch -n abc-ggrpo-long12 abc-halo/train/rl.sky.yaml -y -d \
   --env STEP="pipeline long12" --env SFT_BUCKET=<SFT bucket> --env START=one-3980 \
   --env START_CKPT=/home/gcpuser/scratch/sftckpt/checkpoint-3980 \
   --env CONFIG=abc-halo/configs/grpo-gemma4-rl-cap12.yaml \
   --env POOL_TAG=-c12 --env POOL_MIX="reach=0.2,reach_above=0.2,touch=0.15,grasp_lift=0.2,carry_to=0.1,full=0.15" \
-  --env MIX_CELLS=@abc-halo/experiments/gemma-rl/results/long12-cells.txt --env MIX_ROWS=1080 --env VAR_PER_CELL=4 \
+  --env MIX_CELLS=@abc-halo/results/rl/long12-cells.txt --env MIX_ROWS=1080 --env VAR_PER_CELL=4 \
   --env STEPS=90 --env ROW_CAPS=15500 --env STOP_AT=70 --env TRAIN_ARGS="--save_steps=5 --rollout_actor_budget=96"
 ```
 
@@ -80,6 +80,6 @@ The step-70 adapter was trained on top of the merged SFT model, so it is merged 
 3. **RL merge:** the step-70 adapter (`long12/checkpoint-70`, LoRA r64/a128 on q/k/v/o) names its base as the local path `/home/gcpuser/scratch/merged/one-3980`.
    - Set `base_model_name_or_path` in a copy of its `adapter_config.json` to `<M1>`, or put `<M1>` at that path.
    - Then run `python scripts/after_training/merge_peft_adapters.py --streaming --adapter_dir <step-70 adapter> --output_dir <final>` (`--base_revision` is ignored for a local base).
-4. **Serve** `<final>` with the chat template `abc-halo/templates/gemma4-image-nothink.jinja` (reasoning off), as `abc-halo/experiments/serve/README.md` describes.
+4. **Serve** `<final>` with the chat template `abc-halo/templates/gemma4-image-nothink.jinja` (reasoning off), as `abc-halo/serve/README.md` describes.
 
 The bucket's `merged/one-3980` holds 2 of its 11 shards (an upload that never finished) and must not be used as `<M1>`.

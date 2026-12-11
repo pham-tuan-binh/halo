@@ -38,7 +38,7 @@ rollout_thinking: false        # the plan is visible text; no reasoning block
 rollout_max_episode_tokens: 24576
 enable_prefetch: false
 
-# --- Dataset (abc-halo/scripts/make_dataset.py) ---
+# --- Dataset (abc-halo/dataset/scripts/make_dataset.py) ---
 dataset:
 - abc-halo/data/abc-smoke/train.jsonl
 test_size: null

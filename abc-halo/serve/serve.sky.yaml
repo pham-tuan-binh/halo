@@ -1,6 +1,6 @@
 # Serve a trained adapter as an OpenAI-compatible chat endpoint on one H100 (spot), as the evals serve it.
 #
-#   sky launch -c abc-serve abc-halo/experiments/serve/serve.sky.yaml -y -d -i 10 --down --secret VLLM_API_KEY
+#   sky launch -c abc-serve abc-halo/serve/serve.sky.yaml -y -d -i 10 --down --secret VLLM_API_KEY
 #       (VLLM_API_KEY set in your shell; SkyPilot redacts it in logs; never put it in a file)
 #   sky logs abc-serve          # prints "base URL: http://<ip>:8000/v1   model: abc-one" when ready
 #   sky down abc-serve          # when done; otherwise it stops itself after IDLE_MINUTES without a request
@@ -49,4 +49,4 @@ setup: |
 
 run: |
   set -euo pipefail
-  bash abc-halo/experiments/serve/serve.sh
+  bash abc-halo/serve/serve.sh

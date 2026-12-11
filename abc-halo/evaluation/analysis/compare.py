@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """One table, three Gemma adapters (w1 = first run step 2678, v6 = step 2644, v6c), paired on the same rows/items.
 
-    python3 abc-halo/experiments/gemma-v6c/compare.py --v6c-step 2675 [--json out.json] > results/compare.md
+    python3 abc-halo/evaluation/analysis/compare.py --v6c-step 2675 [--json out.json] > results/compare.md
 
 Metrics (each adapter's value with a 95 % interval, and paired differences v6c − w1, v6c − v6, v6 − w1, from 2,000
 resamples of eval rows / judged items; a row's 8 samples stay together):
@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 R = Path("abc-halo/runs")
-_spec = importlib.util.spec_from_file_location("deploy_table", Path(__file__).resolve().parents[1] / "gemma-warm" / "deploy_table.py")
+_spec = importlib.util.spec_from_file_location("deploy_table", Path(__file__).resolve().parent / "deploy_table.py")
 dt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dt)
 BOOT = 2000

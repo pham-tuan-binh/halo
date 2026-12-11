@@ -4,7 +4,7 @@ final pass per rung at deployment cap 20 and cap 7 (reach and reach_above first,
 start over the fixed rows (95 % row bootstrap), then smoke27's wrist table at cap 20 (pre-close wrist decisions,
 negative and positive calls, closes after a positive call that came back empty) for the start and the checkpoint.
 
-    python3 abc-halo/experiments/gemma-rl/evaltable.py <eval dir> --start one-3980 --ckpt long12-step30
+    python3 abc-halo/evaluation/analysis/evaltable.py <eval dir> --start one-3980 --ckpt long12-step30
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import random
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-_spec = importlib.util.spec_from_file_location("v6e", _HERE.parent / "gemma-v6e" / "analyze.py")
+_spec = importlib.util.spec_from_file_location("v6e", _HERE / "v6e.py")
 v6e = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(v6e)
 SUITES = ("main", "rungs2", "full")

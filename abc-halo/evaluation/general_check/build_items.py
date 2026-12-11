@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Build the fixed general-check item set (``items.jsonl.xz``) from public, licence-clean sources pinned by revision.
 
-    python3 abc-halo/general_check/build_items.py --src <dir with the downloaded files> --out abc-halo/general_check/items.jsonl.xz
+    python3 abc-halo/evaluation/general_check/build_items.py --src <dir with the downloaded files> --out abc-halo/evaluation/general_check/items.jsonl.xz
 
 100 items per category, chosen with seed 0 (text only):
 - instruction: IFEval prompts (google/IFEval, Apache-2.0) whose every instruction has a checker in ``checks.py``;

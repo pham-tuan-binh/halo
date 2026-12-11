@@ -1,10 +1,10 @@
 #!/usr/bin/env python
 """Before/after tables of the warm-start study from ``rollouts.py`` runs (``run.sh`` layout <out>/eval/<model>/<suite>).
 
-    python abc-halo/baseline-sample/warmstart/analyze.py <out>/eval --suite main --ref base \
-        --slice rung --json abc-halo/baseline-sample/warmstart/results/main.json
+    python abc-halo/evaluation/analysis/warm.py <out>/eval --suite main --ref base \
+        --slice rung --json main.json
 
-Metrics are grpo-pilot's (``experiments/grpo-pilot/analyze.py``, imported, so the numbers line up with its
+Metrics are grpo-pilot's (``pilot.py``, imported, so the numbers line up with its
 table): pass rate, mean objective, non-zero share, final distance of the best grasp point (cm), valid-cell
 rate, each with a 95 % interval that resamples eval rows (a row's samples stay together). Added here: the
 share of rows (groups) whose samples' objectives differ (a GRPO group with signal), mean turns used, the
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-_PILOT = Path(__file__).resolve().parents[2] / "experiments" / "grpo-pilot" / "analyze.py"
+_PILOT = Path(__file__).resolve().parent / "pilot.py"
 _spec = importlib.util.spec_from_file_location("pilot_analyze", _PILOT)
 pilot = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pilot)

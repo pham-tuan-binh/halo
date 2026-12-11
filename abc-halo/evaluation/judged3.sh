@@ -6,7 +6,7 @@
 # Envs: TAG (result folder name), SEEDS ("1 2 3", folders seed<N>), RESULTS (gs:// folder), and optionally
 #   RUNS             "<seed>:<contract>:<folder> ..." instead of SEEDS: each run with its own contract (empty = default)
 #   REASONING_PARSER vLLM's reasoning parser for a merged adapter (empty = none, as the evals serve it)
-#   GENERAL=1        instead of the judged eval: abc-halo/general_check on the merged model with its own (hub) chat
+#   GENERAL=1        instead of the judged eval: abc-halo/evaluation/general_check on the merged model with its own (hub) chat
 #                    template, as gemma-warm/run.sh's `general` stage ran it for base, w1, v6e and one
 #   BUDGET_USD       do not start a run that could cross it at this VM's spot price (the last run's time as estimate)
 # and the model:
@@ -65,7 +65,7 @@ if [ "${GENERAL:-0}" = 1 ]; then
     G="$S/judged3/general-run"
     sudo rm -rf "$G" && mkdir -p "$G/merged" && ln -sfn "${M:?GENERAL=1 needs ADAPTER}" "$G/merged/$TAG"
     t0=$(date +%s)
-    OUT="$G" CKPT="$G/ckpt" GPU=0 PORT=8000 HUB_TEMPLATE=1 bash abc-halo/experiments/gemma-warm/run.sh general "$TAG"
+    OUT="$G" CKPT="$G/ckpt" GPU=0 PORT=8000 HUB_TEMPLATE=1 bash abc-halo/train/sft_steps.sh general "$TAG"
     log "general: $(tail -1 "$G/general-$TAG-hub.log") in $(( $(date +%s) - t0 )) s"
     [ -f "$G/general/$TAG-hub/scores.json" ] || exit 1
     cp "$G/general-$TAG-hub.log" "$G/general/$TAG-hub/general.log"

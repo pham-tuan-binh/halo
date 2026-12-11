@@ -5,7 +5,7 @@
 # pipeline.sh. Everything (train, merge, four evals, judged, general check) as one managed spot job
 # that recovers from preemption and resumes from the bucket (checkpoints and finished stages):
 #
-#   sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml -y -d --env STEP=pipeline \
+#   sky jobs launch -n abc-one abc-halo/train/sft.sky.yaml -y -d --env STEP=pipeline \
 #       --env ROWS_SRC=gs://<handoff>/data --env TRAIN_SHA=<sha256> --env VAL_SHA=<sha256> \
 #       --env IMG_SRC=gs://<handoff> --env ROW_PREFIX=<absolute image prefix in the rows, with a trailing slash>
 #
@@ -67,5 +67,5 @@ run: |
   set -euo pipefail
   sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
       || bash abc-halo/infra/sky/halo_container.sh   # a container left created-but-not-running is rebuilt
-  if [ "$STEP" = pipeline ]; then bash abc-halo/experiments/one/pipeline.sh
-  elif [ "$STEP" != none ]; then bash abc-halo/experiments/gemma-warm/run.sh $STEP; fi
+  if [ "$STEP" = pipeline ]; then bash abc-halo/train/sft.sh
+  elif [ "$STEP" != none ]; then bash abc-halo/train/sft_steps.sh $STEP; fi

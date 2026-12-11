@@ -13,12 +13,12 @@ also=()
 for f in ${ALSO:-}; do gcloud storage cp "$ROOT/scenes/$f.jsonl" "$W/$f.jsonl" --quiet; also+=("$W/$f.jsonl"); done
 ABC_ROOT="$(.venv/bin/python -c 'from pipeline.stages import abc_root; print(abc_root())')"
 t0=$(date +%s)
-ABC_ROOT="$ABC_ROOT" MUJOCO_GL=egl PYOPENGL_PLATFORM=egl LP_NUM_THREADS=1 .venv/bin/python scripts/make_dataset.py \
+ABC_ROOT="$ABC_ROOT" MUJOCO_GL=egl PYOPENGL_PLATFORM=egl LP_NUM_THREADS=1 .venv/bin/python dataset/scripts/make_dataset.py \
     --out "$W/draw" --splits train --generator-seed "$GEN_SEED" --train-rows "$ROWS" \
     --rung-mix reach_above=0.35,reach=0.35,touch=0.1,grasp_lift=0.1,carry_to=0.1 --train-mix mild=1.0 \
     --sdk-profile minimal_v2_unaided --screen --screen-workers "${WORKERS:-24}"
 echo "draw of $ROWS rows in $(( $(date +%s) - t0 )) s"
-.venv/bin/python experiments/selfwin/scenes.py --draw "$W/draw/train.jsonl" --excl "$W/excl" --judged "$W/judged-items" \
+.venv/bin/python train/selfwin/scenes.py --draw "$W/draw/train.jsonl" --excl "$W/excl" --judged "$W/judged-items" \
     --out "$W/scenes" --name "$NAME" --seed "$GEN_SEED" ${also[@]:+--also "${also[@]}"}
 gcloud storage cp "$W/scenes/$NAME.jsonl" "$W/scenes/$NAME-exclusions.json" "$ROOT/scenes/" --quiet
 gcloud storage cp "$W/draw/train.jsonl" "$ROOT/scenes/$NAME-draw.jsonl" --quiet

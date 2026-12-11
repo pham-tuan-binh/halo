@@ -79,7 +79,7 @@ Reasoning on won 27 of the 800 paired items, reasoning off 160.
 One 1x H100 spot job (`judged3.sky.yaml`, job 31, europe-west2-b, $3.23/h): merge of `one-3980` (535 s) and the two
 runs, then cancelled when seed 2 finished. 2 h 54 min of VM time, about $9.4 of the $15 budget.
 
-Reproduce: `sky jobs launch -n think-one abc-halo/experiments/one/judged3.sky.yaml --env TAG=one-3980
+Reproduce: `sky jobs launch -n think-one abc-halo/evaluation/judged3.sky.yaml --env TAG=one-3980
 --env ADAPTER=gs://abc-one-ckpt-0/checkpoint-3980 --env REASONING_PARSER=gemma4 --env BUDGET_USD=15
 --env RUNS="1:configs/signal-v3-cap20-think.yaml:think8192-seed1 2:configs/signal-v3-cap20-think.yaml:think8192-seed2"`;
-then `python3 abc-halo/experiments/one/judged3_report.py off=… on8192=…` and `think_report.py off=… on8192=… --read 5`.
+then `python3 abc-halo/evaluation/judged3_report.py off=… on8192=…` and `think_report.py off=… on8192=… --read 5`.

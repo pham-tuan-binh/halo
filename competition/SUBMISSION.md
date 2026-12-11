@@ -52,7 +52,7 @@ dataset published at https://huggingface.co/datasets/binhpham/abc-code-as-policy
 
 LoRA on the attention, and on the experts through Halo's native expert LoRA, one epoch from the base model with
 Halo's `scripts/training/sft.py` under ZeRO-3. The config is `abc-halo/configs/sft-image-lora.yaml`, rendered per
-model by `abc-halo/experiments/smoke27/models.sh`.
+model by `abc-halo/train/models.sh`.
 
 ### RL
 
@@ -71,8 +71,8 @@ variance measured on the start. It stopped at step 70.
 
 ## Result
 
-Every number below is in `result.points` of `submission.yaml`. Files: `abc-halo/experiments/one/results` (judged eval,
-general check) and `abc-halo/experiments/gemma-rl/results/long12-evals.md` (fixed rows); one page with every condition,
+Every number below is in `result.points` of `submission.yaml`. Files: `abc-halo/results/judged`, `abc-halo/results/general` (judged eval,
+general check) and `abc-halo/results/rl/long12-evals.md` (fixed rows); one page with every condition,
 interval and source: `abc-halo/learnings/results-final.md`. Success rate, the fraction of episodes whose final state
 passes the task's own evaluator.
 
@@ -110,7 +110,7 @@ Conditions: as `result.conditions` in `submission.yaml`. The eval suites:
 - Judged eval, `finetune.eval_command`: the 100 fixed reach_above / reach items plus fresh eval and held-out items
   drawn from `--seed`, on one H100. It installs nothing into the image and downloads what it needs to scratch.
 - Fixed-row suites: reach, touch and grasp_lift, and the full tasks on fixed seeds, in deployment mode.
-- General check, `abc-halo/general_check/`: fixed text items scored by code, base vs ours.
+- General check, `abc-halo/evaluation/general_check/`: fixed text items scored by code, base vs ours.
 
 ## How to reproduce
 
@@ -118,12 +118,12 @@ One command per stage, from the checkout root (paths of this commit).
 
 ```bash
 bash abc-halo/dataset/generate.sh abc-halo/dataset/teacher.yaml OUT          # 1. the training set
-sky jobs launch -n abc-one abc-halo/experiments/one/one.sky.yaml -y -d --env STEP=pipeline \
+sky jobs launch -n abc-one abc-halo/train/sft.sky.yaml -y -d --env STEP=pipeline \
     --env ROWS_SRC=hf://datasets/binhpham/abc-code-as-policy@573899af241a6c0439f968f2708b1afebe813fea \
     --env TRAIN_SHA=d38f3b210f5717128fc6f714d1465599715fa886b9462f1aa1f4b847dcb8ea69 \
     --env VAL_SHA=513a955e19ed86caadfa86813dc419bac64aaec9457622a301c30b9e5eb68fc6 \
     --env CKPT_BUCKET=<your bucket>                                           # 2. SFT from the Hub data, merge, evals
-sky jobs launch -n abc-ggrpo-long12 abc-halo/experiments/gemma-rl/gemma-rl-8x.sky.yaml --use-spot -d \
+sky jobs launch -n abc-ggrpo-long12 abc-halo/train/rl.sky.yaml --use-spot -d \
     --env STEP='pipeline long12' --env CONFIG=abc-halo/configs/grpo-gemma4-rl-cap12.yaml --env START=one-3980 \
     --env SFT_BUCKET=<your SFT bucket> --env START_CKPT=/home/gcpuser/scratch/sftckpt/checkpoint-3980 \
     --env POOL_MIX=reach=0.2,reach_above=0.2,touch=0.15,grasp_lift=0.2,carry_to=0.1,full=0.15 --env POOL_TAG=-c12 \
@@ -131,7 +131,7 @@ sky jobs launch -n abc-ggrpo-long12 abc-halo/experiments/gemma-rl/gemma-rl-8x.sk
 python abc-halo/run.py judged-eval --model google/gemma-4-26B-A4B-it --revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 --seed 1
 python abc-halo/run.py judged-eval --model <our checkpoint> --chat-template abc-halo/templates/gemma4-image-nothink.jinja \
     --reasoning-parser '' --seed 1                                            # 4. the eval, base and ours
-python3 abc-halo/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --model <served id> --out <dir>   # 5.
+python3 abc-halo/evaluation/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --model <served id> --out <dir>   # 5.
 ```
 
 - Step 2 is `finetune.command`; it reads the published dataset, so it needs no access to our buckets (the data stage

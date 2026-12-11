@@ -16,12 +16,14 @@ from abc_rl.resets.generate import TRAIN_SEEDS, ResetGenerator  # noqa: E402
 from conftest import HALO_AVAILABLE  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[1]
-_HELDOUT_ROWS = _ROOT / "baseline-sample/rollouts/rows/heldout56.jsonl"
+_HELDOUT_ROWS = _ROOT / "tests/fixtures/heldout56.jsonl"
 _STUDY = _ROOT / "baseline-sample/resets"
 
 
 def _make_dataset_module():
-    spec = importlib.util.spec_from_file_location("make_dataset", _ROOT / "scripts/make_dataset.py")
+    spec = importlib.util.spec_from_file_location(
+        "make_dataset", _ROOT / "dataset/scripts/make_dataset.py"
+    )
     module = importlib.util.module_from_spec(spec)
     sys.modules["make_dataset"] = module  # its dataclasses resolve their module by name
     spec.loader.exec_module(module)

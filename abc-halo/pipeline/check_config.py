@@ -6,7 +6,7 @@ each value passes its field's validation, that the ``abc_code`` environment buil
 ``environment_kwargs``, and the script's pre-load refusals (thinking off, history rewrites).
 Needs Halo importable (``abc-halo/.venv-halo``); run from the Halo checkout root:
 
-    abc-halo/.venv-halo/bin/python abc-halo/scripts/check_config.py abc-halo/configs/grpo-abc-text.yaml
+    abc-halo/.venv-halo/bin/python abc-halo/pipeline/check_config.py abc-halo/configs/grpo-abc-text.yaml
 """
 
 import sys

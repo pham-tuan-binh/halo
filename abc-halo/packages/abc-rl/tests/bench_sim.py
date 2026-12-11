@@ -3,11 +3,11 @@
 Every measurement runs in a fresh worker process so import time, peak RSS and
 leaks are not shared between tasks. Results are JSON lines.
 
-    python benchmarks/bench_sim.py tasks --out runs/bench/tasks.jsonl            # every task, one at a time
-    python benchmarks/bench_sim.py tasks --tasks inhand_transfer_item_to_other_side --cycles 3
-    python benchmarks/bench_sim.py scaling --procs 1,2,4,8,16 --out runs/bench/scaling.jsonl
-    python benchmarks/bench_sim.py episode --repeats 3 --out runs/bench/episode.jsonl
-    python benchmarks/bench_sim.py table runs/bench/tasks.jsonl                  # markdown table
+    python packages/abc-rl/tests/bench_sim.py tasks --out runs/bench/tasks.jsonl            # every task, one at a time
+    python packages/abc-rl/tests/bench_sim.py tasks --tasks inhand_transfer_item_to_other_side --cycles 3
+    python packages/abc-rl/tests/bench_sim.py scaling --procs 1,2,4,8,16 --out runs/bench/scaling.jsonl
+    python packages/abc-rl/tests/bench_sim.py episode --repeats 3 --out runs/bench/episode.jsonl
+    python packages/abc-rl/tests/bench_sim.py table runs/bench/tasks.jsonl                  # markdown table
 
 ``--profile`` selects an ``abc_rl.fast`` profile; ``--label`` tags rows (e.g. the ABC revision).
 """

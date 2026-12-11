@@ -1,6 +1,6 @@
 # selfwin stage 1a, the scene draw and its exclusion check (draw.sh), as a managed spot job on a CPU VM.
 #
-#   sky jobs launch -n selfwin-draw abc-halo/experiments/selfwin/draw.sky.yaml -y -d \
+#   sky jobs launch -n selfwin-draw abc-halo/train/selfwin/draw.sky.yaml -y -d \
 #       --env GEN_SEED=3141 --env ROWS=24000 --env NAME=scenes --env ALSO=pilot
 # Each screening worker grows to several GB over its task's seeds, hence the memory per core.
 name: abc-selfwin-draw
@@ -28,4 +28,4 @@ setup: |
 
 run: |
   set -euo pipefail
-  timeout 7200 bash abc-halo/experiments/selfwin/draw.sh
+  timeout 7200 bash abc-halo/train/selfwin/draw.sh

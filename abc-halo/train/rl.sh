@@ -2,16 +2,16 @@
 # Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo). On a 4x H100 VM from gemma-rl.sky.yaml (container abc-halo,
 # Halo's vLLM image), from the checkout root:
 #
-#   bash abc-halo/experiments/gemma-rl/run.sh start              # START_CKPT's adapter merged into base Gemma -> $S/merged/$START
-#   bash abc-halo/experiments/gemma-rl/run.sh rows               # candidate train rows (train split, unaided) + contamination check
-#   bash abc-halo/experiments/gemma-rl/run.sh variance           # the start policy on the probe rows: groups with reward variance
-#   bash abc-halo/experiments/gemma-rl/run.sh prep               # start and rows in parallel, then variance (one job)
-#   bash abc-halo/experiments/gemma-rl/run.sh pipeline RUN       # start, rows, mix RUN (MIX_CELLS), train RUN: idempotent,
+#   bash abc-halo/train/rl.sh start              # START_CKPT's adapter merged into base Gemma -> $S/merged/$START
+#   bash abc-halo/train/rl.sh rows               # candidate train rows (train split, unaided) + contamination check
+#   bash abc-halo/train/rl.sh variance           # the start policy on the probe rows: groups with reward variance
+#   bash abc-halo/train/rl.sh prep               # start and rows in parallel, then variance (one job)
+#   bash abc-halo/train/rl.sh pipeline RUN       # start, rows, mix RUN (MIX_CELLS), train RUN: idempotent,
 #                                                                # resumes from the bucket (as a managed job's run)
-#   bash abc-halo/experiments/gemma-rl/run.sh mix NAME CELLS     # NAME's train rows: CELLS "task_glob=weight,..." (variance.py)
-#   bash abc-halo/experiments/gemma-rl/run.sh eval NAME SUITE... # NAME start | RUN:stepN (adapter served as LoRA on the start)
-#   bash abc-halo/experiments/gemma-rl/run.sh train RUN ROWS     # 2 trainers + the server on GPU 3; EVAL_STEPS evaluated on GPU 2
-#   bash abc-halo/experiments/gemma-rl/run.sh final RUN STEP     # start vs RUN:stepSTEP: standard + deployment cap 20 suites, judged
+#   bash abc-halo/train/rl.sh mix NAME CELLS     # NAME's train rows: CELLS "task_glob=weight,..." (variance.py)
+#   bash abc-halo/train/rl.sh eval NAME SUITE... # NAME start | RUN:stepN (adapter served as LoRA on the start)
+#   bash abc-halo/train/rl.sh train RUN ROWS     # 2 trainers + the server on GPU 3; EVAL_STEPS evaluated on GPU 2
+#   bash abc-halo/train/rl.sh final RUN STEP     # start vs RUN:stepSTEP: standard + deployment cap 20 suites, judged
 #
 # Environment: START (name, default w1-2678), START_CKPT (its SFT checkpoint dir, default the first warm start's
 # step 2678 in the bucket mount), OUT (<scratch>/abc-runs/gemma-rl), CONFIG (configs/grpo-gemma4-rl.yaml), STEPS
@@ -21,11 +21,11 @@
 set -euo pipefail
 ROOT="$(pwd)"
 [ -f "$ROOT/abc-halo/run.py" ] || { echo "run from the checkout root"; exit 2; }
-HERE=abc-halo/experiments/gemma-rl
+HERE=abc-halo/train
 S="$(bash abc-halo/infra/sky/scratch.sh)"
 OUT="${OUT:-$S/abc-runs/gemma-rl}"
 CONFIG="${CONFIG:-abc-halo/configs/grpo-gemma4-rl.yaml}"
-CONTRACT=abc-halo/baseline-sample/signal/configs/signal-v3.yaml
+CONTRACT=abc-halo/configs/signal-v3.yaml
 HUB=google/gemma-4-26B-A4B-it REV=4d7ae4984b7db7de8f8457170b3f1a419ee76d52
 TEMPLATE=abc-halo/templates/gemma4-image-nothink.jinja
 START="${START:-w1-2678}" START_CKPT="${START_CKPT:-$S/gwckpt/checkpoint-2678}"
@@ -84,7 +84,7 @@ rows() {  # the candidate pool (train split, unaided, screened) and its contamin
     local seed
     for seed in 1641 1642 1643 1644 1645; do
         log "rows: pool, generator seed $seed"
-        record "rows-$seed" "${EXEC[@]}" python abc-halo/scripts/make_dataset.py --out "$OUT/pool" --splits train \
+        record "rows-$seed" "${EXEC[@]}" python abc-halo/dataset/scripts/make_dataset.py --out "$OUT/pool" --splits train \
             --generator-seed "$seed" --train-rows 2400 --rung-mix "${POOL_MIX:-reach=0.25,touch=0.25,grasp_lift=0.25,full=0.25}" \
             --sdk-profile-mix minimal_v2_unaided=1.0 --screen > "$OUT/rows-$seed.log" 2>&1 && break
         log "rows: seed $seed failed: $(tail -1 "$OUT/rows-$seed.log")"
@@ -96,8 +96,8 @@ rows() {  # the candidate pool (train split, unaided, screened) and its contamin
 }
 
 data() {  # the warm-start study's fixed eval rows (reach 1602, touch/grasp_lift 1603, full 1604), sha256-checked
-    [ -s "$OUT/data/full/eval.jsonl" ] || OUT="$OUT" bash abc-halo/baseline-sample/warmstart/run.sh data >/dev/null
-    (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/baseline-sample/bigbase/rows.sha256")
+    [ -s "$OUT/data/full/eval.jsonl" ] || bash abc-halo/evaluation/fixed_rows.sh "$OUT/data" >/dev/null
+    (cd "$OUT/data" && sha256sum -c "$ROOT/abc-halo/evaluation/fixed-rows.sha256")
 }
 
 stop_server() {  # stop_server PORT
@@ -141,7 +141,7 @@ rollouts() {  # rollouts MODEL ROWS RES CONTRACT KWARGS PORT
     sudo mkdir -p "$(dirname "$res")"
     log "$res: $(wc -l < "$rows") rows x $SAMPLES, $contract, env $kwargs, port $port"
     record "rollouts-$(basename "$(dirname "$res")")-$(basename "$res")" "${EXEC[@]}" bash -c "python \
-        abc-halo/baseline-sample/rollouts/rollouts.py --rows '$rows' --samples $SAMPLES --model '$model' \
+        abc-halo/evaluation/rollouts.py --rows '$rows' --samples $SAMPLES --model '$model' \
         --contract-model '$HUB' --observation image --training-config '$contract' --env-kwargs '$kwargs' \
         --base-url http://localhost:$port/v1 --processes $PROCS --concurrency $CONC --keep-trajectories 100 \
         --request-timeout 600 --out '$res' > '$res.log' 2>&1"
@@ -353,7 +353,7 @@ train() {  # train RUN ROWS
         sudo python3 -c "import json, sys; p = sys.argv[1]; d = json.load(open(p)); d['save_steps'] = int(sys.argv[2]); \
 json.dump(d, open(p, 'w'), indent=2)" "$last/trainer_state.json" "$cadence"
     fi
-    python3 abc-halo/experiments/grpo-pilot/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers "$TRAINERS" \
+    python3 abc-halo/train/train_config.py "$CONFIG" "$cfg" --rows "$rows" --trainers "$TRAINERS" \
         ${STEP_GROUPS:+--groups "$STEP_GROUPS"} --servers "$SERVERS"
     local i pids=()
     for ((i = 0; i < SERVERS; i++)); do serve $((SERVER_GPU + i)) $((8000 + i)) & pids+=($!); done
@@ -383,7 +383,7 @@ json.dump(d, open(p, 'w'), indent=2)" "$last/trainer_state.json" "$cadence"
         record "train-$run" sudo docker exec -w /workspace -e ABC_RL_PROFILE=render_lite -e CUDA_VISIBLE_DEVICES="$(seq -s, 0 $((TRAINERS - 1)))" \
             -e DIST_NCCL_TIMEOUT_MINUTES=60 -e NCCL_IB_DISABLE=1 -e NCCL_NET=Socket \
             -e "NCCL_SOCKET_IFNAME=^docker,veth" -e NCCL_DEBUG=WARN abc-halo \
-            torchrun --nproc_per_node="$TRAINERS" abc-halo/train_abc_grpo.py "$cfg" --output_dir="$dir" \
+            torchrun --nproc_per_node="$TRAINERS" abc-halo/train/train_abc_grpo.py "$cfg" --output_dir="$dir" \
             --model_name_or_path="$MERGED" --fsdp_reshard_after_forward=true ${STEPS:+--max_steps=$STEPS} $resume \
             ${TRAIN_ARGS:-} ${caps[k]:+--max_train_row_tokens=${caps[k]}} >> "$dir.log" 2>&1 || rc=$?
         [ "$rc" != 0 ] && [ $((k + 1)) -lt ${#caps[@]} ] && tail -c +"$((from + 1))" "$dir.log" | grep -ac OutOfMemoryError > /dev/null \

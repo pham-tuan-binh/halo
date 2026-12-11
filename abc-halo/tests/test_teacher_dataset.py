@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+_SCRIPTS = Path(__file__).resolve().parents[1] / "dataset" / "scripts"
 
 
 def _teacher_module():

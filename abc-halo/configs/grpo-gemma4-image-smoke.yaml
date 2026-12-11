@@ -1,5 +1,5 @@
 # Image GRPO smoke on Gemma-4-26B-A4B (agent gemma-grpo): abc_code in image mode under rollout contract v3
-# (baseline-sample/signal/configs/signal-v3.yaml: environment, rollout and GRPO keys copied unchanged) with the
+# (configs/signal-v3.yaml: environment, rollout and GRPO keys copied unchanged) with the
 # Gemma keys of the text-mode run that synced (docs/halo_gpu/abc-gemma4-text.yaml in the workspace repo) and our
 # Gemma image template, served by the vLLM server with the same file. Driven by experiments/gemma-grpo/run.sh, which
 # writes the rows, the per-rank accumulation and the servers into a copy.

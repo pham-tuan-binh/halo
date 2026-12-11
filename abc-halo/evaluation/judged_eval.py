@@ -43,10 +43,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from evaluation.sharded import score_sharded
 from pipeline.fetch_abc import fetch as fetch_abc
 from pipeline.record import ABC_HALO, REPO_ROOT, RunRecord, abc_state
 from pipeline.report import summarize_eval
-from pipeline.sharded import score_sharded
 from pipeline.stages import same_items
 
 #: Wheels halo:hopper-1.3.0 lacks (it has numpy, scipy, pillow, absl-py, tyro), pinned to
@@ -345,7 +345,7 @@ def run_inside(args: argparse.Namespace) -> int:
                 _run(
                     [
                         sys.executable,
-                        str(ABC_HALO / "scripts/make_dataset.py"),
+                        str(ABC_HALO / "dataset/scripts/make_dataset.py"),
                         "--out",
                         str(d),
                         "--splits",
@@ -380,7 +380,7 @@ def run_inside(args: argparse.Namespace) -> int:
             def argv(rows: Path, results: Path, trajectories: Path, max_workers: int) -> list[str]:
                 return [
                     sys.executable,
-                    str(ABC_HALO / "eval_abc.py"),
+                    str(ABC_HALO / "evaluation/eval_abc.py"),
                     f"--training_config={contract}",
                     "--env_type=abc_code",
                     f"--dataset={rows}",

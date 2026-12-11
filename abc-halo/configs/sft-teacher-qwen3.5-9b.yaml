@@ -1,5 +1,5 @@
 # Warm start for abc_code GRPO: LoRA SFT of Qwen/Qwen3.5-9B on privileged-teacher demonstrations (images in).
-# Rows: abc-halo/scripts/make_teacher_dataset.py rows (one row per teacher turn, prompts replayed through
+# Rows: abc-halo/dataset/scripts/make_teacher_dataset.py rows (one row per teacher turn, prompts replayed through
 # AbcCodeEnvironment). Every assistant turn of a row is trained, user/system/image tokens are masked
 # (train_on_completions_only); Halo's VLM path refuses train_on_last_assistant_only.
 # The adapter targets and rank match docs/halo_gpu/abc-9b-image.yaml, so GRPO can start from the merged warm start.
@@ -20,7 +20,7 @@ lora_alpha: 64
 lora_dropout: 0.0
 lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
 
-# --- Dataset (abc-halo/scripts/make_teacher_dataset.py rows; image paths absolute, see infra/sft/relocate_rows.py) ---
+# --- Dataset (abc-halo/dataset/scripts/make_teacher_dataset.py rows; image paths absolute, see train/relocate_rows.py) ---
 dataset:
 - abc-halo/data/teacher-v2/sft/train.jsonl
 conversation_field: messages

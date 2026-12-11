@@ -4,11 +4,11 @@
 Subcommands, run in order (``generate`` and ``check`` need the simulator; ``rows``
 needs Halo importable, e.g. ``abc-halo/.venv-halo``):
 
-    uv run python scripts/make_teacher_dataset.py generate --out data/teacher-v1 --episodes 400 --workers 4
-    uv run python scripts/make_teacher_dataset.py check --out data/teacher-v1 --causal-sample 20
-    .venv-halo/bin/python scripts/make_teacher_dataset.py rows --out data/teacher-v1 \
+    uv run python dataset/scripts/make_teacher_dataset.py generate --out data/teacher-v1 --episodes 400 --workers 4
+    uv run python dataset/scripts/make_teacher_dataset.py check --out data/teacher-v1 --causal-sample 20
+    .venv-halo/bin/python dataset/scripts/make_teacher_dataset.py rows --out data/teacher-v1 \
         --halo-config configs/sft-teacher-qwen3.5-9b.yaml
-    uv run python scripts/make_teacher_dataset.py report --out data/teacher-v1
+    uv run python dataset/scripts/make_teacher_dataset.py report --out data/teacher-v1
 
 ``generate`` draws (rung task, seed, perturbation) from the training split only
 (core families, seeds 0-9,999, presets none/mild/strong), runs each episode
@@ -35,7 +35,7 @@ import numpy as np
 from abc_rl.tasks import get_task, rung_tasks
 
 TRAIN_SEEDS = (0, 10_000)
-#: Held-out material the teacher never touches (abc-halo/scripts/make_dataset.py).
+#: Held-out material the teacher never touches (abc-halo/dataset/scripts/make_dataset.py).
 HELDOUT_TASK_PREFIXES = ("sort_lego", "dish_rack", "spell_bair", "spell_xdof", "spell_agi")
 HELDOUT_PERTURBATION = "heldout"
 _GOAL_PHASES = ("go", "check", "low", "grasp", "lifted", "carry_check")
@@ -932,7 +932,7 @@ def rows(args: argparse.Namespace) -> None:
         "generated_episodes": len(recs),
         "generated_successes": sum(bool((r.get("summary") or {}).get("success")) for r in recs),
         "split": {
-            "source_split": "train (abc-halo/scripts/make_dataset.py)",
+            "source_split": "train (abc-halo/dataset/scripts/make_dataset.py)",
             "seed_range": gen.get("seed_range"),
             "families": sorted({r["family"] for r in kept}),
             "perturbations": sorted({r["perturbation"] for r in kept}),
@@ -1493,7 +1493,7 @@ def _card(m: dict[str, Any]) -> str:
         "",
         "## How it was generated",
         "",
-        "Generator: `abc-halo/scripts/make_teacher_dataset.py` (code in `abc_rl/teacher/` and",
+        "Generator: `abc-halo/dataset/scripts/make_teacher_dataset.py` (code in `abc_rl/teacher/` and",
         "`abc_rl/adapters/sft_{abc_code,perception}.py`), no language model and no paid API. A",
         "scripted teacher reads simulator state to decide what to do and writes each turn as a",
         "student could: it states what it reads off the image (the target's and its gripper's",
@@ -1563,7 +1563,7 @@ def _card(m: dict[str, Any]) -> str:
         "",
         "`train.jsonl` and `perception.jsonl`: `messages` is a JSON string of OpenAI-style",
         'messages; image parts are `{"type": "image", "image": "<root>/images/<episode>/images/<file>.png"}`',
-        "(`abc-halo/infra/sft/relocate_rows.py` moves the root). Halo's SFT-VLM path reads them",
+        "(`abc-halo/train/relocate_rows.py` moves the root). Halo's SFT-VLM path reads them",
         "with `conversation_field: messages`.",
         "",
         "## Limitations",

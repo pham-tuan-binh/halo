@@ -526,7 +526,7 @@ def write_rows(
     ``workers`` processes replay episodes in parallel; rows keep the order of ``run_dirs``.
 
     Image parts name ``<image_root>/images/<episode>/...``; ``image_root`` defaults to the
-    absolute ``out_dir`` (``abc-halo/infra/sft/relocate_rows.py`` moves rows to another root).
+    absolute ``out_dir`` (``abc-halo/train/relocate_rows.py`` moves rows to another root).
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

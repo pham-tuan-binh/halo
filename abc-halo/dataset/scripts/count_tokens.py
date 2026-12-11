@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Exact token length of every SFT row under one model's tokenizer, chat template and image processor.
 
-    abc-halo/.venv-halo/bin/python abc-halo/infra/sft/count_tokens.py --rows a.jsonl b.jsonl --out tokens.json \
+    abc-halo/.venv-halo/bin/python abc-halo/dataset/scripts/count_tokens.py --rows a.jsonl b.jsonl --out tokens.json \
         --model google/gemma-4-26B-A4B-it --revision 4d7ae498... --template abc-halo/templates/gemma4-image-nothink.jinja
 
 Each row is rendered with the template (images as placeholders), tokenized without extra special tokens, and every

@@ -6,10 +6,10 @@ Command (from `abc-halo/`):
 
 ```
 R=runs/judged3
-python3 experiments/selfwin/failures.py \
+python3 train/selfwin/failures.py \
   rl70=$R/rl-long12-70/seed1,$R/rl-long12-70/seed2,$R/rl-long12-70/seed3 \
   one3980=runs/one/abc-one/judged/step3980-merged,$R/one-3980/seed2,$R/one-3980/seed3 \
-  --json experiments/selfwin/results/phase0-failures.json
+  --json results/selfwin/phase0-failures.json
 ```
 
 Every judged item is a `reach` or `reach_above` rung, so the record carries the final grasp-point distance to the target, the target box, both grasp points and the largest object displacement.

@@ -3,7 +3,7 @@
 # (gemma-rl.sky.yaml, STEP="evalpoint start long:step40 ..."). As a managed spot job
 # (relaunched after a preemption; run.sh pipeline resumes from the checkpoint bucket). From the checkout root:
 #
-#   sky jobs launch -n abc-ggrpo-long abc-halo/experiments/gemma-rl/gemma-rl-8x.sky.yaml --use-spot -d \
+#   sky jobs launch -n abc-ggrpo-long abc-halo/train/rl.sky.yaml --use-spot -d \
 #     --env STEP="pipeline long" --env START=v6d-<step> --env START_CKPT=/home/gcpuser/scratch/v6dckpt/checkpoint-<step>
 #
 # Checkpoints (adapter + optimizer) go to the persistent bucket as they complete; `train` resumes from the newest one
@@ -76,4 +76,4 @@ run: |
   set -euo pipefail
   sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
       || bash abc-halo/infra/sky/halo_container.sh   # a container left created-but-not-running is rebuilt (run one)
-  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-rl/run.sh $STEP
+  [ "$STEP" = none ] || bash abc-halo/train/rl.sh $STEP

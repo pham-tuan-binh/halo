@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+_SCRIPTS = Path(__file__).resolve().parents[1] / "dataset" / "scripts"
 sys.path.insert(0, str(_SCRIPTS))
 from make_teacher_dataset import (  # noqa: E402
     HELDOUT_PERTURBATION,

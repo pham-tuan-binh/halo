@@ -1,7 +1,7 @@
 # GRPO pilot (Q16, agent grpo-pilot): does Qwen3.5-9B LoRA learn anything on the reach rungs?
 # Starts from configs/grpo-abc-9b-rungs-v2.yaml (the frozen minimal_v2 contract: image observations,
 # 7 turns, 1,536 tokens a turn, 15k-token episodes, T=0.7). Every value that differs from it says why.
-# Rows: scripts/make_dataset.py --splits train --rung-mix reach_above=0.6,reach=0.4
+# Rows: dataset/scripts/make_dataset.py --splits train --rung-mix reach_above=0.6,reach=0.4
 #   --sdk-profile-mix minimal_v2=0.5,minimal_v2_unaided=0.5 --screen (abc-halo/experiments/grpo-pilot/run.sh).
 # Launch: abc-halo/experiments/grpo-pilot/run.sh (trainer on GPU 0, Halo's vLLM on GPU 1).
 # --- Model ---

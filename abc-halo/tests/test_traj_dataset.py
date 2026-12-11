@@ -15,7 +15,8 @@ _SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 def _load(name: str):
-    spec = importlib.util.spec_from_file_location(name, _SCRIPTS / f"{name}.py")
+    root = _SCRIPTS if (_SCRIPTS / f"{name}.py").exists() else _SCRIPTS.parent / "dataset/scripts"
+    spec = importlib.util.spec_from_file_location(name, root / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod  # dataclasses resolve annotations through sys.modules
     spec.loader.exec_module(mod)

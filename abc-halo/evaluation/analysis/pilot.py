@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Before/after table of the GRPO pilot from ``rollouts.py`` eval runs on the same eval rows.
 
-    python abc-halo/experiments/grpo-pilot/analyze.py <out>/eval/base <out>/eval/step20 <out>/eval/step60 \\
-        --json abc-halo/experiments/grpo-pilot/eval.json
+    python abc-halo/evaluation/analysis/pilot.py <out>/eval/base <out>/eval/step20 <out>/eval/step60 \\
+        --json eval.json
 
 Per run and rung (and pooled): pass rate, mean objective, non-zero share, final distance of the
 best grasp point to the target (mean and median, cm), valid-cell rate, each with a 95 % bootstrap

@@ -92,7 +92,7 @@ def test_out_inside_the_repository_is_refused():
 
 
 def test_secret_patterns_catch_tokens_and_spare_prose():
-    sys.path.insert(0, str(_ABC_HALO / "scripts"))
+    sys.path.insert(0, str(_ABC_HALO / "pipeline"))
     from check_repo_limits import SECRET_PATTERNS  # noqa: PLC0415
 
     def hits(text: str) -> list[str]:

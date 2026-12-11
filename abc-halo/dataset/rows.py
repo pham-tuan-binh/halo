@@ -29,11 +29,11 @@ def contract_env(cfg: dict[str, Any]) -> tuple[dict[str, Any], int]:
 
 
 def count_tokens(cfg: dict[str, Any], rows_file: Path, out_file: Path) -> dict[str, int]:
-    """Exact Gemma tokens per row id (``infra/sft/count_tokens.py``: template + image processor)."""
+    """Exact Gemma tokens per row id (``dataset/scripts/count_tokens.py``: template + image processor)."""
     t = cfg["tokens"]
     cmd = [
         sys.executable,
-        str(ROOT / "infra/sft/count_tokens.py"),
+        str(ROOT / "dataset/scripts/count_tokens.py"),
         "--rows",
         str(rows_file),
         "--out",

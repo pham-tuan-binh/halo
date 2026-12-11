@@ -4,13 +4,13 @@
 Every key must be declared by a Halo config class and pass its field's validation. Run from the
 Halo checkout root with Halo importable (``abc-halo/.venv-halo`` or the Halo image):
 
-    abc-halo/.venv-halo/bin/python abc-halo/infra/sft/check_sft_config.py abc-halo/configs/sft-teacher-qwen3.5-9b.yaml
+    abc-halo/.venv-halo/bin/python abc-halo/pipeline/check_sft_config.py abc-halo/configs/sft-teacher-qwen3.5-9b.yaml
 """
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from halo.configs.parallelism_arguments import ParallelismArguments  # noqa: E402
 from halo.configs.parser import HaloArgumentParser  # noqa: E402

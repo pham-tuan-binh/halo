@@ -26,7 +26,7 @@ if [ ! -f "$M/config.json" ]; then
         log "copied the merged model from $ROOT/merged-rl70"
     else
         TAG=selfwin RESULTS=unused SEEDS=" " ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-70 \
-            BASE_ADAPTER=gs://abc-one-ckpt-0/checkpoint-3980 bash abc-halo/experiments/one/judged3.sh || exit 1
+            BASE_ADAPTER=gs://abc-one-ckpt-0/checkpoint-3980 bash abc-halo/evaluation/judged3.sh || exit 1
         [ -f "$M/config.json" ] || { log "merge failed"; exit 1; }
         gcloud storage rsync -r "$M" "$ROOT/merged-rl70" --quiet || exit 1
         # Complete only when every local file (dotfiles and subfolders included) is in the bucket with its size.
@@ -82,7 +82,7 @@ for f in "$W"/chunks/"$SCENES"-*.jsonl; do
         --contract configs/signal-v3-cap20-deploy.yaml --items "$f" --out "$out" --keep-server > "$out.log" 2>&1
     res="$out/results/model/gitems/items/results.json"
     [ -f "$res" ] || { tail -20 "$out.log"; log "$name failed"; exit 1; }
-    python3 abc-halo/experiments/selfwin/wins.py "$res" "$win" --prefix "/selfwin/$name" || exit 1
+    python3 abc-halo/train/selfwin/wins.py "$res" "$win" --prefix "/selfwin/$name" || exit 1
     last=$(( $(date +%s) - t0 ))
     log "$name: $(grep '^result' "$out.log" | tail -1) in $last s"
     cp "$out.log" "$win/judged-eval.log" && cp "$out"/judged.json "$out"/run.json "$win/" 2>/dev/null

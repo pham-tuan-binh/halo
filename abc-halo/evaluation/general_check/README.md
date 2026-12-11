@@ -27,18 +27,18 @@ hf download cais/mmlu all/test-00000-of-00001.parquet --repo-type dataset --revi
 hf download openai/gsm8k main/test-00000-of-00001.parquet --repo-type dataset --revision 740312add88f781978c0658806c59bc2815b9866 --local-dir .
 hf download gorilla-llm/Berkeley-Function-Calling-Leaderboard BFCL_v3_simple.json possible_answer/BFCL_v3_simple.json \
     --repo-type dataset --revision 61fc0608cfd831fcfbbaa676ebdfef0ed963eeda --local-dir .
-cd -; python abc-halo/general_check/build_items.py --src $S          # needs pyarrow
+cd -; python abc-halo/evaluation/general_check/build_items.py --src $S          # needs pyarrow
 
 # one command per model on one H100 (gemma-warm/run.sh's `general` stage: serve, run, score)
-Y=abc-halo/general_check/general.sky.yaml
+Y=abc-halo/evaluation/general_check/general.sky.yaml
 sky launch -c abc-general $Y --use-spot -i 20 --down -y --env CKPT=/home/gcpuser/ckpt-w1 \
     --env OUT=/home/gcpuser/scratch/abc-runs/general-w1 --env STEP="general base step2678"
 sky exec abc-general $Y --env CKPT=/home/gcpuser/ckpt-w1 --env OUT=/home/gcpuser/scratch/abc-runs/general-w1 \
     --env HUB_TEMPLATE=0 --env STEP="general step2678"                  # same weights, our robot template
 
 # against any OpenAI-compatible server, and the paired table
-python3 abc-halo/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --model <served id> --out <dir>
-python3 abc-halo/general_check/run.py compare <base dir> <tuned dir> [...]
+python3 abc-halo/evaluation/general_check/run.py run --base-url http://127.0.0.1:8000/v1 --model <served id> --out <dir>
+python3 abc-halo/evaluation/general_check/run.py compare <base dir> <tuned dir> [...]
 ```
 
 `general NAME` serves `base` (the hub model at its pinned revision) or a merged checkpoint with the model's own chat

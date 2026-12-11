@@ -24,7 +24,7 @@ pytestmark = pytest.mark.slow
 INHAND = "inhand_transfer_item_to_other_side"
 # spell_* randomizes qpos only, so a reset keeps the same MjModel object.
 IN_PLACE = "spell_cat"
-_BENCH = Path(__file__).resolve().parents[3] / "benchmarks" / "bench_sim.py"
+_BENCH = Path(__file__).resolve().parent / "bench_sim.py"
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Check the competition's repository limits; exit 1 on any violation.
 
-    python abc-halo/scripts/check_repo_limits.py            # tracked and addable files, history since base_commit
+    python abc-halo/pipeline/check_repo_limits.py            # tracked and addable files, history since base_commit
 
 - no tracked file over 10 MB (the App leaves it out);
 - the objects added since ``base_commit`` (history included) under 90 MB together (the rule

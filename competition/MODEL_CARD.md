@@ -17,8 +17,8 @@ tags:
 Everything that changes with the final checkpoint is between the FINAL-MODEL markers: the name, the training line
 and the result table. Today it describes selfwin step 1486 on long12 step 70 on one-3980. Sources of each number:
 abc-halo/learnings/results-final.md and the files it names; earlier sources:
-abc-halo/experiments/one/README.md, abc-halo/experiments/one/results/analysis.md and
-abc-halo/experiments/one/results/judged-step3980-seed1/judged.json. -->
+abc-halo/experiments/one/README.md, abc-halo/results/sft/analysis.md and
+abc-halo/results/judged/judged-step3980-seed1/judged.json. -->
 
 # Gemma-4-26B-A4B that controls two robot arms by writing Python
 

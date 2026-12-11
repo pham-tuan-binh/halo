@@ -163,10 +163,12 @@ def main() -> None:
         "smoke",
     )
     common(sub.add_parser("smoke-gpu", help="all --profile smoke-gpu (one small GPU)"), "smoke-gpu")
-    sub.add_parser("judged-eval", help="The manifest's one eval command (pipeline/judged_eval.py)")
+    sub.add_parser(
+        "judged-eval", help="The manifest's one eval command (evaluation/judged_eval.py)"
+    )
 
     if len(sys.argv) > 1 and sys.argv[1] == "judged-eval":
-        from pipeline import judged_eval  # noqa: PLC0415  only this target needs it
+        from evaluation import judged_eval  # noqa: PLC0415  only this target needs it
 
         raise SystemExit(judged_eval.main(sys.argv[2:]))
     args = p.parse_args()

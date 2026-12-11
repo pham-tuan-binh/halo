@@ -1,6 +1,6 @@
 # selfwin stage 1, the rollouts (rollouts.sh), as a managed spot job on one H100; resumable per chunk.
 #
-#   sky jobs launch -n selfwin-pilot abc-halo/experiments/selfwin/rollouts.sky.yaml -y -d \
+#   sky jobs launch -n selfwin-pilot abc-halo/train/selfwin/rollouts.sky.yaml -y -d \
 #       --env SCENES_SHA=<sha256 of scenes.jsonl> --env LAST=0 --env BUDGET_USD=6
 #   (parallel jobs: --env NSHARDS=N --env SHARD=i for i in 0..N-1)
 name: abc-selfwin-rollouts
@@ -44,4 +44,4 @@ setup: |
 
 run: |
   set -euo pipefail
-  bash abc-halo/experiments/selfwin/rollouts.sh
+  bash abc-halo/train/selfwin/rollouts.sh

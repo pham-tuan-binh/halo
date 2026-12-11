@@ -1,7 +1,7 @@
 # Image GRPO on Gemma-4-26B-A4B after SFT (agent gemma-grpo): 2 trainer GPUs (ZeRO-3) + the rollout server on GPU 3,
 # GPU 2 for evals of saved checkpoints while training. From the checkout root:
 #
-#   sky jobs launch -n abc-ggrpo-long abc-halo/experiments/gemma-rl/gemma-rl.sky.yaml --use-spot -d \
+#   sky jobs launch -n abc-ggrpo-long abc-halo/evaluation/rl-evals.sky.yaml --use-spot -d \
 #     --env STEP="pipeline long" --env START=<name> --env START_CKPT=/home/gcpuser/scratch/<bucket mount>/checkpoint-<step>
 # The env defaults below are the long run (option B: 2 ranks x 16 = 32 episodes a step, 120 steps); the control ran
 # with its own --env overrides (README).
@@ -68,4 +68,4 @@ run: |
   set -euo pipefail
   sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
       || bash abc-halo/infra/sky/halo_container.sh   # a container left created-but-not-running is rebuilt (run one)
-  [ "$STEP" = none ] || bash abc-halo/experiments/gemma-rl/run.sh $STEP
+  [ "$STEP" = none ] || bash abc-halo/train/rl.sh $STEP

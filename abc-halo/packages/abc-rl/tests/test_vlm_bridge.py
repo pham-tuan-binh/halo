@@ -19,7 +19,7 @@ from abc_rl.policies.vlm import VLMPolicy, make_vlm_policy
 
 # packages/abc-rl/tests/ -> abc-halo/
 _WORKSPACE = Path(__file__).resolve().parents[3]
-_WAIT = _WORKSPACE / "scripts" / "bridge_wait.py"
+_WAIT = _WORKSPACE / "pipeline" / "bridge_wait.py"
 
 
 def _obs(turn: int = 0) -> Observation:

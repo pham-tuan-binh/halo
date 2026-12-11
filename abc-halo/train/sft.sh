@@ -12,7 +12,7 @@
 # Small test: EVAL_ROWS (rows per eval suite), GENERAL_ARGS="--limit N", JUDGED_ARGS="--rows N", TRAIN_ARGS
 # (e.g. --max_steps=6), SERIAL=1.
 set -uo pipefail
-R=abc-halo/experiments/gemma-warm/run.sh
+R=abc-halo/train/sft_steps.sh
 RES="$CKPT/results"
 DST=/home/gcpuser/scratch/bulk
 log() { echo "[$(date -u +%H:%M:%S)] pipeline: $*"; }

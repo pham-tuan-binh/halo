@@ -66,7 +66,7 @@ def stage_play(cfg: dict, out: Path, shard: tuple[int, int], workers: int) -> No
 def stage_check(cfg: dict, out: Path, workers: int) -> None:
     """Leak scan and causal replay of a sample (``make_teacher_dataset.py check``), contamination against
     the eval and held-out bands (``make_teacher_dataset.py contamination``), and the wording scans."""
-    tool = str(ROOT / "scripts/make_teacher_dataset.py")
+    tool = str(ROOT / "dataset/scripts/make_teacher_dataset.py")
     (out / "checks").mkdir(exist_ok=True)
     for name, args in (
         (

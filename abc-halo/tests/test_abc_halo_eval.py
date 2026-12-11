@@ -90,7 +90,7 @@ def test_eval_scores_each_row_through_a_served_model(
     }
     cmd = [
         sys.executable,
-        str(_ABC_HALO / "eval_abc.py"),
+        str(_ABC_HALO / "evaluation" / "eval_abc.py"),
         "--env_type=abc_code",
         f"--dataset={_dataset(tmp_path)}",
         "--context_fields",

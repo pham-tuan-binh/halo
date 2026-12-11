@@ -52,7 +52,7 @@ what each request contains.
    block, nothing after it. The system prompt in the request states the format.
 3. Write the reply to `req_NNNN/response.md.tmp`, then
    `mv req_NNNN/response.md.tmp req_NNNN/response.md`.
-4. Wait for the next request: `python abc-halo/scripts/bridge_wait.py <bridge_dir>` blocks
+4. Wait for the next request: `python abc-halo/pipeline/bridge_wait.py <bridge_dir>` blocks
    and prints the next pending request directory, or `DONE`.
 
 ## Rules

@@ -6,7 +6,7 @@ hashes of the top camera RGB and depth. The reference run uses a fresh simulator
 episode; the candidate runs every seed of a task in one process (reused simulators,
 seeds out of order and repeated). Any difference is printed and fails the check.
 
-    python benchmarks/equivalence.py --reference-root ~/abc --candidate-root ~/abc-fast \\
+    python packages/abc-rl/tests/equivalence.py --reference-root ~/abc --candidate-root ~/abc-fast \\
         --tasks inhand_transfer_item_to_other_side,spell_cat --seeds 0,1,2
 """
 

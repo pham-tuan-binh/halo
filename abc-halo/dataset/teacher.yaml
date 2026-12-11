@@ -3,7 +3,7 @@
 episodes: 40000
 generator_seed: 1000
 seeds:
-  train: [0, 9000]          # inside the train split (dataset/make_dataset.py owns the eval / held-out bands)
+  train: [0, 9000]          # inside the train split (dataset/scripts/make_dataset.py owns the eval / held-out bands)
   validation_every: 20      # seed % 20 == 0 -> validation rows (5 %), never also in train
 
 # Share of episodes per start kind x rung. Families cycle evenly inside a cell; full = put_relative,
@@ -61,7 +61,7 @@ prefixes:                   # the reaction to a miss, from episodes whose later 
 budget_tokens: 300000000    # exact Gemma tokens in the final set; priority: recoveries and prefixes, full tasks,
                             # wrist questions (15 %, half negative), grasp_lift / carry_to, touch, reach + top-view
 
-contract: baseline-sample/signal/configs/signal-v3.yaml   # rows rendered under contract v3 (24-image cap)
+contract: configs/signal-v3.yaml   # rows rendered under contract v3 (24-image cap)
 tokens:
   model: google/gemma-4-26B-A4B-it
   revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52

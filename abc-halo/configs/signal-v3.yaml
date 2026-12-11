@@ -4,7 +4,7 @@
 # Everything else is v2's. signal-v2-frozen.yaml stays selectable so past numbers reproduce.
 # Frozen rollout contract of the minimal_v2 interface (abc-halo-v2 prompt), measured in
 # baseline-sample/signal/README.md: the training config's rollout settings with image observations,
-# 7 turns, rows under 15k tokens and sampling at T=0.7. Used by baseline-sample/rollouts/rollouts.py
+# 7 turns, rows under 15k tokens and sampling at T=0.7. Used by evaluation/rollouts.py
 # --training-config; copy the environment and rollout keys into the GRPO config.
 
 # --- Model ---
@@ -49,7 +49,7 @@ rollout_thinking: false        # the plan is visible text; no reasoning block
 rollout_max_episode_tokens: 15000  # image rows above ~15k do not fit one trainer H100 (docs/EXPERIMENTS.md Q11)
 enable_prefetch: false
 
-# --- Dataset (abc-halo/scripts/make_dataset.py) ---
+# --- Dataset (abc-halo/dataset/scripts/make_dataset.py) ---
 dataset:
 - abc-halo/data/abc-v1/train.jsonl
 test_size: 0.02

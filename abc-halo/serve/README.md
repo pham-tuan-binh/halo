@@ -11,7 +11,7 @@ One command, one H100 on a spot VM (from the checkout root, with SkyPilot set up
 
 ```bash
 export VLLM_API_KEY=<a long random string>      # the key clients must send; keep it out of files
-sky launch -c abc-serve abc-halo/experiments/serve/serve.sky.yaml -y -d -i 10 --down --secret VLLM_API_KEY
+sky launch -c abc-serve abc-halo/serve/serve.sky.yaml -y -d -i 10 --down --secret VLLM_API_KEY
 sky logs abc-serve     # when ready it prints:  base URL: http://<ip>:8000/v1   model: abc-one
 sky down abc-serve     # when you are done
 ```
@@ -19,7 +19,7 @@ sky down abc-serve     # when you are done
 - **Which model:** `--env ADAPTER=...`. Default `gs://abc-one-ckpt-0/checkpoint-3980` (our current best SFT model).
   - An RL checkpoint (the final model is `long12/checkpoint-70`): `--env ADAPTER=gs://abc-ggrpo-ckpt-0/long12/checkpoint-<N> --env BASE_SRC=<gs:// folder of the merged SFT model>`. An RL adapter is trained on top of the merged SFT model (base Gemma + `one-3980`), so its base must be copied too.
     - `gs://abc-ggrpo-ckpt-0/merged/one-3980` is **not** usable as `BASE_SRC`: it holds 2 of its 11 shards (an upload that never finished).
-    - Build the merged SFT model first, as `abc-halo/experiments/gemma-rl/results/long12-run.md` ("Final model weights from public pieces") describes, or serve the published full model by its Hugging Face repo (next item).
+    - Build the merged SFT model first, as `abc-halo/results/rl/long12-run.md` ("Final model weights from public pieces") describes, or serve the published full model by its Hugging Face repo (next item).
   - A Hugging Face repo: `--env ADAPTER=<org>/<repo>` (optionally `@<revision>`). A repo holding a full model, not an adapter, is served as it is.
 - **What it does:**
   - Copies the adapter and merges it into its base with Halo's streaming merge.
@@ -173,7 +173,7 @@ Write the next cell.
 
 ```bash
 export ABC_API_KEY=$VLLM_API_KEY
-python abc-halo/experiments/serve/client_example.py --base-url http://<ip>:8000/v1 --model abc-one --image top.png
+python abc-halo/serve/client_example.py --base-url http://<ip>:8000/v1 --model abc-one --image top.png
 ```
 
 - **Tested** against the harness's stub server (`abc-halo/pipeline/stub_server.py`), no GPU. The request had the system message, then a user turn of text, label and PNG data URI, with the sampling fields above, and the cell was extracted.

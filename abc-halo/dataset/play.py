@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
 
 
 def teacher_settings(spec: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:

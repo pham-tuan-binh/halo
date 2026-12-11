@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Split SFT row files into train and validation by episode, and save them as one DatasetDict.
 
-    python abc-halo/baseline-sample/warmstart/split_rows.py --out <dir> --rows a.jsonl [b.jsonl=b_val.jsonl ...] \
+    python abc-halo/train/split_rows.py --out <dir> --rows a.jsonl [b.jsonl=b_val.jsonl ...] \
         [--val-frac 0.05] [--seed 0] [--keep-phases probe,approach,check]
 
 Rows are the ``make_teacher_dataset.py rows`` format (``messages`` as a JSON string, ``episode``,

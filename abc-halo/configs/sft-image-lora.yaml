@@ -1,7 +1,7 @@
 # Image LoRA SFT on teacher rows, model-agnostic: the warm-start recipe (sft-warmstart-qwen3.5-9b.yaml: r32/a64, lr 1e-4,
 # cosine, 8 rows per step, gradient checkpointing, every assistant turn trained) with the model-specific keys passed on
-# the command line from one table, abc-halo/experiments/smoke27/models.sh (`model_config KEY`). This file alone is the
-# Qwen3.5-9B recipe. Rows: a save_to_disk DatasetDict (train, test) from baseline-sample/warmstart/split_rows.py.
+# the command line from one table, abc-halo/train/models.sh (`model_config KEY`). This file alone is the
+# Qwen3.5-9B recipe. Rows: a save_to_disk DatasetDict (train, test) from train/split_rows.py.
 #   model_config gemma4-26b abc-halo/configs/sft-image-lora.yaml train.yaml dataset=<dir>; python scripts/training/sft.py train.yaml
 # Model-specific keys (set by model_config): model_name_or_path, model_revision, chat_template, attn_implementation,
 # assistant_message_template, eos_token, pad_token, lora_target_modules.

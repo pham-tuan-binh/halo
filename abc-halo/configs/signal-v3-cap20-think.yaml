@@ -2,14 +2,14 @@
 # Otherwise signal-v3-cap20.yaml verbatim (the judged eval's default contract). Serve with --reasoning-parser gemma4.
 # signal-v3.yaml with a silent cap of 20 turns (max_turns: 20): the judged eval's default contract (lead decision, Dec 7):
 #   run.py judged-eval ...   (serves with --max-images 24 --max-model-len 65536 by default; --pilot-contract for the old one)
-# Everything else is signal-v3.yaml verbatim (abc-halo/baseline-sample/signal/configs/signal-v3.yaml).
+# Everything else is signal-v3.yaml verbatim (abc-halo/configs/signal-v3.yaml).
 # Rollout contract v3 (owner decision, Dec 5): signal-v2-frozen.yaml with
 #   - every user turn keeping all its images for the whole episode (image_history_turns: all), and
 #   - no turn count or turn cap in any model-facing text (show_turn_budget: false); the cap is enforced silently.
 # Everything else is v2's. signal-v2-frozen.yaml stays selectable so past numbers reproduce.
 # Frozen rollout contract of the minimal_v2 interface (abc-halo-v2 prompt), measured in
 # baseline-sample/signal/README.md: the training config's rollout settings with image observations,
-# 7 turns, rows under 15k tokens and sampling at T=0.7. Used by baseline-sample/rollouts/rollouts.py
+# 7 turns, rows under 15k tokens and sampling at T=0.7. Used by evaluation/rollouts.py
 # --training-config; copy the environment and rollout keys into the GRPO config.
 
 # --- Model ---
@@ -55,7 +55,7 @@ rollout_thinking: true   # reasoning on: the template opens <|think|> (enable_th
 rollout_max_episode_tokens: 163840   # 20 turns x 8192: never binds
 enable_prefetch: false
 
-# --- Dataset (abc-halo/scripts/make_dataset.py) ---
+# --- Dataset (abc-halo/dataset/scripts/make_dataset.py) ---
 dataset:
 - abc-halo/data/abc-v1/train.jsonl
 test_size: 0.02
