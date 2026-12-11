@@ -1,0 +1,164 @@
+{
+ "models": {
+  "rl-long12-70": {
+   "seeds": [
+    {
+     "seed": 1,
+     "success": 0.595,
+     "mean_reward": 0.7281,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.65,
+      "fresh-eval": 0.58,
+      "fresh-heldout": 0.5
+     },
+     "wall_s": 1059.8,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "runs/judged3/rl-long12-70/seed1"
+    },
+    {
+     "seed": 2,
+     "success": 0.535,
+     "mean_reward": 0.6714,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.64,
+      "fresh-eval": 0.42,
+      "fresh-heldout": 0.44
+     },
+     "wall_s": 969.6,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "runs/judged3/rl-long12-70/seed2"
+    },
+    {
+     "seed": 3,
+     "success": 0.565,
+     "mean_reward": 0.6938,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.65,
+      "fresh-eval": 0.42,
+      "fresh-heldout": 0.54
+     },
+     "wall_s": 1058.5,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "runs/judged3/rl-long12-70/seed3"
+    }
+   ],
+   "mean": 0.565,
+   "min": 0.535,
+   "max": 0.595,
+   "sd": 0.02999999999999997
+  },
+  "selfwin-1486": {
+   "seeds": [
+    {
+     "seed": 1,
+     "success": 0.63,
+     "mean_reward": 0.784,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.66,
+      "fresh-eval": 0.66,
+      "fresh-heldout": 0.54
+     },
+     "wall_s": 956.5,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "runs/judged3/selfwin-1486/seed1"
+    },
+    {
+     "seed": 2,
+     "success": 0.625,
+     "mean_reward": 0.7352,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.68,
+      "fresh-eval": 0.54,
+      "fresh-heldout": 0.6
+     },
+     "wall_s": 846.6,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "runs/judged3/selfwin-1486/seed2"
+    },
+    {
+     "seed": 3,
+     "success": 0.6,
+     "mean_reward": 0.7489,
+     "episodes": 200,
+     "invalid": 0,
+     "parts": {
+      "eval": 0.64,
+      "fresh-eval": 0.58,
+      "fresh-heldout": 0.54
+     },
+     "wall_s": 858.9,
+     "contract": "configs/signal-v3-cap20.yaml",
+     "record": "runs/judged3/selfwin-1486/seed3"
+    }
+   ],
+   "mean": 0.6183333333333333,
+   "min": 0.6,
+   "max": 0.63,
+   "sd": 0.016072751268321604
+  }
+ },
+ "paired": {
+  "selfwin-1486-rl-long12-70/all": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 600,
+   "diff": 0.05333333333333334,
+   "ci": [
+    0.013333333333333334,
+    0.09166666666666666
+   ]
+  },
+  "selfwin-1486-rl-long12-70/eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 300,
+   "diff": 0.013333333333333334,
+   "ci": [
+    -0.04,
+    0.06666666666666667
+   ]
+  },
+  "selfwin-1486-rl-long12-70/fresh-eval": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": 0.12,
+   "ci": [
+    0.04666666666666667,
+    0.19333333333333333
+   ]
+  },
+  "selfwin-1486-rl-long12-70/fresh-heldout": {
+   "seeds": [
+    1,
+    2,
+    3
+   ],
+   "items": 150,
+   "diff": 0.06666666666666667,
+   "ci": [
+    -0.006666666666666667,
+    0.14666666666666667
+   ]
+  }
+ }
+}

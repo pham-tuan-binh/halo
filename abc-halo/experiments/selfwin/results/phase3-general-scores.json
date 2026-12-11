@@ -1,0 +1,7 @@
+{
+ "model": "/home/gcpuser/scratch/judged3/general-run/merged/selfwin-1486",
+ "instruction": 0.89,
+ "knowledge": 0.83,
+ "math": 0.95,
+ "tool": 0.92
+}
