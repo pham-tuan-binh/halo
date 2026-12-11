@@ -51,3 +51,11 @@ gs://abc-selfwin-ckpt-0. Started 07:47; 6.5 s/step at step 19, projecting about 
 
 Job 43 (europe-west2-b, 25 m, about $5.4): teacher image copy failed on DNS errors for iamcredentials.googleapis.com
 across 32 parallel copies. sft.sh now copies in rounds driven by a missing-image check, 16 parallel.
+
+## Final checkpoint (job 45)
+
+Job 44 trained all 1,486 steps (train rc=0, 10:52) but ended 141 (SIGPIPE on its last log line) before the cached
+bucket mount had uploaded checkpoint-1486: only 4 small files reached the bucket. Job 45 (work 141dc5df, europe-west2-b,
+1 h 9 m, about $15) resumed from the complete checkpoint-1250 (optimizer, scheduler and RNG state restored), trained
+steps 1,251-1,486 (11:29-12:06), and copied checkpoint-1486 to the bucket with `gcloud storage rsync`, sizes checked:
+18 files, mismatch {}. Job 44: 3 h 41 m x $12.89 = about $47.5. Training logs: gs://abc-selfwin-ckpt-0/logs/.
