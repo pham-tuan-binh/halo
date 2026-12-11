@@ -47,4 +47,4 @@ run: |
   set -euo pipefail
   sudo docker inspect abc-halo >/dev/null 2>&1 && [ "$(sudo docker inspect -f '{{.State.Running}}' abc-halo)" = true ] \
       || bash abc-halo/infra/sky/halo_container.sh
-  bash abc-halo/experiments/selfwin/sft.sh
+  timeout 28800 bash abc-halo/experiments/selfwin/sft.sh   # hard stop: 8 h a run (about $103 at $12.89/h)
