@@ -1,0 +1,51 @@
+{
+ "draw": "/home/binh/scratch/selfwin/pilot-g3141/train.jsonl",
+ "draw_sha256": "678e0d94eadd52e17beda338336bac24fa2023a716b926c11bec59190bdf7ea6",
+ "drawn": 500,
+ "dropped": {
+  "teacher episodes (published set's source)": 69,
+  "RL long12 pool": 5
+ },
+ "kept": 426,
+ "kept_sha256": "5f4a1c67c77e8fc9c827961b47b40930284e786d7c2f52d288bf68e2608c2004",
+ "excluded_set_sizes": {
+  "fixed rows (1602 / 1603 / 1604)": 174,
+  "judged-eval seeds 1-3 (fresh eval and held-out)": 300,
+  "teacher episodes (published set's source)": 29128,
+  "RL long12 pool": 2400,
+  "earlier selfwin scenes": 0
+ },
+ "overlap_after": {
+  "fixed rows (1602 / 1603 / 1604)": 0,
+  "judged-eval seeds 1-3 (fresh eval and held-out)": 0,
+  "teacher episodes (published set's source)": 0,
+  "RL long12 pool": 0,
+  "earlier selfwin scenes": 0
+ },
+ "judged_item_files": {
+  "s1-eval": "8a0c00713976089fb00d28dc46c546aa00bd58689ff9df4abd4dd561a16eb59d",
+  "s1-heldout": "f640810b904e0da5fd5d32d0610e97c5cb80d839dd5362ef3fe5d46acc65f532",
+  "s2-eval": "3fb5e7b41f9ec37c8b83ed03556013b9c646a81b2a68dbd24a7878dfb5d81006",
+  "s2-heldout": "2bfba75e07214965e860042dc24224d7682317ee422a75cba99a4376f7d271f9",
+  "s3-eval": "e83d0d2c2902f0fee976d2efc87ef746cd1b5aafbd4261e0b43ff840c9de34f7",
+  "s3-heldout": "ab92fc8ace4cc81bbb26e2fcb6fdb9048c4e6f13a13093bda46a764d3aede9d4"
+ },
+ "kept_by_rung": {
+  "reach_above": 166,
+  "carry_to": 30,
+  "reach": 141,
+  "grasp_lift": 43,
+  "touch": 46
+ },
+ "kept_by_family": {
+  "clutter": 85,
+  "relative": 89,
+  "spell": 86,
+  "handover": 72,
+  "bottles": 94
+ },
+ "seed_range": [
+  23,
+  9990
+ ]
+}

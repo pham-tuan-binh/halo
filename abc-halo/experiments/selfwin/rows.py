@@ -10,7 +10,8 @@ CHUNKS_DIR holds the chunk folders the rollouts wrote (episodes.jsonl, rows.json
   3. at or under the rung's median turn count of the wins left after 2; one row per scene (task, seed);
   4. the published set's checks: the wording scans (``dataset/scans.py``), the privileged-number scan's plan test
      (``select._METRIC_OFFSET``: a distance in cm to an object stated before any cell has run, i.e. in the first
-     plan), seeds in the train band and no scene or prompt shared with the eval items, every image file present,
+     plan), seeds in the train band, no (scene, seed) and no seed shared with the eval items, no 13-gram shared with
+     the general check, no secret pattern, every image file present,
      exact Gemma tokens (``infra/sft/count_tokens.py``, teacher.yaml's settings) with tokens + 8 <= 24,576.
 Writes OUT/train.jsonl (image paths rewritten from ``/selfwin/`` to CHUNKS_DIR) and OUT/report.json.
 """
@@ -21,6 +22,7 @@ import argparse
 import collections
 import glob
 import json
+import lzma
 import statistics
 import subprocess
 import sys
@@ -30,6 +32,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from dataset.publish.publish import _ngrams, _scene, _secrets, _strings  # noqa: E402
 from dataset.scans import plan_of, row_problems  # noqa: E402
 from dataset.select import _METRIC_OFFSET  # noqa: E402
 
@@ -110,29 +113,48 @@ def main() -> None:
             scenes.add((e["task"], e["seed"]))
             kept.append(rows[e["episode"]])
 
+    # The published set's checks (dataset/publish/publish.py stage_validate), on these rows.
     eval_rows = [r for f in glob.glob(str(a.excl / "*.jsonl")) if "fixed_" in f or "fresh_" in f for r in _jsonl(f)]
     eval_rows += [r for f in glob.glob(str(a.judged / "s*-*" / "*.jsonl")) for r in _jsonl(f)]
-    eval_scenes = {(r["task"], int(r["seed"])) for r in eval_rows}
-    eval_prompts = {r["prompt"] for r in eval_rows}
+    eval_pairs = {(_scene(r["task"]), int(r["seed"])) for r in eval_rows}
+    eval_seeds = {int(r["seed"]) for r in eval_rows}
+    eval_prompts = sorted({r["prompt"] for r in eval_rows})
+    with lzma.open(ROOT / "general_check/items.jsonl.xz", "rt") as f:
+        general_grams = set().union(*(_ngrams(json.loads(line)["prompt"]) for line in f))
+    secrets: dict[str, list] = {}
+    same_instruction = 0
     checked = []
     for r in kept:
         msgs = json.loads(r["messages"])
         replies = [m["content"] for m in msgs if m["role"] == "assistant"]
         images = [p["image"] for m in msgs if isinstance(m["content"], list) for p in m["content"] if p["type"] == "image"]
-        task_text = msgs[1]["content"][0]["text"]
+        # Image paths relative to the chunk root, as the published scan saw them (hub rows carry relative paths).
+        texts = [t.replace(f"{chunks}/", "") for t in _strings({k: v for k, v in r.items() if k != "messages"}) + _strings(msgs)]
+        found: dict[str, list] = {}
+        for t in texts:
+            _secrets(t, found)
+        first_user = msgs[1]["content"][0]["text"]
         if row_problems(r):
             dropped["wording scan"] += 1
         elif _METRIC_OFFSET.search(plan_of(replies[0])):
             dropped["privileged number: cm offset in the first plan"] += 1
         elif not 0 <= int(r["seed"]) < 10_000:
             dropped["seed outside the train band"] += 1
-        elif (r["task"], int(r["seed"])) in eval_scenes or any(p in task_text for p in eval_prompts):
-            dropped["eval scene or prompt"] += 1
+        elif (_scene(r["task"]), int(r["seed"])) in eval_pairs or int(r["seed"]) in eval_seeds:
+            dropped["eval (scene, seed) or eval seed"] += 1
+        elif general_grams & _ngrams("\n".join(texts)):
+            dropped["13-gram shared with the general check"] += 1
+        elif found:
+            dropped["secret pattern"] += 1
+            for k, v in found.items():
+                secrets.setdefault(k, []).extend(v[:3])
         elif not all(Path(i).is_file() for i in images):
             dropped["missing image"] += 1
         elif len(images) != r["n_images"]:
             dropped["image count mismatch"] += 1
         else:
+            # Reported, as the published set reports it: an eval item's instruction verbatim, in another scene.
+            same_instruction += any(p in first_user for p in eval_prompts)
             checked.append(r)
 
     a.out.mkdir(parents=True, exist_ok=True)
@@ -160,6 +182,8 @@ def main() -> None:
     report = {
         **stats,
         "median_turns_of_wins": median,
+        "eval_instruction_text_in_rows (same instruction, other scene; reported, not dropped)": same_instruction,
+        "secret_matches": secrets,
         "dropped": dict(dropped),
         "rows": len(final),
         "rows_by_rung": dict(collections.Counter(r["rung"] for r in final)),

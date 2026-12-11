@@ -1,0 +1,115 @@
+{
+ "episodes": 426,
+ "success": 226,
+ "all": {
+  "episodes": 426,
+  "win_done_and_settled": 0.5305,
+  "ever_success": 0.6244,
+  "settled_success_any_end": 0.5305,
+  "ends": {
+   "agent_done": 392,
+   "turn_budget": 34
+  },
+  "turns_mean": 7.39,
+  "turns_median": 6.0,
+  "turns_mean_wins": 6.12
+ },
+ "by_rung": {
+  "carry_to": {
+   "episodes": 30,
+   "win_done_and_settled": 0.2,
+   "ever_success": 0.2667,
+   "settled_success_any_end": 0.2,
+   "ends": {
+    "agent_done": 15,
+    "turn_budget": 15
+   },
+   "turns_mean": 14.57,
+   "turns_median": 17.0,
+   "turns_mean_wins": 9.67
+  },
+  "grasp_lift": {
+   "episodes": 43,
+   "win_done_and_settled": 0.4884,
+   "ever_success": 0.4884,
+   "settled_success_any_end": 0.4884,
+   "ends": {
+    "turn_budget": 12,
+    "agent_done": 31
+   },
+   "turns_mean": 11.98,
+   "turns_median": 9,
+   "turns_mean_wins": 8.38
+  },
+  "reach": {
+   "episodes": 141,
+   "win_done_and_settled": 0.5674,
+   "ever_success": 0.6312,
+   "settled_success_any_end": 0.5674,
+   "ends": {
+    "agent_done": 139,
+    "turn_budget": 2
+   },
+   "turns_mean": 6.21,
+   "turns_median": 6,
+   "turns_mean_wins": 5.85
+  },
+  "reach_above": {
+   "episodes": 166,
+   "win_done_and_settled": 0.5301,
+   "ever_success": 0.6747,
+   "settled_success_any_end": 0.5301,
+   "ends": {
+    "agent_done": 166
+   },
+   "turns_mean": 5.81,
+   "turns_median": 6.0,
+   "turns_mean_wins": 5.66
+  },
+  "touch": {
+   "episodes": 46,
+   "win_done_and_settled": 0.6739,
+   "ever_success": 0.7826,
+   "settled_success_any_end": 0.6739,
+   "ends": {
+    "agent_done": 41,
+    "turn_budget": 5
+   },
+   "turns_mean": 7.7,
+   "turns_median": 6.0,
+   "turns_mean_wins": 5.94
+  }
+ },
+ "median_turns_of_wins": {
+  "carry_to": 8.0,
+  "grasp_lift": 8,
+  "reach": 6.0,
+  "reach_above": 6.0,
+  "touch": 6
+ },
+ "eval_instruction_text_in_rows (same instruction, other scene; reported, not dropped)": 141,
+ "secret_matches": {},
+ "dropped": {
+  "settled check fails": 200,
+  "over the rung's median turns": 41
+ },
+ "rows": 185,
+ "rows_by_rung": {
+  "reach_above": 77,
+  "grasp_lift": 15,
+  "reach": 66,
+  "touch": 23,
+  "carry_to": 4
+ },
+ "rows_by_family": {
+  "clutter": 41,
+  "relative": 51,
+  "bottles": 41,
+  "spell": 17,
+  "handover": 35
+ },
+ "tokens": {
+  "sum": 2121530,
+  "max": 15497
+ }
+}
