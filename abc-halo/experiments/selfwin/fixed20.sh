@@ -37,7 +37,7 @@ fi
 # again): warmstart's `data` would also build its resets rows, whose source study.jsonl is not in the checkout.
 D="$S/abc-runs/gemma-rl/data"
 for p in eval:fixed_eval rungs2:fixed_rungs2 full:fixed_full; do
-    sudo mkdir -p "$D/${p%%:*}" && sudo chown "$(id -u):$(id -g)" "$D/${p%%:*}"
+    mkdir -p "$D/${p%%:*}"   # as the user: run.sh writes its run.log into this tree
     gcloud storage cp "$ROOT/inputs/excl/${p##*:}.jsonl" "$D/${p%%:*}/eval.jsonl" --quiet || exit 1
 done
 (cd "$D" && sha256sum -c "$CHECKOUT/abc-halo/baseline-sample/bigbase/rows.sha256") || { log "fixed rows differ"; exit 1; }
