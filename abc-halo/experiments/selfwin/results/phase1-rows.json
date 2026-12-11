@@ -1,0 +1,121 @@
+{
+ "episodes": 18926,
+ "success": 10489,
+ "all": {
+  "episodes": 18926,
+  "win_done_and_settled": 0.5531,
+  "ever_success": 0.6539,
+  "settled_success_any_end": 0.5542,
+  "ends": {
+   "agent_done": 17645,
+   "turn_budget": 1279,
+   "physics_budget": 2
+  },
+  "turns_mean": 7.33,
+  "turns_median": 6.0,
+  "turns_mean_wins": 6.19
+ },
+ "by_rung": {
+  "carry_to": {
+   "episodes": 1408,
+   "win_done_and_settled": 0.1697,
+   "ever_success": 0.2741,
+   "settled_success_any_end": 0.1747,
+   "ends": {
+    "agent_done": 840,
+    "turn_budget": 568
+   },
+   "turns_mean": 13.76,
+   "turns_median": 12.0,
+   "turns_mean_wins": 9.15
+  },
+  "grasp_lift": {
+   "episodes": 1700,
+   "win_done_and_settled": 0.5353,
+   "ever_success": 0.5535,
+   "settled_success_any_end": 0.5371,
+   "ends": {
+    "turn_budget": 395,
+    "agent_done": 1305
+   },
+   "turns_mean": 11.68,
+   "turns_median": 8.0,
+   "turns_mean_wins": 8.55
+  },
+  "reach": {
+   "episodes": 6523,
+   "win_done_and_settled": 0.5766,
+   "ever_success": 0.6589,
+   "settled_success_any_end": 0.5766,
+   "ends": {
+    "agent_done": 6472,
+    "turn_budget": 50,
+    "physics_budget": 1
+   },
+   "turns_mean": 6.12,
+   "turns_median": 6,
+   "turns_mean_wins": 5.93
+  },
+  "reach_above": {
+   "episodes": 7256,
+   "win_done_and_settled": 0.582,
+   "ever_success": 0.72,
+   "settled_success_any_end": 0.5823,
+   "ends": {
+    "agent_done": 7217,
+    "turn_budget": 39
+   },
+   "turns_mean": 6.04,
+   "turns_median": 6.0,
+   "turns_mean_wins": 5.83
+  },
+  "touch": {
+   "episodes": 2039,
+   "win_done_and_settled": 0.6547,
+   "ever_success": 0.7484,
+   "settled_success_any_end": 0.6591,
+   "ends": {
+    "agent_done": 1811,
+    "turn_budget": 227,
+    "physics_budget": 1
+   },
+   "turns_mean": 7.69,
+   "turns_median": 6,
+   "turns_mean_wins": 5.94
+  }
+ },
+ "median_turns_of_wins": {
+  "carry_to": 8.0,
+  "grasp_lift": 8.0,
+  "reach": 6,
+  "reach_above": 6.0,
+  "touch": 6
+ },
+ "eval_instruction_text_in_rows (same instruction, other scene; reported, not dropped)": 6455,
+ "secret_matches": {},
+ "dropped": {
+  "settled check fails": 8437,
+  "not ended by the model's done()": 21,
+  "a non-ok cell": 2,
+  "over the rung's median turns": 2126
+ },
+ "rows": 8340,
+ "rows_by_rung": {
+  "reach_above": 3491,
+  "grasp_lift": 671,
+  "reach": 2964,
+  "touch": 1094,
+  "carry_to": 120
+ },
+ "rows_by_family": {
+  "clutter": 1656,
+  "relative": 2233,
+  "bottles": 1417,
+  "spell": 1097,
+  "handover": 1937
+ },
+ "tokens": {
+  "sum": 96101495,
+  "max": 15862
+ }
+}
