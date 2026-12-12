@@ -86,15 +86,19 @@ This checkpoint − GRPO +0.053 (+0.017 to +0.092): fixed +0.013 (−0.040 to +0
 +0.200), fresh held-out +0.067 (−0.013 to +0.147).
 
 **Fixed task rows in deployment mode** (only `done()`, a silent 20-turn cap or the physics budget ends an episode;
-8 samples a row; paired by row). These rows were measured for the GRPO stage, not yet for this checkpoint:
+8 samples a row; paired by row; the last column is this checkpoint minus the GRPO stage):
 
-| Rung (rows) | After SFT | After GRPO (`long12` step 70) | Difference, 95 % interval |
-|---|---|---|---|
-| reach (50) | 0.593 | 0.647 | +0.055 (+0.005 to +0.102) |
-| reach_above (50) | 0.652 | 0.632 | −0.020 (−0.077 to +0.035) |
-| touch (17) | 0.706 | 0.750 | +0.044 (−0.088 to +0.162) |
-| grasp_lift (15) | 0.317 | 0.425 | +0.108 (+0.008 to +0.217) |
-| full tasks (42) | 0.116 | 0.155 | +0.039 (+0.006 to +0.077) |
+| Rung (rows) | After SFT | After GRPO (`long12` step 70) | This checkpoint | This checkpoint − GRPO, 95 % interval |
+|---|---|---|---|---|
+| reach (50) | 0.593 | 0.647 | 0.650 | +0.003 (−0.062 to +0.060) |
+| reach_above (50) | 0.652 | 0.632 | 0.767 | +0.135 (+0.072 to +0.203) |
+| touch (17) | 0.706 | 0.750 | 0.801 | +0.051 (−0.015 to +0.125) |
+| grasp_lift (15) | 0.317 | 0.425 | 0.475 | +0.050 (−0.067 to +0.167) |
+| full tasks (42) | 0.116 | 0.155 | 0.167 | +0.012 (−0.030 to +0.057) |
+
+Only reach_above moves beyond its interval for this checkpoint; no rung drops. GRPO − SFT on these rows: reach +0.055
+(+0.005 to +0.102), reach_above −0.020 (−0.077 to +0.035), touch +0.044 (−0.088 to +0.162), grasp_lift +0.108 (+0.008 to
++0.217), full tasks +0.039 (+0.006 to +0.077).
 
 The base model was not run in this setting. In standard mode at a 7-turn cap, on the same rows, base scored 0.046
 (reach and reach_above), 0.086 (touch and grasp_lift) and 0.0 (full tasks), against 0.579, 0.523 and 0.045 after SFT.
@@ -121,7 +125,7 @@ python abc-halo/run.py judged-eval --model <this repo> --chat-template abc-halo/
 - For research on vision-language models that act through code, in simulation. It has not been tested on a real
   robot arm; do not run it on hardware without your own safety limits.
 - Trained and tested only on ABC-Sim's two YAM arms, its tasks and its cameras.
-- Grasping is its weakest skill: after the GRPO stage grasp_lift scored below reach and touch (table above).
+- Grasping is its weakest skill: grasp_lift scores below reach and touch (table above).
 - The teacher had no full-task policy for handover and spelling, so those tasks were trained from their parts only.
 - It can claim success while the task has failed. In deployment mode, check the final state yourself.
 

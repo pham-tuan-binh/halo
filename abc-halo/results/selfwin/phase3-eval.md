@@ -81,6 +81,19 @@ The fixed 100 items alone move +0.013 [-0.040, +0.067]: the gain is on the fresh
 
 ## Fixed rows at deployment cap 20 (run after the pass)
 
-Pending: jobs 50 (main + rungs2) and 51 (full), `evaluation/fixed20.sky.yaml` (work ba1c521e), through
-gemma-rl/run.sh's `eval` path at cap 20, T 0.7, 8 samples, paired with `long12-step70-deploy20` by `evaltable.py`.
+Jobs 54 (`main`, `rungs2`) and 55 (`full`), `evaluation/fixed20.sky.yaml`, at cap 20, T 0.7, 8 samples a row, no invalid
+episode in either model (1,392 episodes each). Paired by row with `long12-step70-deploy20` by
+`evaluation/analysis/evaltable.py` (95 % row bootstrap). Results: `gs://abc-one-ckpt-0/selfwin/fixed20/eval/selfwin-1486-deploy20`.
 Serving differs in one respect: step 70 was served as its LoRA on the merged start; selfwin is served fully merged.
+
+| rung | rows | RL step 70 | selfwin 1486 | Δ paired [95 %] |
+|---|---|---|---|---|
+| reach | 50 | 0.647 | 0.650 | +0.003 [-0.062, +0.060] |
+| reach_above | 50 | 0.632 | 0.767 | +0.135 [+0.072, +0.203] |
+| touch | 17 | 0.750 | 0.801 | +0.051 [-0.015, +0.125] |
+| grasp_lift | 15 | 0.425 | 0.475 | +0.050 [-0.067, +0.167] |
+| full tasks | 42 | 0.155 | 0.167 | +0.012 [-0.030, +0.057] |
+
+Episode counts: main 567 of 800 (step 70: 512), rungs2 166 of 256 (153), full 56 of 336 (52).
+Only reach_above moves beyond its interval. No rung drops; touch, grasp_lift and full tasks, which selfwin never
+trained on, are unchanged within their intervals.
