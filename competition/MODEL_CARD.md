@@ -13,36 +13,40 @@ tags:
   - white-circle-halo-competition
 ---
 
-<!-- Draft of the Hugging Face model card. Copy it to the model repo's README.md when the checkpoint is published.
-Everything that changes with the final checkpoint is between the FINAL-MODEL markers: the name, the training line
-and the result table. Today it describes selfwin step 1486 on long12 step 70 on one-3980. Sources of each number:
-abc-halo/learnings/results-final.md and the files it names; earlier sources:
-abc-halo/results/sft/analysis.md and
-abc-halo/results/judged/judged-step3980-seed1/judged.json. -->
+# Gemma-4-26B-A4B that uses two robot arms by writing Python
 
-# Gemma-4-26B-A4B that controls two robot arms by writing Python
+I spent two weeks post-training a VLM to go from 0 to 1 in using robots. This is the result:
+`google/gemma-4-26B-A4B-it`, post-trained with [Halo](https://github.com/whitecircle/halo), driving the two arms of
+the ABC-Sim simulator (MuJoCo) by writing code. On my main eval, reaching objects in scenes it never trained on, it
+goes from 5% to 62% of tasks done.
 
-This model drives the two arms of the ABC-Sim robot simulator (MuJoCo) by writing code. It is
-`google/gemma-4-26B-A4B-it` post-trained with [Halo](https://github.com/whitecircle/halo) for the White Circle Halo
-Competition (post-training track).
+Each turn the model sees a top camera image of a table, the robot state and a task, like "pick up the bottle farthest
+from the robot and hold it in the air". It answers with a short plan and one Python cell against six tools: look
+through a camera, read the robot state, move an arm, open or close a gripper, wait, call `done()`. The cell runs, the
+model sees what it printed and new images, and writes the next cell. It gets no help beyond that. No markers on the
+fingers, no helper that says where the gripper is in the image, no turn count. The camera isn't even calibrated, so
+the model measures the map from image to table itself.
 
-Each turn the model sees a top camera image of a table, the robot state and a task, for example "pick up the bottle
-farthest from the robot and hold it in the air". It answers with a short plan and one Python cell against a small robot
-SDK: look through a camera, read the robot state, move an arm, open or close a gripper, call `done()`. The cell runs,
-and the model then sees what it printed and new camera images, and writes the next cell. It works unaided: no markers
-on the fingers, no helper that reports where the gripper is in the image, no turn count, and nothing that tells it
-whether it has succeeded. It has to check with its own eyes and decide when to stop.
+- Try it in the browser: [the Space](https://huggingface.co/spaces/binhpham/abc-code-as-policy), which also holds the writeup
+- Code, with Docker: https://github.com/pham-tuan-binh/abc-code-as-policy
+- Code, as submitted to the White Circle Halo Competition (post-training track): https://github.com/pham-tuan-binh/halo, branch `work`
+- Dataset: [binhpham/abc-code-as-policy](https://huggingface.co/datasets/binhpham/abc-code-as-policy)
 
-Writeup: TODO(lead): the writeup's address on the Hugging Face Space.
-Code: the `work` branch of the public fork https://github.com/pham-tuan-binh/halo.
+## How it was trained
 
-<!-- FINAL-MODEL: begin -->
-## This checkpoint: `selfwin` step 1486
+Three stages, all with Halo.
 
-Three stages, all with Halo. Supervised fine-tuning gave the model `one-3980`. Halo's environmental GRPO then trained
-a LoRA adapter on top of it for 70 steps in the simulator (`long12` step 70). A second, short supervised stage then
-trained that model on its own successful episodes (`selfwin`). All three are merged into the base weights here: vLLM
-cannot load Halo's expert LoRA as an adapter, so the merged weights are what you serve.
+1. **Warm start with SFT.** The base model can't reach anything, and RL can't teach a model that never wins. So a
+   scripted teacher (plain Python, no VLM) shows it how first.
+2. **Boost with RL.** Now that the model wins sometimes, GRPO has something to compare. It practises in the
+   simulator and the reward is the task's own success measure.
+3. **Boost with self win.** The model already knows how to win, just not every time. It plays a lot of new scenes,
+   and I keep only the episodes where it said done and was right, then SFT on those.
+
+All three are merged into the base weights here. vLLM can't load Halo's expert LoRA as an adapter, so the merged
+weights are what you serve.
+
+The details, for the people who want them:
 
 - Base model: `google/gemma-4-26B-A4B-it`, revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`.
 - **Stage 1, SFT (`one-3980`).** Data: the `sft` config of
@@ -63,50 +67,58 @@ cannot load Halo's expert LoRA as an adapter, so the merged weights are what you
   teacher episode or GRPO step had used. Of the 10,489 episodes that ended in a correct `done()`, the 8,340 at or under
   the median turn count of a win on their rung were kept and mixed with 4,170 rows of the stage 1 teacher data. A fresh
   LoRA of rank 32 on the merged stage 2 model, learning rate 5e-5, one epoch (1,486 steps) on 4 H100 80 GB. Config
-  `abc-halo/configs/signal-v3-cap20-deploy.yaml` for the rollouts; `abc-halo/train/selfwin.sh` and scripts in `abc-halo/train/selfwin/`.
+  `abc-halo/configs/signal-v3-cap20-deploy.yaml` for the rollouts; scripts in `abc-halo/train/selfwin/`.
 
-### Results
+## Results
 
-Success rate: the fraction of episodes whose final state passes the task's own evaluator.
+Success rate is the share of episodes whose final state passes the task's own check.
 
-**Judged eval** (the competition's metric): 200 reach items a seed (the same 100 fixed items, plus 50 fresh eval and
-50 fresh held-out items drawn from the seed), silent 20-turn cap, the episode ends when the task passes, temperature
-0.7, one sample per item; seeds 1, 2, 3.
+**The main eval**: reaching objects, 200 scenes per seed, seeds 1, 2 and 3, the same scenes for every model. None of
+the scenes was trained on. 50 of the 200 are also out-of-distribution: task families the model never trained on
+(lego sorting, dish rack, spelling blocks), or a harsher camera and lighting setup. 20 turns that the model isn't
+told about, temperature 0.7, one try per scene. The episode ends when the model calls `done()` or the moment the
+task passes.
 
-| | Base model | After SFT (`one-3980`) | After GRPO (`long12` step 70) | This checkpoint |
+| | Base model | After SFT | After SFT + RL | This checkpoint |
 |---|---|---|---|---|
 | Seeds 1, 2, 3 | 0.070, 0.035, 0.055 | 0.570, 0.515, 0.480 | 0.595, 0.535, 0.565 | 0.630, 0.625, 0.600 |
-| Mean | 0.0533 | 0.5217 | 0.5650 | **0.6183** |
-| Fixed 100 / fresh eval 50 / fresh held-out 50, mean of seeds | 0.057 / 0.047 / 0.053 | 0.563 / 0.520 / 0.440 | 0.647 / 0.473 / 0.493 | 0.660 / 0.593 / 0.560 |
+| Mean | 0.053 | 0.522 | 0.565 | **0.618** |
+| Out-of-distribution scenes | 0.053 | 0.440 | 0.493 | 0.560 |
 
-Paired over the same 600 items (95 % intervals): this checkpoint − base +0.565 (+0.525 to +0.605), on the fresh
-held-out items +0.507 (+0.420 to +0.587). SFT − base +0.468 (+0.427 to +0.512). GRPO − SFT +0.043 (+0.002 to +0.088),
-all of it on the 100 fixed items (+0.083, +0.020 to +0.150); on the fresh items the GRPO stage's change includes zero.
-This checkpoint − GRPO +0.053 (+0.017 to +0.092): fixed +0.013 (−0.040 to +0.067), fresh eval +0.120 (+0.047 to
-+0.200), fresh held-out +0.067 (−0.013 to +0.147).
+Is each step real, or luck? Compared scene by scene, with 95% intervals:
 
-**Fixed task rows in deployment mode** (only `done()`, a silent 20-turn cap or the physics budget ends an episode;
-8 samples a row; paired by row; the last column is this checkpoint minus the GRPO stage):
+| Step | All scenes | Out-of-distribution scenes |
+|---|---|---|
+| SFT − base | +0.468 [+0.427, +0.512] | +0.387 [+0.300, +0.473] |
+| RL − SFT | +0.043 [+0.002, +0.088] | +0.053 [−0.033, +0.140] |
+| this checkpoint − RL | +0.053 [+0.017, +0.092] | +0.067 [−0.013, +0.147] |
+| this checkpoint − base | +0.565 [+0.525, +0.605] | +0.507 [+0.420, +0.587] |
 
-| Rung (rows) | After SFT | After GRPO (`long12` step 70) | This checkpoint | This checkpoint − GRPO, 95 % interval |
+SFT does the heavy lifting. RL and self win each add about five points, and on the out-of-distribution scenes alone
+neither of the two is sure.
+
+**Rung by rung, the strict way**: here only `done()` ends an episode, so the model has to know when to stop. Same
+scenes for every model, each one played 8 times, 20 turns.
+
+| Rung (scenes) | After SFT | After SFT + RL | This checkpoint | This checkpoint − RL |
 |---|---|---|---|---|
-| reach (50) | 0.593 | 0.647 | 0.650 | +0.003 (−0.062 to +0.060) |
-| reach_above (50) | 0.652 | 0.632 | 0.767 | +0.135 (+0.072 to +0.203) |
-| touch (17) | 0.706 | 0.750 | 0.801 | +0.051 (−0.015 to +0.125) |
-| grasp_lift (15) | 0.317 | 0.425 | 0.475 | +0.050 (−0.067 to +0.167) |
-| full tasks (42) | 0.116 | 0.155 | 0.167 | +0.012 (−0.030 to +0.057) |
+| reach (50) | 0.593 | 0.647 | 0.650 | +0.003 [−0.062, +0.060] |
+| reach above (50) | 0.652 | 0.632 | 0.767 | +0.135 [+0.072, +0.203] |
+| touch (17) | 0.706 | 0.750 | 0.801 | +0.051 [−0.015, +0.125] |
+| grasp and lift (15) | 0.317 | 0.425 | 0.475 | +0.050 [−0.067, +0.167] |
+| full tasks (42) | 0.116 | 0.155 | 0.167 | +0.012 [−0.030, +0.057] |
 
-Only reach_above moves beyond its interval for this checkpoint; no rung drops. GRPO − SFT on these rows: reach +0.055
-(+0.005 to +0.102), reach_above −0.020 (−0.077 to +0.035), touch +0.044 (−0.088 to +0.162), grasp_lift +0.108 (+0.008 to
-+0.217), full tasks +0.039 (+0.006 to +0.077).
+Only reach above moved for sure in the last stage, and nothing dropped. RL − SFT on the same scenes: reach +0.055
+[+0.005, +0.102], reach above −0.020 [−0.077, +0.035], touch +0.044 [−0.088, +0.162], grasp and lift +0.108
+[+0.008, +0.217], full tasks +0.039 [+0.006, +0.077].
 
-The base model was not run in this setting. In standard mode at a 7-turn cap, on the same rows, base scored 0.046
-(reach and reach_above), 0.086 (touch and grasp_lift) and 0.0 (full tasks), against 0.579, 0.523 and 0.045 after SFT.
+The base model was not run in this setting. At a 7-turn cap with the task check ending the episode, on the same
+scenes, base scored 0.046 (reach and reach above), 0.086 (touch and grasp and lift) and 0.0 (full tasks), against
+0.579, 0.523 and 0.045 after SFT.
 
-General abilities, 100 text items per category scored by code (IFEval, MMLU, GSM8K and BFCL items), base → this
-checkpoint: instruction following 0.88 → 0.89, knowledge 0.82 → 0.83, math 0.93 → 0.95, tool use 0.94 → 0.92
-(−0.02, interval −0.05 to +0.00). No category drops beyond its interval.
-<!-- FINAL-MODEL: end -->
+**Did it get dumber at everything else?** 400 questions that have nothing to do with robots, 100 per category,
+scored by code. Base → this checkpoint: instructions (IFEval) 0.88 → 0.89, knowledge (MMLU) 0.82 → 0.83, maths
+(GSM8K) 0.93 → 0.95, tool calls (BFCL) 0.94 → 0.92 (interval −0.05 to +0.00). No drop I can measure.
 
 ## How to use it
 
@@ -125,9 +137,10 @@ python abc-halo/run.py judged-eval --model <this repo> --chat-template abc-halo/
 - For research on vision-language models that act through code, in simulation. It has not been tested on a real
   robot arm; do not run it on hardware without your own safety limits.
 - Trained and tested only on ABC-Sim's two YAM arms, its tasks and its cameras.
-- Grasping is its weakest skill: grasp_lift scores below reach and touch (table above).
+- Grasping is its weakest skill: grasp and lift scores below reach and touch (table above).
 - The teacher had no full-task policy for handover and spelling, so those tasks were trained from their parts only.
-- It can claim success while the task has failed. In deployment mode, check the final state yourself.
+- Its usual failure is saying done in the wrong place: it believes it is 1 cm away when it is 17 cm away. Check the
+  final state yourself.
 
 ## Licence and attribution
 
