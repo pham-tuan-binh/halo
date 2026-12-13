@@ -4,9 +4,10 @@ The page the writeup and the article are written from. Every number has its sour
 repository (paths from `abc-halo/`), a run record, or a post on the team's board (`docs/COORDINATION.md` in the outer
 workspace, cited by its heading). Nothing here is rounded beyond its source. Where two sources disagree, both are shown.
 
-**Update, Dec 11:** the self-training stage passed its rule against step 70 and its checkpoint is now the final
-model ([selfwin.md](selfwin.md), `abc-halo/results/selfwin/phase3-eval.md`). This page stands as written for the
-conditions through RL step 70.
+**The submitted model is `selfwin-1486`.** The self-training stage passed its rule against RL step 70 on Dec 11, and
+its checkpoint is the final model ([selfwin.md](selfwin.md)). Its numbers are in section j, from
+`results/selfwin/phase3-eval.md`. Sections a to i stand as written for the conditions through RL step 70, and "the
+final model of this page" there means step 70.
 
 **The final model of this page** is the RL checkpoint `long12` step 70 (`gs://abc-ggrpo-ckpt-0/long12/checkpoint-70`): a LoRA adapter
 (rank 64, alpha 128, q/k/v/o) trained by Halo's environmental GRPO on top of the SFT model `one-3980`
@@ -248,7 +249,7 @@ not in them unless named.
 | Reasoning-on eval | ≈ $9.4 | board, `[smoke27] Reasoning ON ... final` |
 | SkyPilot jobs controller | $15.08 listed after 3 d 11 h (n4-standard-4) on Dec 9 | `sky cost-report`, Dec 9 |
 
-TODO(lead): the totals from the Google Cloud bill. Earlier development runs (9B pilots, w1, v6 to v6e, the studies)
+The totals from the Google Cloud bill are not in this record. Earlier development runs (9B pilots, w1, v6 to v6e, the studies)
 each have their own post; they are not summed here.
 
 ## h. What is not measured
@@ -299,3 +300,40 @@ Must not state:
 - "RL made the wrist check reliable": closes after a positive wrist call still come back empty 0.56 of the time on full
   tasks at step 70 (0.54 at the start).
 - Anything about a real robot until a result is recorded.
+
+## j. The submitted model: self-training on top of RL step 70
+
+**What it is.** `selfwin-1486` (`gs://abc-selfwin-ckpt-0/checkpoint-1486`): a LoRA of rank 32 trained for one epoch,
+1,486 steps at learning rate 5e-5, from the merged RL step 70, on 8,340 of that model's own winning episodes plus
+4,170 teacher rows. Published merged at `binhpham/gemma-4-26B-A4B-abc-code-as-policy`. How the rows were made:
+`results/selfwin/phase1-rollouts.md`, `phase2-sft.md`.
+
+**Conditions** as in a (judged eval, seeds 1-3) and b (fixed rows at cap 20, deployment mode).
+Source: `results/selfwin/phase3-eval.md`, `phase3-judged-four-models.md`.
+
+| Model | Seed 1 | Seed 2 | Seed 3 | Mean (sd) | Fixed 100 / fresh eval 50 / fresh held-out 50, mean of seeds |
+|---|---|---|---|---|---|
+| RL step 70 | 0.595 | 0.535 | 0.565 | 0.5650 (0.0300) | 0.647 / 0.473 / 0.493 |
+| **`selfwin-1486`** | 0.630 | 0.625 | 0.600 | **0.6183** (0.0161) | 0.660 / 0.593 / 0.560 |
+
+| Paired, 3 seeds | All (600 items) | Fixed (300) | Fresh eval (150) | Fresh held-out (150) |
+|---|---|---|---|---|
+| `selfwin-1486` − base | **+0.565 [+0.525, +0.605]** | +0.603 [+0.547, +0.657] | +0.547 [+0.460, +0.633] | +0.507 [+0.420, +0.587] |
+| `selfwin-1486` − RL step 70 | **+0.053 [+0.013, +0.092]** | +0.013 [−0.040, +0.067] | +0.120 [+0.047, +0.193] | +0.067 [−0.007, +0.147] |
+
+**The gain over RL is on the fresh items**, the reverse of the RL stage: on the 100 fixed items the interval includes
+zero.
+
+| Fixed rows, cap 20, deployment mode, 8 samples a row | Rows | RL step 70 | `selfwin-1486` | Paired difference [95 %] |
+|---|---|---|---|---|
+| reach | 50 | 0.647 | 0.650 | +0.003 [−0.062, +0.060] |
+| reach_above | 50 | 0.632 | 0.767 | +0.135 [+0.072, +0.203] |
+| touch | 17 | 0.750 | 0.801 | +0.051 [−0.015, +0.125] |
+| grasp_lift | 15 | 0.425 | 0.475 | +0.050 [−0.067, +0.167] |
+| full tasks | 42 | 0.155 | 0.167 | +0.012 [−0.030, +0.057] |
+
+Only reach_above moves beyond its interval; no rung drops. Serving differs in one respect: step 70 was served as its
+LoRA on the merged start, `selfwin-1486` fully merged.
+
+**General check**, 100 items per category, against base: instruction 0.89 (+0.01 [−0.03, +0.06]), knowledge 0.83
+(+0.01 [−0.03, +0.05]), math 0.95 (+0.02 [−0.02, +0.06]), tool 0.92 (−0.02 [−0.05, +0.00]).

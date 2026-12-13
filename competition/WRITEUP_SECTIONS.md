@@ -76,9 +76,9 @@ No code or prompt is copied from these; a search of the code found none.
   - The one-version teacher data: about $81 of its $90 cap.
   - Earlier runs, each recorded in its post, for example the v6e SFT $256.93, the v6 SFT $134.36, the first Gemma
     warm start $116.06, the 9B GRPO pilot $87.97.
-  - TODO(lead): the total, from the Google Cloud bill; SkyPilot's cost report keeps only recent clusters.
+  - The total from the Google Cloud bill is not in this record; SkyPilot's cost report keeps only recent clusters.
 - **Hugging Face Hub:** the dataset `binhpham/abc-code-as-policy` (Hub commit `573899af`, private until the final
-  submission; its upload VM $2.74 with staging), the model repo `binhpham/gemma-4-26B-A4B-abc-code-as-policy` (WAITING: not created yet) and this Space.
+  submission; its upload VM $2.74 with staging), the model repo `binhpham/gemma-4-26B-A4B-abc-code-as-policy` and this Space.
 - **OpenRouter:** the pilot's pointing probe and base-model rollouts, $12.15 (Board, `pilot` post of Dec 3).
 - **Google Vertex AI:** the access probes above; amount not recorded.
 - **Amazon ECR Public:** Halo's images, pulled without an account.

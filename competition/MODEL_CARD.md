@@ -34,7 +34,7 @@ on the fingers, no helper that reports where the gripper is in the image, no tur
 whether it has succeeded. It has to check with its own eyes and decide when to stop.
 
 Writeup: TODO(lead): the writeup's address on the Hugging Face Space.
-Code: TODO(lead): the branch of the public fork https://github.com/pham-tuan-binh/halo that holds the final code.
+Code: the `work` branch of the public fork https://github.com/pham-tuan-binh/halo.
 
 <!-- FINAL-MODEL: begin -->
 ## This checkpoint: `selfwin` step 1486

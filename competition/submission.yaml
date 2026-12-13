@@ -54,7 +54,7 @@ base_commit: "2e91de0e3aab1387d608845ecc3ec119c7924775"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result  WAITING for the model repo: the judged eval on it
+  command: "python abc-halo/run.py judged-eval --model binhpham/gemma-4-26B-A4B-abc-code-as-policy --revision 2ff42b2f6b554bec2957865b22505a6d72381a4f --chat-template abc-halo/templates/gemma4-image-nothink.jinja --reasoning-parser '' --seed 1"       # ONE command that reproduces your result
   config: "abc-halo/configs/signal-v3-cap20.yaml"  # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H100"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -71,7 +71,7 @@ result:
   metric: "task success rate"  # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "fraction of episodes whose final state passes the task's native evaluator"
   baseline: 0.0533  # headline number WITHOUT your change (base commit, or the base model)
-  value: 0.565      # the same WITH it
+  value: 0.6183     # the same WITH it
   repeats: 3        # how many times you measured each side. At least 3.
   seed: 0
   conditions: "python abc-halo/run.py judged-eval: 200 reach_above / reach rung items per seed (the 100 fixed eval items plus 50 fresh eval and 50 fresh held-out items drawn from --seed), mild perturbations, unaided SDK profile minimal_v2_unaided, rollout contract v3 with a silent 20-turn cap (abc-halo/configs/signal-v3-cap20.yaml), every image kept, temperature 0.7, one sample per item, the episode ends when the task's success check passes, served by Halo's vLLM image on one H100 at 65,536 tokens of context"  # anything else that fixes the measurement: batch size, context length, sampling settings
@@ -80,12 +80,19 @@ result:
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:           # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
-    - {label: "final model RL step 70 vs base: judged eval, cap-20 contract, seed 1, all 200 items", baseline: 0.070, value: 0.595}
-    - {label: "final model RL step 70 vs base: judged eval, cap-20 contract, seed 2, all 200 items", baseline: 0.035, value: 0.535}
-    - {label: "final model RL step 70 vs base: judged eval, cap-20 contract, seed 3, all 200 items", baseline: 0.055, value: 0.565}
-    - {label: "final model RL step 70 vs base: judged eval, 3 seeds, the 100 fixed items (mean of seeds)", baseline: 0.0567, value: 0.6467}
-    - {label: "final model RL step 70 vs base: judged eval, 3 seeds, 50 fresh eval items (mean of seeds)", baseline: 0.0467, value: 0.4733}
-    - {label: "final model RL step 70 vs base: judged eval, 3 seeds, 50 fresh held-out items (mean of seeds)", baseline: 0.0533, value: 0.4933}
+    - {label: "final model selfwin-1486 vs base: judged eval, cap-20 contract, seed 1, all 200 items", baseline: 0.070, value: 0.630}
+    - {label: "final model selfwin-1486 vs base: judged eval, cap-20 contract, seed 2, all 200 items", baseline: 0.035, value: 0.625}
+    - {label: "final model selfwin-1486 vs base: judged eval, cap-20 contract, seed 3, all 200 items", baseline: 0.055, value: 0.600}
+    - {label: "final model selfwin-1486 vs base: judged eval, 3 seeds, the 100 fixed items (mean of seeds)", baseline: 0.0567, value: 0.6600}
+    - {label: "final model selfwin-1486 vs base: judged eval, 3 seeds, 50 fresh eval items (mean of seeds)", baseline: 0.0467, value: 0.5933}
+    - {label: "final model selfwin-1486 vs base: judged eval, 3 seeds, 50 fresh held-out items (mean of seeds)", baseline: 0.0533, value: 0.5600}
+    - {label: "final model selfwin-1486 vs its start RL step 70 (baseline = the start): judged eval, 3 seeds, all 600 items", baseline: 0.565, value: 0.6183}
+    - {label: "RL stage step 70 vs base: judged eval, cap-20 contract, seed 1, all 200 items", baseline: 0.070, value: 0.595}
+    - {label: "RL stage step 70 vs base: judged eval, cap-20 contract, seed 2, all 200 items", baseline: 0.035, value: 0.535}
+    - {label: "RL stage step 70 vs base: judged eval, cap-20 contract, seed 3, all 200 items", baseline: 0.055, value: 0.565}
+    - {label: "RL stage step 70 vs base: judged eval, 3 seeds, the 100 fixed items (mean of seeds)", baseline: 0.0567, value: 0.6467}
+    - {label: "RL stage step 70 vs base: judged eval, 3 seeds, 50 fresh eval items (mean of seeds)", baseline: 0.0467, value: 0.4733}
+    - {label: "RL stage step 70 vs base: judged eval, 3 seeds, 50 fresh held-out items (mean of seeds)", baseline: 0.0533, value: 0.4933}
     - {label: "SFT stage one-3980 vs base: judged eval, cap-20 contract, seed 1, all 200 items", baseline: 0.070, value: 0.570}
     - {label: "SFT stage one-3980 vs base: judged eval, cap-20 contract, seed 2, all 200 items", baseline: 0.035, value: 0.515}
     - {label: "SFT stage one-3980 vs base: judged eval, cap-20 contract, seed 3, all 200 items", baseline: 0.055, value: 0.480}
@@ -97,13 +104,22 @@ result:
     - {label: "RL step 70 vs its start one-3980 (baseline = the start): fixed rows, deployment mode cap 20, touch 17 rows x 8", baseline: 0.706, value: 0.750}
     - {label: "RL step 70 vs its start one-3980 (baseline = the start): fixed rows, deployment mode cap 20, grasp_lift 15 rows x 8", baseline: 0.317, value: 0.425}
     - {label: "RL step 70 vs its start one-3980 (baseline = the start): fixed rows, deployment mode cap 20, full tasks 42 rows x 8", baseline: 0.116, value: 0.155}
+    - {label: "final model selfwin-1486 vs its start RL step 70 (baseline = the start): fixed rows, deployment mode cap 20, reach 50 rows x 8", baseline: 0.647, value: 0.650}
+    - {label: "final model selfwin-1486 vs its start RL step 70 (baseline = the start): fixed rows, deployment mode cap 20, reach_above 50 rows x 8", baseline: 0.632, value: 0.767}
+    - {label: "final model selfwin-1486 vs its start RL step 70 (baseline = the start): fixed rows, deployment mode cap 20, touch 17 rows x 8", baseline: 0.750, value: 0.801}
+    - {label: "final model selfwin-1486 vs its start RL step 70 (baseline = the start): fixed rows, deployment mode cap 20, grasp_lift 15 rows x 8", baseline: 0.425, value: 0.475}
+    - {label: "final model selfwin-1486 vs its start RL step 70 (baseline = the start): fixed rows, deployment mode cap 20, full tasks 42 rows x 8", baseline: 0.155, value: 0.167}
     - {label: "SFT stage one-3980 vs base: fixed rows, standard (success check on, cap 7), reach + reach_above 100 rows x 8", baseline: 0.046, value: 0.579}
     - {label: "SFT stage one-3980 vs base: fixed rows, standard (success check on, cap 7), touch + grasp_lift 32 rows x 8", baseline: 0.086, value: 0.523}
     - {label: "SFT stage one-3980 vs base: fixed rows, standard (success check on, cap 7), full tasks 42 rows x 8", baseline: 0.0, value: 0.045}
-    - {label: "final model RL step 70 vs base: general check, instruction following, 100 items", baseline: 0.88, value: 0.89}
-    - {label: "final model RL step 70 vs base: general check, knowledge, 100 items", baseline: 0.82, value: 0.83}
-    - {label: "final model RL step 70 vs base: general check, math, 100 items", baseline: 0.93, value: 0.95}
-    - {label: "final model RL step 70 vs base: general check, tool use, 100 items", baseline: 0.94, value: 0.93}
+    - {label: "final model selfwin-1486 vs base: general check, instruction following, 100 items", baseline: 0.88, value: 0.89}
+    - {label: "final model selfwin-1486 vs base: general check, knowledge, 100 items", baseline: 0.82, value: 0.83}
+    - {label: "final model selfwin-1486 vs base: general check, math, 100 items", baseline: 0.93, value: 0.95}
+    - {label: "final model selfwin-1486 vs base: general check, tool use, 100 items", baseline: 0.94, value: 0.92}
+    - {label: "RL stage step 70 vs base: general check, instruction following, 100 items", baseline: 0.88, value: 0.89}
+    - {label: "RL stage step 70 vs base: general check, knowledge, 100 items", baseline: 0.82, value: 0.83}
+    - {label: "RL stage step 70 vs base: general check, math, 100 items", baseline: 0.93, value: 0.95}
+    - {label: "RL stage step 70 vs base: general check, tool use, 100 items", baseline: 0.94, value: 0.93}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -126,13 +142,13 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;  # WAITING for binhpham/gemma-4-26B-A4B-abc-code-as-policy (not created yet)
+  checkpoint: "binhpham/gemma-4-26B-A4B-abc-code-as-policy"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "SFT: abc-halo/configs/sft-image-lora.yaml (rendered for Gemma by abc-halo/train/models.sh), then GRPO: abc-halo/configs/grpo-gemma4-rl-cap12.yaml (launch settings, data, seeds and deviations: abc-halo/results/rl/long12-run.md)"  # path of the Halo config you trained with
-  command: "SFT: sky jobs launch -n abc-one abc-halo/train/sft.sky.yaml -y -d --env STEP=pipeline --env ROWS_SRC=hf://datasets/binhpham/abc-code-as-policy@573899af241a6c0439f968f2708b1afebe813fea --env TRAIN_SHA=d38f3b210f5717128fc6f714d1465599715fa886b9462f1aa1f4b847dcb8ea69 --env VAL_SHA=513a955e19ed86caadfa86813dc419bac64aaec9457622a301c30b9e5eb68fc6 --env CKPT_BUCKET=<your bucket>; then GRPO (seed 42, set in the config): sky jobs launch -n abc-ggrpo-long12 abc-halo/train/rl.sky.yaml -y -d --env STEP='pipeline long12' --env SFT_BUCKET=<your SFT bucket> --env START=one-3980 --env START_CKPT=/home/gcpuser/scratch/sftckpt/checkpoint-3980 --env CONFIG=abc-halo/configs/grpo-gemma4-rl-cap12.yaml --env POOL_TAG=-c12 --env POOL_MIX=reach=0.2,reach_above=0.2,touch=0.15,grasp_lift=0.2,carry_to=0.1,full=0.15 --env MIX_CELLS=@abc-halo/results/rl/long12-cells.txt --env MIX_ROWS=1080 --env VAR_PER_CELL=4 --env STEPS=90 --env ROW_CAPS=15500 --env STOP_AT=70 --env TRAIN_ARGS='--save_steps=5 --rollout_actor_budget=96'. As run: steps 1-5 at ROW_CAPS=18000, steps 6-70 at 15500; planned stop 60, ran to 70 (abc-halo/results/rl/long12-run.md)"  # the training command you ran. Its seed goes in result.seed.
+  recipe: "SFT: abc-halo/configs/sft-image-lora.yaml (rendered for Gemma by abc-halo/train/models.sh), then GRPO: abc-halo/configs/grpo-gemma4-rl-cap12.yaml (launch settings, data, seeds and deviations: abc-halo/results/rl/long12-run.md), then self-training SFT with the same SFT recipe: abc-halo/train/selfwin.sh (abc-halo/train/selfwin/sft.sh; as run: abc-halo/results/selfwin/phase2-sft.md)"  # path of the Halo config you trained with
+  command: "SFT: sky jobs launch -n abc-one abc-halo/train/sft.sky.yaml -y -d --env STEP=pipeline --env ROWS_SRC=hf://datasets/binhpham/abc-code-as-policy@573899af241a6c0439f968f2708b1afebe813fea --env TRAIN_SHA=d38f3b210f5717128fc6f714d1465599715fa886b9462f1aa1f4b847dcb8ea69 --env VAL_SHA=513a955e19ed86caadfa86813dc419bac64aaec9457622a301c30b9e5eb68fc6 --env CKPT_BUCKET=<your bucket>; then GRPO (seed 42, set in the config): sky jobs launch -n abc-ggrpo-long12 abc-halo/train/rl.sky.yaml -y -d --env STEP='pipeline long12' --env SFT_BUCKET=<your SFT bucket> --env START=one-3980 --env START_CKPT=/home/gcpuser/scratch/sftckpt/checkpoint-3980 --env CONFIG=abc-halo/configs/grpo-gemma4-rl-cap12.yaml --env POOL_TAG=-c12 --env POOL_MIX=reach=0.2,reach_above=0.2,touch=0.15,grasp_lift=0.2,carry_to=0.1,full=0.15 --env MIX_CELLS=@abc-halo/results/rl/long12-cells.txt --env MIX_ROWS=1080 --env VAR_PER_CELL=4 --env STEPS=90 --env ROW_CAPS=15500 --env STOP_AT=70 --env TRAIN_ARGS='--save_steps=5 --rollout_actor_budget=96'. As run: steps 1-5 at ROW_CAPS=18000, steps 6-70 at 15500; planned stop 60, ran to 70 (abc-halo/results/rl/long12-run.md); then self-training: bash abc-halo/train/selfwin.sh (its steps and inputs: the header of that script)"  # the training command you ran. Its seed goes in result.seed.
   dataset: "https://huggingface.co/datasets/binhpham/abc-code-as-policy"  # where your FULL training dataset is, on HuggingFace
   dataset_code: "abc-halo/dataset"  # path of the code that generated it
-  generated_with: ["ABC-Sim harness: scripted teacher abc_rl.teacher (no model generated any row)"]  # models that generated the data, each as "<service>: <model>"
+  generated_with: ["ABC-Sim harness: scripted teacher abc_rl.teacher (no model generated any SFT row)", "self-hosted vLLM: our own GRPO checkpoint long12 step 70 of google/gemma-4-26B-A4B-it (its winning episodes are the 8,340 self-training rows)"]  # models that generated the data, each as "<service>: <model>"
   eval_command: "python abc-halo/run.py judged-eval --model google/gemma-4-26B-A4B-it --revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 --seed 1"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "https://huggingface.co/datasets/binhpham/abc-code-as-policy (config eval_items); fresh items from abc-halo/dataset/scripts/make_dataset.py"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
@@ -185,14 +201,14 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["abc-halo/results/sft", "abc-halo/results/judged", "abc-halo/results/general", "abc-halo/results/rl", "abc-halo/learnings/results-final.md"]  # paths with logs, traces or profiles
+artifacts: ["abc-halo/results/sft", "abc-halo/results/judged", "abc-halo/results/general", "abc-halo/results/rl", "abc-halo/results/selfwin", "abc-halo/learnings/results-final.md"]  # paths with logs, traces or profiles
 agents:             # coding agents used: - {name: "Claude Code", model: "..."}
   - {name: "Claude Code", model: "claude-fable-5-2"}
   - {name: "Claude Code", model: "claude-opus-5-5"}
   - {name: "Claude Code", model: "claude-haiku-5-5"}
   - {name: "Codex", model: "gpt-6.2-astra"}
-notes: "The training rows come from a scripted teacher in the simulator, not from a model. The published dataset is the corrected one: earlier internal adapters (w1, v6e) were trained on rows whose first move from a restored start used the object's true height, a number the model had not seen; the generator now rises from the start pose instead and its selection rejects any such number. The submitted model is the GRPO checkpoint long12 step 70 on top of the SFT model one-3980. result.seed is the SFT config's seed; the GRPO config sets none. The GRPO run trained steps 1-5 with an 18,000-token row cap and steps 6-70 with 15,500 (ROW_CAPS), and stopped at STOP_AT=70; its launch settings above are reconstructed from the team's run notes. Paths are those of this commit; competition/SUBMISSION.md lists one command per stage."  # free form: anything else the judges should know
-limitations: "Simulation only (ABC-Sim). The teacher has no full-task policy for handover and spell, so those families have rung demonstrations only. The judged eval scores the reach_above and reach rungs; the full tasks are scored by the fixed-row suites described in competition/SUBMISSION.md. The GRPO stage's judged-eval gain over the SFT model is on the 100 fixed items; on the fresh items its intervals include zero."  # free form: where it does not help, what it costs, what you did not test
+notes: "The training rows come from a scripted teacher in the simulator, not from a model. The published dataset is the corrected one: earlier internal adapters (w1, v6e) were trained on rows whose first move from a restored start used the object's true height, a number the model had not seen; the generator now rises from the start pose instead and its selection rejects any such number. The submitted model is selfwin-1486: a short SFT (1,486 steps) on the winning episodes of the GRPO checkpoint long12 step 70, which itself sits on the SFT model one-3980; all three stages are merged into the base weights in finetune.checkpoint. The self-training rows are that checkpoint's own episodes on scenes no other stage or eval used, kept only when its done() was right, mixed with 4,170 teacher rows. It replaced step 70 under a rule fixed before its runs (abc-halo/results/selfwin/phase3-eval.md). result.seed is the SFT config's seed, also used by the self-training SFT; the GRPO config sets none. run.minutes is empty: a cold run was not timed (the eval itself took 847 to 1,060 s per seed on a server that was already up). The GRPO run trained steps 1-5 with an 18,000-token row cap and steps 6-70 with 15,500 (ROW_CAPS), and stopped at STOP_AT=70; its launch settings above are reconstructed from the team's run notes. Paths are those of this commit; competition/SUBMISSION.md lists one command per stage."  # free form: anything else the judges should know
+limitations: "Simulation only (ABC-Sim). The teacher has no full-task policy for handover and spell, so those families have rung demonstrations only. The judged eval scores the reach_above and reach rungs; the full tasks are scored by the fixed-row suites described in competition/SUBMISSION.md. The GRPO stage's judged-eval gain over the SFT model is on the 100 fixed items; on the fresh items its intervals include zero. The self-training stage's gain over the GRPO model is on the fresh items; on the 100 fixed items its interval includes zero, and on the fixed rows only reach_above moves beyond its interval. Grasping stays the weakest rung."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
