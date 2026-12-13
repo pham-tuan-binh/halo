@@ -153,7 +153,8 @@ python3 abc-halo/evaluation/general_check/run.py run --base-url http://127.0.0.1
   rebuilds the rows and images the trainer reads and checks their sha256).
 - Steps 2, 3 and 4 together are `finetune.command`. Step 4 reads its inputs from our buckets by default; the header of
   `abc-halo/train/selfwin.sh` says what each is and how to point it elsewhere. Its 8,340 kept rows are published as the
-  `selfwin` config of the dataset.
+  `selfwin` config of the dataset (revision `cd86b46029f6531a0865b4895868425182fc7bd3`, built by
+  `abc-halo/dataset/publish/selfwin.py`).
 - The second command of step 5 is `run.command`. Step 3's settings are reconstructed from the team's run notes: the
   run itself trained steps 1-5 with an 18,000-token row cap before `ROW_CAPS=15500`, after running out of memory.
 - Halo's GRPO CPU tests (`pytest -m cpu tests/cpu/grpo`, in the public Halo image) pass on `base_commit` and, with
