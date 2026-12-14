@@ -52,6 +52,11 @@ and `run.command` for the merged checkpoint. Run each with `--seed` set to 1, 2 
 on one H100. The manifest lists the training commands under `finetune.command` and
 the dependency revisions under `builds_on`.
 
+## What was reused
+
+The work builds on Halo, ABC-Sim on MuJoCo, and the base `google/gemma-4-26B-A4B-it` checkpoint,
+with vLLM for serving. The manifest lists each with its revision and licence under `builds_on`.
+
 ## Acknowledgment
 
 Rules read and accepted by @pham-tuan-binh on 2026-12-03.
