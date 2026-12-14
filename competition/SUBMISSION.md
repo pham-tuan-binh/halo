@@ -46,7 +46,9 @@ success rate.
 
 ## Reproduction
 
-From the root of the `work` branch, start the Halo environment with `whitehalo shell`.
+From the root of the `work` branch, on a GPU host with Docker and the public Halo images
+(`whitehalo setup --with-vllm`), run the commands on the host, not inside `whitehalo shell`:
+the eval starts Halo's containers itself.
 Use `finetune.eval_command` in [submission.yaml](submission.yaml) for the base model
 and `run.command` for the merged checkpoint. Run each with `--seed` set to 1, 2 and 3
 on one H100. The manifest lists the training commands under `finetune.command` and
