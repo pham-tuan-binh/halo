@@ -172,7 +172,7 @@ finetune:
     - "Self-hosted vLLM: Gemma-4-26B-A4B (long12, step 70) generated the 8,340 self-training examples"
   eval_command: "python abc-halo/run.py judged-eval --model google/gemma-4-26B-A4B-it --revision 4d7ae4984b7db7de8f8457170b3f1a419ee76d52 --seed 1"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "https://huggingface.co/datasets/binhpham/abc-code-as-policy (config eval_items); fresh items from abc-halo/dataset/scripts/make_dataset.py"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/pham_blnh/status/2132315111138242702"            # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
